@@ -169,6 +169,12 @@ public class GlobalExceptionHandler {
         return ApiErrors.orderBusy();
     }
 
+    /** 測試支援端點（SD-ORDER §10.4）：403 {@code FORBIDDEN} / 404 {@code NOT_FOUND} / 400 {@code VALIDATION_FAILED}。 */
+    @ExceptionHandler(TestDataException.class)
+    public ResponseEntity<ErrorResponse> handleTestData(TestDataException ex) {
+        return ApiErrors.of(ex.getCode(), ex.getPayload());
+    }
+
     @ExceptionHandler(StorageUnavailableException.class)
     public ResponseEntity<ErrorResponse> handleStorageUnavailable(StorageUnavailableException ex) {
         log.error("storage unavailable", ex);

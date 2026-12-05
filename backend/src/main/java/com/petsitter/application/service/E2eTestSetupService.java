@@ -3,12 +3,14 @@ package com.petsitter.application.service;
 import com.petsitter.application.dto.UpdateSitterPaymentInfoRequest;
 import com.petsitter.application.dto.order.TestDataRequests;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
+import com.petsitter.application.exception.TestDataException;
+import com.petsitter.infrastructure.security.gating.PlanTier;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -44,30 +46,41 @@ public class E2eTestSetupService {
         String email = userId == null ? null : jdbc.query("SELECT email FROM users WHERE id = ?",
                 rs -> rs.next() ? rs.getString(1) : null, userId);
         if (email == null || !TEST_EMAIL.matcher(email).matches()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw TestDataException.notFound();
         }
     }
 
+    /**
+     * 錯誤一律走 §2.6 格式（{@link TestDataException}）：非測試網域 403 {@code FORBIDDEN}、缺 / 錯欄位 400
+     * {@code VALIDATION_FAILED}（{@code field}）、email 已存在 400 {@code field=email}。
+     */
     @Transactional
     public UUID provision(TestDataRequests.ProvisionAccount req) {
         if (req == null || req.email() == null || !TEST_EMAIL.matcher(req.email()).matches()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "僅允許建立 @e2e-journey.test 測試帳號");
+            throw TestDataException.forbidden();
         }
         if (req.password() == null || req.password().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "password");
+            throw TestDataException.validation("password");
         }
         List<String> roles = req.roles() != null && !req.roles().isEmpty() ? req.roles()
                 : req.role() != null ? List.of(req.role()) : List.of("OWNER");
         for (String r : roles) {
             if (!List.of("OWNER", "SITTER", "ADMIN").contains(r)) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "roles");
+                throw TestDataException.validation("roles");
             }
         }
         String primary = roles.contains("ADMIN") ? "ADMIN" : roles.get(0);
         String name = req.displayName() != null ? req.displayName() : req.fullName();
+        if (jdbc.queryForObject("SELECT count(*) FROM users WHERE lower(email) = lower(?)", Integer.class, req.email()) > 0) {
+            throw TestDataException.validation("email");
+        }
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
-                id, req.email(), passwordEncoder.encode(req.password()), name, primary);
+        try {
+            jdbc.update("INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
+                    id, req.email(), passwordEncoder.encode(req.password()), name, primary);
+        } catch (DuplicateKeyException e) {
+            throw TestDataException.validation("email");
+        }
         if (roles.contains("OWNER")) {
             jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status, display_name) VALUES (?, ?, 'CLIENT', 'UNVERIFIED', ?)",
                     UUID.randomUUID(), id, name);
@@ -81,8 +94,45 @@ public class E2eTestSetupService {
 
     @Transactional
     public Map<String, Object> sitterSetup(TestDataRequests.SitterSetup req) {
+        if (req == null) {
+            throw TestDataException.validation("body");
+        }
         UUID uid = req.userId();
         requireTestUser(uid);
+        validateSitterSetup(req);
+        try {
+            return applySitterSetup(uid, req);
+        } catch (DataIntegrityViolationException e) {
+            throw TestDataException.validation("body");
+        }
+    }
+
+    private static void validateSitterSetup(TestDataRequests.SitterSetup req) {
+        if (req.tier() != null && java.util.Arrays.stream(PlanTier.values()).noneMatch(t -> t.name().equals(req.tier()))) {
+            throw TestDataException.validation("tier");
+        }
+        List<TestDataRequests.Plan> plans = req.plans() == null ? List.of() : req.plans();
+        for (int i = 0; i < plans.size(); i++) {
+            if (plans.get(i) == null || plans.get(i).key() == null || plans.get(i).key().isBlank()) {
+                throw TestDataException.validation("plans[" + i + "].key");
+            }
+        }
+        List<TestDataRequests.Question> questions = req.questions() == null ? List.of() : req.questions();
+        for (int i = 0; i < questions.size(); i++) {
+            if (questions.get(i) == null || questions.get(i).key() == null || questions.get(i).key().isBlank()) {
+                throw TestDataException.validation("questions[" + i + "].key");
+            }
+        }
+        List<TestDataRequests.PlanRules> rules = req.gatekeeper() == null || req.gatekeeper().plans() == null
+                ? List.of() : req.gatekeeper().plans();
+        for (int i = 0; i < rules.size(); i++) {
+            if (rules.get(i) == null || rules.get(i).planKey() == null || rules.get(i).planKey().isBlank()) {
+                throw TestDataException.validation("gatekeeper.plans[" + i + "].planKey");
+            }
+        }
+    }
+
+    private Map<String, Object> applySitterSetup(UUID uid, TestDataRequests.SitterSetup req) {
         if (jdbc.queryForObject("SELECT count(*) FROM profiles WHERE user_id = ? AND type = 'SITTER'", Integer.class, uid) == 0) {
             jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status) VALUES (?, ?, 'SITTER', 'UNVERIFIED')", UUID.randomUUID(), uid);
         }
@@ -214,8 +264,28 @@ public class E2eTestSetupService {
 
     @Transactional
     public Map<String, Object> ownerSetup(TestDataRequests.OwnerSetup req) {
+        if (req == null) {
+            throw TestDataException.validation("body");
+        }
         UUID uid = req.userId();
         requireTestUser(uid);
+        List<TestDataRequests.Pet> petReqs = req.pets() == null ? List.of() : req.pets();
+        for (int i = 0; i < petReqs.size(); i++) {
+            if (petReqs.get(i) == null || petReqs.get(i).key() == null || petReqs.get(i).key().isBlank()) {
+                throw TestDataException.validation("pets[" + i + "].key");
+            }
+        }
+        if (req.favoriteFillerCount() != null && req.favoriteFillerCount() < 0) {
+            throw TestDataException.validation("favoriteFillerCount");
+        }
+        try {
+            return applyOwnerSetup(uid, req);
+        } catch (DataIntegrityViolationException e) {
+            throw TestDataException.validation("body");
+        }
+    }
+
+    private Map<String, Object> applyOwnerSetup(UUID uid, TestDataRequests.OwnerSetup req) {
         List<Map<String, Object>> pets = new ArrayList<>();
         for (TestDataRequests.Pet p : req.pets() == null ? List.<TestDataRequests.Pet>of() : req.pets()) {
             UUID pid = keyId(uid, "pet", p.key());
