@@ -6,8 +6,13 @@
  * - 模組指定（SD-FULFILL §9.3 日誌照片）：長邊 2048 px、WebP、品質 0.9 → 0.5，第一個小於上限者採用。
  * - 瀏覽器無法以 canvas 編碼 WebP（Safari 會靜默回 PNG 並忽略品質）→ 改以 JPEG 同品質階梯壓縮；
  *   呼叫端一律以回傳 blob 的 `type` 作為宣告的 contentType / 副檔名。
+ * - 長邊一律不超過 `MAX_CANVAS_LONG_EDGE`（4096 px）：iOS Safari canvas 上限約 16.7M px，
+ *   24MP 原圖直接重繪會輸出空白或失敗；模組指定更小者取較小值（日誌照片 2048）。
  * 需要宣告雜湊或大小的流程，一律以「重新編碼後」的 bytes 計算（`sha256Hex`）。
  */
+
+/** canvas 長邊硬上限（iOS Safari canvas 面積上限約 16.7M px，4096² ≈ 16.78M） */
+export const MAX_CANVAS_LONG_EDGE = 4096;
 
 export class ImageTooLargeError extends Error {
   constructor() {
@@ -24,7 +29,7 @@ export class ImageDecodeError extends Error {
 }
 
 export interface ReencodeOptions {
-  /** 長邊上限（px）；原圖較小不放大。未指定 = 不縮放 */
+  /** 長邊上限（px）；原圖較小不放大。未指定或大於 4096 = 4096（`MAX_CANVAS_LONG_EDGE`） */
   maxLongEdge?: number;
   /** 輸出格式；未指定 = 依原檔（PNG → PNG、WebP → WebP、其他 → JPEG） */
   mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
@@ -79,7 +84,10 @@ export const reencodeImage = async (file: Blob, options: ReencodeOptions = {}): 
   const w = 'naturalWidth' in source ? source.naturalWidth : source.width;
   const h = 'naturalHeight' in source ? source.naturalHeight : source.height;
   if (!w || !h) throw new ImageDecodeError();
-  const scale = options.maxLongEdge ? Math.min(1, options.maxLongEdge / Math.max(w, h)) : 1;
+  const requested = options.maxLongEdge;
+  const maxLongEdge =
+    requested && requested > 0 ? Math.min(requested, MAX_CANVAS_LONG_EDGE) : MAX_CANVAS_LONG_EDGE;
+  const scale = Math.min(1, maxLongEdge / Math.max(w, h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
