@@ -32,6 +32,8 @@ interface PendingUpload {
   session?: UploadSession;
   error?: string;
   busy: boolean;
+  /** 選檔後的前端檢查（格式、大小、時長、額度）進行中 */
+  checking?: boolean;
 }
 
 const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: () => void }> = ({
@@ -86,6 +88,7 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
     const res = await submit.run((k) => submitCareLog(visit.orderId, visit.visitId, text, k));
     setConfirmSubmit(false);
     if (res) {
+      setReadOnly(true);
       setMsg({ ok: true, text: '日誌已送出' });
       onChanged();
       qc.invalidateQueries({ queryKey: key });
@@ -134,6 +137,22 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
     }
   };
 
+  /** 選檔當下即做前端檢查（格式、大小、時長、額度），不合格立即顯示錯誤並停用上傳（SD-FRONTEND-SPEC §2.9） */
+  const checkFile = async (f: File | undefined) => {
+    if (!f) {
+      setPending(null);
+      return;
+    }
+    setPending({ file: f, busy: false, checking: true });
+    try {
+      const media = await prepareCareLogMedia(f, quota!);
+      setPending((p) => (p?.file === f ? { file: f, media, busy: false } : p));
+    } catch (e) {
+      const error = e instanceof MediaRejectError ? e.message : '上傳失敗，請稍候重試';
+      setPending((p) => (p?.file === f ? { file: f, error, busy: false } : p));
+    }
+  };
+
   const removeMedia = async (m: MediaItem) => {
     setMsg(null);
     try {
@@ -171,38 +190,47 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
         />
         {log.deadlineAt && (
           <span className="muted" data-testid="sitter-care-log-deadline">
-            日誌可送出至 {formatDateTime(log.deadlineAt)}
+            請於 {formatDateTime(log.deadlineAt)} 前送出
           </span>
         )}
       </div>
 
-      <div>
-        <label className="field-label" htmlFor="care-log-text">
-          日誌內容
-        </label>
-        <textarea
-          id="care-log-text"
-          className="form-input"
-          rows={6}
-          value={text}
-          disabled={!editable}
-          onChange={(e) => setText(truncateCodePoints(e.target.value, TEXT_MAX))}
-          data-testid="sitter-care-log-input-text"
-        />
-        <div
-          className="muted"
-          style={{ textAlign: 'right', fontSize: '0.75rem' }}
-          data-testid="sitter-care-log-text-counter"
-        >
-          {codePointLength(text)} / {TEXT_MAX}
+      {editable ? (
+        <div>
+          <label className="field-label" htmlFor="care-log-text">
+            日誌內容
+          </label>
+          <textarea
+            id="care-log-text"
+            className="form-input"
+            rows={6}
+            value={text}
+            onChange={(e) => setText(truncateCodePoints(e.target.value, TEXT_MAX))}
+            data-testid="sitter-care-log-input-text"
+          />
+          <div
+            className="muted"
+            style={{ textAlign: 'right', fontSize: '0.75rem' }}
+            data-testid="sitter-care-log-text-counter"
+          >
+            {codePointLength(text)} / {TEXT_MAX}
+          </div>
         </div>
-      </div>
+      ) : (
+        // 已送出 / 逾期 / 唯讀：不渲染輸入框與按鈕，只顯示內容（PRD-022 AC-1.4、AC-1.7）
+        <p
+          style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+          data-testid="sitter-care-log-text"
+        >
+          {text || '（無文字內容）'}
+        </p>
+      )}
 
       {quota && (
         <p className="muted" style={{ margin: 0 }} data-testid="sitter-care-log-quota">
           {textOnly
             ? '此訂單方案僅支援文字回報'
-            : `照片 ${quota.imageUsed}/${quota.imageLimit}・影片 ${quota.videoUsed}/${quota.videoLimit}`}
+            : `照片 ${quota.imageUsed} / ${quota.imageLimit}\u3000影片 ${quota.videoUsed} / ${quota.videoLimit}`}
         </p>
       )}
 
@@ -258,10 +286,7 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
             accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
             aria-label="選擇照片或影片"
             style={{ maxWidth: '100%' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              setPending(f ? { file: f, busy: false } : null);
-            }}
+            onChange={(e) => checkFile(e.target.files?.[0])}
             data-testid="sitter-care-log-input-file"
           />
           {pending?.error && (
@@ -272,7 +297,9 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
           <div className="btn-row">
             <Button
               variant="secondary"
-              disabled={!pending || pending.busy}
+              disabled={
+                !pending || pending.busy || pending.checking || (!!pending.error && !pending.media)
+              }
               onClick={() => pending && startUpload(pending)}
               data-testid="sitter-care-log-btn-upload"
             >
@@ -282,11 +309,11 @@ const CareLogBody: React.FC<{ visit: VisitDetail; log: CareLogView; onChanged: (
         </div>
       )}
 
-      {!submitted && (
+      {editable && (
         <div className="btn-row">
           <Button
             variant="secondary"
-            disabled={!editable || saving}
+            disabled={saving}
             onClick={saveDraft}
             data-testid="sitter-care-log-btn-save"
           >
@@ -345,14 +372,16 @@ const CareLogEditor: React.FC<{ visit: VisitDetail; onChanged: () => void }> = (
   onChanged
 }) => {
   const { data, isLoading, error, refetch } = useCareLogQuery(visit.orderId, visit.visitId);
+  // 標頭為行程名稱（PRD-022 AC-1.1）。CareLogBody 以 visitId 為 key：第一次上傳建立日誌後 careLogId 由 null 變有值，
+  // 若以 careLogId 為 key 會重新掛載、清掉未暫存的文字（PRD-022 BR-8）
   return (
-    <SectionCard title="照護日誌">
-      {isLoading ? (
+    <SectionCard title={data?.visitName ?? visit.name}>
+      {data ? (
+        <CareLogBody key={visit.visitId} visit={visit} log={data} onChanged={onChanged} />
+      ) : isLoading ? (
         <LoadingBlock />
-      ) : error || !data ? (
-        <QueryErrorBlock error={error} context="careLog" onRetry={() => refetch()} />
       ) : (
-        <CareLogBody key={data.careLogId ?? 'new'} visit={visit} log={data} onChanged={onChanged} />
+        <QueryErrorBlock error={error} context="careLog" onRetry={() => refetch()} />
       )}
     </SectionCard>
   );

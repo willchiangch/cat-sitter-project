@@ -12,9 +12,10 @@ import { getApiError } from '../../api/apiError';
 import { errorMessage } from '../../api/errorMessages';
 import { useIdempotentAction } from '../../hooks/useIdempotentAction';
 import { formatDateTime } from '../../utils/datetime';
-import { codePointLength, stripText, truncateCodePoints } from '../../utils/text';
+import { codePointLength, stripText } from '../../utils/text';
 
 const MAX_ITEMS = 20;
+const TITLE_MAX = 50;
 
 /**
  * SOP 檢核項（PRD-028、SD-FULFILL F8–F12）：新增（冪等）/ 刪除 / 排序（拖曳或上下鈕，整值覆寫）/ 打勾。
@@ -63,6 +64,9 @@ const ChecklistSection: React.FC<{ visit: VisitDetail; onChanged: () => void }> 
   };
 
   const titleLen = codePointLength(stripText(title));
+  // 不截斷輸入（SD-FRONTEND-SPEC §2.9）：已輸入但去空白後為空或超過 50 字 → 立即顯示欄位錯誤並停用新增
+  const titleInvalid = title !== '' && (titleLen < 1 || titleLen > TITLE_MAX);
+  const full = items.length >= MAX_ITEMS;
   const submitAdd = async () => {
     const res = await add.run((key) =>
       addChecklistItem(visit.orderId, visit.visitId, stripText(title), key)
@@ -161,6 +165,15 @@ const ChecklistSection: React.FC<{ visit: VisitDetail; onChanged: () => void }> 
           </div>
         ))
       )}
+      {visit.status === 'PENDING' && items.length > 0 && (
+        <p
+          className="muted"
+          style={{ margin: 0 }}
+          data-testid="sitter-visit-panel-checklist-pending-hint"
+        >
+          開始行程後才能打勾
+        </p>
+      )}
       {canEdit && (
         <div className="stack" style={{ gap: '0.375rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -169,24 +182,39 @@ const ChecklistSection: React.FC<{ visit: VisitDetail; onChanged: () => void }> 
               aria-label="新增照護項目"
               placeholder="新增照護項目（1–50 字）"
               value={title}
-              onChange={(e) => setTitle(truncateCodePoints(e.target.value, 50))}
+              aria-invalid={titleInvalid || undefined}
+              onChange={(e) => setTitle(e.target.value)}
               style={{ flex: 1, minWidth: 0 }}
               data-testid="sitter-visit-panel-checklist-input-new"
             />
             <Button
               className="btn-primary"
               style={{ whiteSpace: 'nowrap', flexShrink: 0, padding: '0.5rem 1rem' }}
-              disabled={add.pending || titleLen < 1 || items.length >= MAX_ITEMS}
+              disabled={add.pending || titleLen < 1 || titleInvalid || full}
               onClick={submitAdd}
               data-testid="sitter-visit-panel-checklist-btn-add"
             >
               新增
             </Button>
           </div>
-          {items.length >= MAX_ITEMS && (
-            <p className="muted" style={{ margin: 0 }}>
-              每個行程最多 20 項
+          {full ? (
+            <p
+              role="alert"
+              className="field-error"
+              data-testid="sitter-visit-panel-checklist-input-new-error"
+            >
+              每個行程最多 {MAX_ITEMS} 項
             </p>
+          ) : (
+            titleInvalid && (
+              <p
+                role="alert"
+                className="field-error"
+                data-testid="sitter-visit-panel-checklist-input-new-error"
+              >
+                請輸入 1–{TITLE_MAX} 字
+              </p>
+            )
           )}
         </div>
       )}
