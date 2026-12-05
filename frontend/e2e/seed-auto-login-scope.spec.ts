@@ -1,12 +1,17 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step } from './support/evidence';
 import { assertNoUnmockedApi, mockSessionApis } from './support/mockSession';
+import { apiPath, mockApi, ok } from './support/mockApi';
+import { buildBookingContext, buildLedger, taipeiMonth } from './support/orderFixtures';
 
 /**
  * 迴歸 (Backlog 第 2 批 C1 / 驗收 X2)：Demo 種子帳號自動登入只能在明確的 Demo 模式下發生。
  * 過去 RoleContext 只排除 /login、/register、/forgot-password、/reset-password，匿名訪客開保母公開頁、
  * 或直接開受保護頁面（通知信連結、/booking/{id}）都會在背景以 sitter@test.com 登入。
  * 規則見 src/contexts/seedAutoLogin.ts。
+ *
+ * SD-ORDER §9.1（使用者 2026-11-22 同意）：`/booking/{sitterId}` 改為匿名可開的公開預約頁（未登入不導去登入、
+ * 送出時才導向登入）；保母公開檔案頁「立即預約」對匿名訪客直接導向預約頁，不再先導註冊。
  */
 const sitterId = '3d498178-14c0-4376-b81e-7fb02e615dda';
 
@@ -49,6 +54,16 @@ async function mockPublicProfile(page: Page) {
   return authHeaders;
 }
 
+/** 匿名預約頁會打的 E31（記錄 Authorization，匿名時必須不帶） */
+async function mockBookingContext(page: Page) {
+  const authHeaders: (string | undefined)[] = [];
+  await mockApi(page, 'GET', apiPath.bookingContext(sitterId), (req) => {
+    authHeaders.push(req.headers()['authorization']);
+    return ok(buildBookingContext({ sitterId }));
+  });
+  return authHeaders;
+}
+
 test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
   // N9：用了 mockSessionApis 的測試，漏 mock 的 /api 請求會被 catch-all 攔下回 501 並在這裡變紅
   test.afterEach(({ page }) => assertNoUnmockedApi(page));
@@ -56,6 +71,7 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
   test('匿名訪客開保母公開頁：不送出任何登入請求，公開頁 API 不帶 token', async ({ page }) => {
     const logins = countSeedLogins(page);
     const authHeaders = await mockPublicProfile(page);
+    const bookingAuth = await mockBookingContext(page);
 
     await step('匿名開 /sitter/{id}/profile', page, async () => {
       await page.goto(`/sitter/${sitterId}/profile`);
@@ -67,14 +83,19 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
       expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
     });
 
-    await step('點立即預約導向註冊頁並帶 redirect，仍未登入', page, async () => {
-      await page.getByTestId('public-profile-book-now-btn').click();
-      await expect(page).toHaveURL(
-        new RegExp(`/register\\?redirect=${encodeURIComponent(`/booking/${sitterId}`)}$`)
-      );
-      await expect(page.getByTestId('register-email-input')).toBeVisible();
-      expect(logins.count).toBe(0);
-    });
+    await step(
+      '點立即預約：直接進入匿名預約頁（不導註冊、不登入），E31 不帶 token',
+      page,
+      async () => {
+        await page.getByTestId('public-profile-book-now-btn').click();
+        await expect(page).toHaveURL(new RegExp(`/booking/${sitterId}$`));
+        await expect(page.getByTestId('public-booking-login-hint')).toBeVisible();
+        expect(logins.count).toBe(0);
+        expect(bookingAuth.length).toBeGreaterThan(0);
+        expect(bookingAuth.every((h) => h === undefined)).toBe(true);
+        expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+      }
+    );
   });
 
   test('匿名訪客開登入/註冊/忘記密碼頁：不送出任何登入請求', async ({ page }) => {
@@ -92,18 +113,39 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
   test('匿名訪客直接開受保護頁面：不自動登入，導去登入頁並帶 redirect 回原頁', async ({ page }) => {
     const logins = countSeedLogins(page);
 
-    for (const path of [
-      `/booking/${sitterId}`,
-      '/owner/orders/a1023000-0000-0000-0000-000000000000'
-    ]) {
-      await step(`匿名開 ${path}`, page, async () => {
-        await page.goto(path);
-        await expect(page).toHaveURL(new RegExp(`/login\\?redirect=${encodeURIComponent(path)}$`));
-        await expect(page.getByTestId('login-email-input')).toBeVisible();
+    const path = '/owner/orders/a1023000-0000-0000-0000-000000000000';
+    await step(`匿名開 ${path}`, page, async () => {
+      await page.goto(path);
+      await expect(page).toHaveURL(new RegExp(`/login\\?redirect=${encodeURIComponent(path)}$`));
+      await expect(page.getByTestId('login-email-input')).toBeVisible();
+      expect(logins.count).toBe(0);
+      expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+    });
+  });
+
+  test('匿名訪客直接開 /booking/{id}：公開預約頁照常顯示、不導去登入、不自動登入（SD-ORDER §9.1）', async ({
+    page
+  }) => {
+    const logins = countSeedLogins(page);
+    await mockSessionApis(page);
+    await mockPublicProfile(page);
+    const bookingAuth = await mockBookingContext(page);
+
+    await step(
+      `匿名開 /booking/${sitterId}：停在預約頁、顯示登入提示、E31 不帶 token`,
+      page,
+      async () => {
+        await page.goto(`/booking/${sitterId}`);
+        await expect(page).toHaveURL(new RegExp(`/booking/${sitterId}$`));
+        await expect(page.getByTestId('public-booking-login-hint')).toHaveText(
+          '送出前需先登入，登入後會回到此頁並保留已選內容'
+        );
+        await expect(page.getByTestId('login-email-input')).toHaveCount(0);
         expect(logins.count).toBe(0);
+        expect(bookingAuth.every((h) => h === undefined)).toBe(true);
         expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
-      });
-    }
+      }
+    );
   });
 
   test('Demo 入口 /demo 仍會以種子帳號自動登入；進入 Demo 模式後深連結沿用，公開頁仍不登入', async ({
@@ -121,25 +163,26 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
     // 驗收 R3：登入後頁面的 API 全 mock（header 通知 / KYC + 帳務），否則假 token 打到後端 401 → refresh 失敗 →
     // token 被清，截圖是「載入失敗」反而像 session 失效。不用 mockDemoSession：本測試要從非 Demo 狀態開始
     await mockSessionApis(page);
-    await page.route('**/api/orders/sitter/ledger**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          yearMonth: '2026-10',
-          totalRevenue: 2400,
-          entries: [
+    const month = taipeiMonth(new Date().toISOString());
+    await mockApi(page, 'GET', apiPath.ledger(), (_req, url) =>
+      ok(
+        buildLedger({
+          month: url.searchParams.get('month') ?? month,
+          serverMonth: month,
+          totalIncome: 2400,
+          orders: [
             {
               orderId: 'a1023000-0000-0000-0000-0000000000e1',
-              ownerName: 'Demo 測試飼主',
-              totalAmount: 2400,
-              paidAt: '2026-10-01T10:00:00Z',
-              completedAt: '2026-10-10T10:00:00Z',
-              payoutAt: '2026-10-13T10:00:00Z'
+              status: 'COMPLETED',
+              ownerDisplayName: 'Demo 測試飼主',
+              firstServiceDate: `${month}-01`,
+              lastServiceDate: `${month}-02`,
+              terminalAt: `${month}-03T02:00:00Z`,
+              netPaid: 2400
             }
           ]
         })
-      })
+      )
     );
 
     await step('開 /demo：送出種子登入，authMode=seed', page, async () => {
@@ -154,7 +197,7 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
       await expect.poll(() => logins.count).toBeGreaterThan(before);
       await expect(page).toHaveURL(/\/sitter\/ledger$/);
       // 帳務內容真的以種子 session 渲染出來，且頁面穩定後 token 仍在（沒有被 401 → refresh 清掉）
-      await expect(page.getByTestId('ledger-total-revenue')).toHaveText('$ 2,400');
+      await expect(page.getByTestId('sitter-ledger-total-income')).toHaveText('$ 2,400');
       await expect(page.getByText('Demo 測試飼主')).toBeVisible();
       await expect(page.getByText('載入失敗，請稍後再試')).toHaveCount(0);
       expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBe(
