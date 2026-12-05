@@ -6,7 +6,8 @@ import {
   modificationStatusLabel,
   modificationTypeLabel,
   partyLabel,
-  visitStatusFullLabel
+  visitStatusFullLabel,
+  visitStatusLabel
 } from '../ui/statusLabels';
 import { formatMoney } from '../../utils/money';
 import { formatDateTime } from '../../utils/datetime';
@@ -82,22 +83,19 @@ export const QuoteBreakdown: React.FC<{ detail: OrderDetail }> = ({ detail }) =>
     o.totalAmount ?? o.baseAmount + (o.surchargeAmount ?? 0) - (o.discountAmount ?? 0);
   return (
     <SectionCard title="報價明細" testId="owner-order-detail-quote-breakdown">
+      {/* 原報價段固定三列：基本價、加價、折扣（0 也顯示，PRD-006 BR-16） */}
       <div className="kv-row">
-        <span>原始試算</span>
+        <span>基本價</span>
         <span>{formatMoney(o.baseAmount)}</span>
       </div>
-      {!!o.surchargeAmount && (
-        <div className="kv-row">
-          <span>加價</span>
-          <span>{formatMoney(o.surchargeAmount)}</span>
-        </div>
-      )}
-      {!!o.discountAmount && (
-        <div className="kv-row">
-          <span>折扣</span>
-          <span>{formatMoney(-o.discountAmount)}</span>
-        </div>
-      )}
+      <div className="kv-row">
+        <span>加價</span>
+        <span>{formatMoney(o.surchargeAmount ?? 0)}</span>
+      </div>
+      <div className="kv-row">
+        <span>折扣</span>
+        <span>{o.discountAmount ? formatMoney(-o.discountAmount) : formatMoney(0)}</span>
+      </div>
       {o.pricingNotes && (
         <p className="muted" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           調整原因：{o.pricingNotes}
@@ -265,23 +263,26 @@ export const OrderVisitList: React.FC<{
           <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
             {visit.serviceDate} {visit.name}
           </span>
+          {/* 徽章只放狀態（「已完工」），系統自動結束另以下方標記呈現（PRD-008 AC-3.3） */}
           <StatusChip
-            label={status}
+            label={visitStatusLabel(visit.status)}
             tone={subStatusTone(visit.status)}
             status={visit.status}
             testId={`${p}-visit-status-${visit.visitId}`}
           />
         </div>
-        {visit.startedAt && (
-          <span className="muted" data-testid={`${p}-visit-started-at-${visit.visitId}`}>
-            開始 {formatDateTime(visit.startedAt)}
+        <span className="muted">
+          開始{' '}
+          <span data-testid={`${p}-visit-started-at-${visit.visitId}`}>
+            {visit.startedAt ? formatDateTime(visit.startedAt) : '—'}
           </span>
-        )}
-        {visit.completedAt && (
-          <span className="muted" data-testid={`${p}-visit-completed-at-${visit.visitId}`}>
-            結束 {formatDateTime(visit.completedAt)}
+        </span>
+        <span className="muted">
+          結束{' '}
+          <span data-testid={`${p}-visit-completed-at-${visit.visitId}`}>
+            {visit.completedAt ? formatDateTime(visit.completedAt) : '—'}
           </span>
-        )}
+        </span>
         {visit.completionSource === 'SYSTEM' && (
           <span className="muted" data-testid={`${p}-visit-auto-completed-${visit.visitId}`}>
             系統自動結束
