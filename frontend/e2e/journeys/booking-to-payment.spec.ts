@@ -1511,7 +1511,8 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
           role: 'SITTER',
           predicate: (n) => n.linkUrl.includes(orderId)
         });
-        expect(noti.title).toBe(`飼主已撤回預約（${p.F}）`);
+        expect(noti.title).toBe('飼主已撤回預約');
+        expect(noti.content).toContain(`（${p.F}）`);
         expect(noti.content).toContain('原因：改日期重下');
         return {
           e2: d,

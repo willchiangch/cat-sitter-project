@@ -44,8 +44,6 @@ import {
  * §3 J4-E01–E10 依 TS 註明的時機插入。
  *
  * 已知與程式不符（讀程式碼發現，依 TS 斷言、以 expect.soft 標記讓後續步驟繼續執行）：
- * - J4-04 保母開 REQUESTED 協商頁時 `modification-detail-diff`「應補款 $ 500」：ModificationDetailPage 只在 E19 有
- *   newTotalAmount 時渲染該區塊（REQUESTED 無），系統試算差額改顯示在 `modification-quote-preview-diff`。
  * - J4-11「變更已生效」、J4-20「變更已完成」唯讀結果文字：畫面只有狀態徽章「已生效」，無此文字。
  */
 
@@ -428,10 +426,10 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
         await expect(page).toContainText(addDaysYmd(D, 7));
         await expect(page).toContainText('× 1');
         await expect(page).toContainText('多請一天');
-        // 已知不符：REQUESTED 時不渲染 modification-detail-diff（系統試算在 modification-quote-preview-diff）
-        await expect
-          .soft(sitterPage.getByTestId('modification-detail-diff'))
-          .toContainText(`應補款 ${money(500)}`);
+        // TS J4-04（2026-12-05 修訂）：差額取 E33 試算
+        await expect(sitterPage.getByTestId('modification-quote-preview-diff')).toContainText(
+          `應補款 ${money(500)}`
+        );
         await expect(sitterPage.getByTestId('modification-btn-quote')).toBeVisible();
         await expect(sitterPage.getByTestId('modification-btn-reject')).toBeVisible();
         for (const id of [

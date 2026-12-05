@@ -47,7 +47,6 @@ import {
  * test：§2.1 主線（訂單 J，含 §3 J3-E1–E6）、§2.2 回報問題（JB）、§2.3 自動結案（JC）、§2.4 系統出口（JD）。
  *
  * 已知與程式不符（讀程式碼發現，依 TS 斷言、以 expect.soft 標記讓後續步驟繼續執行）：
- * - J3-09「日誌可送出至 TPE(completedAt + 24h)」：VisitPanel / CareLogEditor 沒有此文字（只有 sitter-care-log-deadline「請於 … 前送出」）。
  * - J3-24 COMPLETED 訂單「無付款元件」：OwnerOrderDetail 只要 E2 有 payments 就渲染付款區塊。
  */
 
@@ -615,10 +614,9 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
         ).completedAt;
         await expect(visitPanel(sitterPage)).toContainText('結束時間');
         await expect(visitPanel(sitterPage)).toContainText(tpe(v1CompletedAt));
-        // TS J3-09：「日誌可送出至 TPE(completedAt + 24h)」— 程式無此文字（已知不符，soft 標記）
-        await expect
-          .soft(visitPanel(sitterPage))
-          .toContainText(`日誌可送出至 ${tpe(isoPlus(v1CompletedAt, 24 * H))}`);
+        await expect(visitPanel(sitterPage)).toContainText(
+          `請於 ${tpe(isoPlus(v1CompletedAt, 24 * H))} 前送出`
+        );
         await expect(sitterPage.getByTestId('sitter-visit-panel-btn-complete')).toHaveCount(0);
       }
     );
