@@ -91,8 +91,8 @@ const VisitHeader: React.FC<{ visit: VisitDetail; onChanged: () => void }> = ({
               <input
                 className="form-input"
                 aria-label="行程名稱"
-                // 未自訂時 visit.name 即預設名稱（PRD-008 §4.7-2）；已自訂時 F2 未提供預設名稱
-                placeholder={visit.customName ? '留空則使用預設名稱' : visit.name}
+                // 預設名稱（PRD-008 §4.7-2）：F2 defaultName 已自訂時仍回傳
+                placeholder={visit.defaultName}
                 value={name}
                 aria-invalid={nameTooLong || undefined}
                 onChange={(e) => setName(e.target.value)}

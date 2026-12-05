@@ -90,7 +90,8 @@ public class VisitReadService {
             LocalDate today = VisitRules.taipeiDate(now);
             boolean zombiePassed = v.getStatus() == VisitStatus.PENDING && !now.isBefore(rules.zombieAt(v.getServiceDate()));
             return new VisitResponses.VisitDetail(r.visitId(), orderId, ctx.status().name(), r.orderItemId(), r.planId(),
-                    r.serviceDate(), r.sequenceInDay(), r.slotsInDay(), r.name(), r.customName(), r.status(),
+                    r.serviceDate(), r.sequenceInDay(), r.slotsInDay(), r.name(), r.customName(),
+                    nameResolver.defaultName(v, ctx.planTitles()), r.status(),
                     r.startedAt(), r.completedAt(), r.completionSource(), r.closedAt(), r.cancelledAt(), r.zombieAt(),
                     r.careLog(), r.checklist(), new VisitResponses.Party(ctx.ownerId(), ctx.ownerDisplayName()),
                     pets(ctx, v), actions, !today.isBefore(v.getServiceDate()), zombiePassed);

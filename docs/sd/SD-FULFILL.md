@@ -724,7 +724,7 @@ Response 200：`{ "orderId", "orderStatus", "visits": [ VisitRow ] }`（**物件
 
 **F2 `GET /api/orders/{orderId}/visits/{visitId}`**（服務面板）
 
-Response 200：`VisitRow` 全部欄位 ＋ `{ "owner": { "userId", "displayName" }, "pets": [ { "petId", "name" } ], "allowedActions": [ "START", "COMPLETE", "RENAME", "EDIT_CHECKLIST", "CHECK_ITEM", "EDIT_CARE_LOG", "SUBMIT_CARE_LOG" ], "dateReached", "zombieDeadlinePassed" }`。`allowedActions` 以注入 `Clock` 與鎖外資料計算，只供畫面啟用 / 停用（PRD-008 §4.1 步驟 2「畫面狀態只是提示」）；OWNER / ADMIN 一律空陣列。錯誤：G4（行程不存在或不屬路徑訂單）→ G4a → G5。
+Response 200：`VisitRow` 全部欄位 ＋ `{ "defaultName", "owner": { "userId", "displayName" }, "pets": [ { "petId", "name" } ], "allowedActions": [ "START", "COMPLETE", "RENAME", "EDIT_CHECKLIST", "CHECK_ITEM", "EDIT_CARE_LOG", "SUBMIT_CARE_LOG" ], "dateReached", "zombieDeadlinePassed" }`。`allowedActions` 以注入 `Clock` 與鎖外資料計算，只供畫面啟用 / 停用（PRD-008 §4.1 步驟 2「畫面狀態只是提示」）；OWNER / ADMIN 一律空陣列。`defaultName` = §4.3 不含 `custom_name` 的系統預設名稱（O2 快照方案名稱 → 報價前 `booking_plan_title`，`slots_in_day > 1` 加「 第 n 次」），已自訂名稱時仍回傳，供命名輸入框 placeholder（PRD-008 §4.7-2、TS-008 V-79）；F1 不輸出。錯誤：G4（行程不存在或不屬路徑訂單）→ G4a → G5。
 
 **F3 `POST …/start`**（T1）
 
@@ -1258,6 +1258,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§6.3 F2 回應新增 `defaultName`（系統預設名稱，已自訂名稱時仍回傳），服務面板命名輸入框 placeholder 改用此欄（TS-008 V-79：已自訂時 placeholder 仍須為「貓咪到府 第 2 次」，原 F2 無此資料） | 使用者 2026-12-05 同意（V-79 SD 缺口） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§10.1 排程 `orderId` 指向非測試帳號訂單改為 404 | 使用者 2026-12-05 同意 |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§2.3.1 新增 `VisitQueryService.effectiveServiceDateRanges` 批次查詢（SD-ORDER E3 / E4 / E30 列表不 N+1） | code review（E3 / E4 N+1） |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§9.3 日誌照片壓縮補「瀏覽器無法編碼 WebP 時改以 JPEG 同品質階梯壓縮」，F16 宣告 `contentType` 取實際輸出格式 | Safari canvas 不支援 WebP 編碼會靜默回 PNG 並忽略品質，導致照片一律「照片需小於 1MB」 |

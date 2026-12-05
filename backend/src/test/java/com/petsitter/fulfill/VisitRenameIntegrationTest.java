@@ -61,6 +61,27 @@ class VisitRenameIntegrationTest extends FulfillIntegrationTestBase {
     }
 
     @Test
+    @DisplayName("PRD-008 AC-3.6 F2 defaultName：已自訂名稱時仍回系統預設名稱（「方案 第 n 次」，取 O2 快照），供命名輸入框 placeholder；未自訂時與 name 相同")
+    void detailReturnsDefaultName() throws Exception {
+        LocalDate d = today().plusDays(1);
+        UUID orderId = twoSlots(d);
+        UUID v2 = visits(orderId).get(1);
+        String url = VISIT;
+        mvc.perform(getAs(url, sitterToken(), orderId, v2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("到府餵食 第 2 次"))
+                .andExpect(jsonPath("$.defaultName").value("到府餵食 第 2 次"))
+                .andExpect(jsonPath("$.customName").doesNotExist());
+        rename(orderId, v2, sitterToken(), "晚上服務").andExpect(status().isOk());
+        jdbc.update("UPDATE service_plans SET name = '貓咪到府' WHERE id = ?", planA);
+        mvc.perform(getAs(url, sitterToken(), orderId, v2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("晚上服務"))
+                .andExpect(jsonPath("$.customName").value("晚上服務"))
+                .andExpect(jsonPath("$.defaultName").value("到府餵食 第 2 次"));
+        mvc.perform(getAs(url, ownerToken(), orderId, v2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultName").value("到府餵食 第 2 次"));
+    }
+
+    @Test
     @DisplayName("PRD-008 AC-3.6 報價前（PENDING 訂單）名稱用 booking_plan_title")
     void beforeQuoteUsesBookingTitle() throws Exception {
         UUID orderId = book(today().plusDays(2));
