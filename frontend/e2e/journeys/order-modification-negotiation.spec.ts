@@ -42,9 +42,6 @@ import {
  * TS-JOURNEY-04：訂單變更協商全流程（Approved 2026-11-22）。打真後端（CI = 正式站）。
  * T1 主線 + 退款分支（J4-01–J4-21，同一張單接續）、T2 逾時分支（J4-22–J4-26）、T3 爭議分支（J4-27–J4-33）；
  * §3 J4-E01–E10 依 TS 註明的時機插入。
- *
- * 已知與程式不符（讀程式碼發現，依 TS 斷言、以 expect.soft 標記讓後續步驟繼續執行）：
- * - J4-11「變更已生效」、J4-20「變更已完成」唯讀結果文字：畫面只有狀態徽章「已生效」，無此文字。
  */
 
 const H = 3600_000;
@@ -900,7 +897,9 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
         await block.getByTestId('btn-verify-payment').click();
         await expect(sitterPage.getByTestId('modification-detail-status')).toHaveText('已生效');
         await expect(block.getByTestId('payment-status')).toHaveText('已確認');
-        await expect.soft(sitterPage.getByText('變更已生效')).toBeVisible();
+        await expect(sitterPage.getByTestId('modification-detail-result-message')).toHaveText(
+          '變更已生效'
+        );
         await expectNoModActions(sitterPage);
         await expect(sitterPage.getByTestId('btn-verify-payment')).toHaveCount(0);
       }
@@ -1453,7 +1452,9 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
         .getByTestId('btn-verify-payment')
         .click();
       await expect(ownerPage.getByTestId('modification-detail-status')).toHaveText('已生效');
-      await expect.soft(ownerPage.getByText('變更已完成')).toBeVisible();
+      await expect(ownerPage.getByTestId('modification-detail-result-message')).toHaveText(
+        '變更已完成'
+      );
       await expectNoModActions(ownerPage);
       await expect(ownerPage.getByTestId('btn-verify-payment')).toHaveCount(0);
     });

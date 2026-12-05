@@ -45,9 +45,6 @@ import {
  * TS-JOURNEY-03：服務執行到結案（Approved 2026-11-22）。打真後端（CI = 正式站、真 GCS 直傳）。
  * 主線所有行程與日誌轉移都走正式端點；時間只用 FT2 平移、SHIFT-BASIS 平移結案基準，排程一律帶 `?orderId=`。
  * test：§2.1 主線（訂單 J，含 §3 J3-E1–E6）、§2.2 回報問題（JB）、§2.3 自動結案（JC）、§2.4 系統出口（JD）。
- *
- * 已知與程式不符（讀程式碼發現，依 TS 斷言、以 expect.soft 標記讓後續步驟繼續執行）：
- * - J3-24 COMPLETED 訂單「無付款元件」：OwnerOrderDetail 只要 E2 有 payments 就渲染付款區塊。
  */
 
 const H = 3600_000;
@@ -1343,7 +1340,7 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
           await expect(ownerPage.getByTestId(id)).toHaveCount(0);
         }
         // TS J3-24「無付款元件」：OwnerOrderDetail 有 payments 即渲染付款區塊（已知不符，soft 標記）
-        await expect.soft(ownerPage.locator('[data-testid^="payment-block-"]')).toHaveCount(0);
+        await expect(ownerPage.locator('[data-testid^="payment-block-"]')).toHaveCount(0);
         await expect(ownerPage.getByTestId('order-detail-quote-original-total')).toHaveText(
           money(1000)
         );
