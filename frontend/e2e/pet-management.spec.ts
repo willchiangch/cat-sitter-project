@@ -1,7 +1,13 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
 
-test.describe('毛孩資料與注意事項管理流程', () => {
+const PET_AVATAR_FIXTURE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'journeys/fixtures/pet-avatar.jpg'
+);
 
+test.describe('毛孩資料與注意事項管理流程', () => {
   let currentPets = [
     {
       id: 'e1023000-0000-0000-0000-000000000001',
@@ -10,7 +16,7 @@ test.describe('毛孩資料與注意事項管理流程', () => {
       species: 'CAT',
       gender: 'FEMALE',
       neutered: true,
-      weight: 4.50,
+      weight: 4.5,
       birthYear: 2021,
       photoUrl: '',
       medicalPersonalityNotes: '對海鮮過敏，個性傲嬌。',
@@ -26,7 +32,7 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     species: 'DOG',
     gender: 'MALE',
     neutered: false,
-    weight: 12.00,
+    weight: 12.0,
     birthYear: 2023,
     photoUrl: '',
     medicalPersonalityNotes: '親人但對狗有警惕心。',
@@ -62,7 +68,7 @@ test.describe('毛孩資料與注意事項管理流程', () => {
         species: 'CAT',
         gender: 'FEMALE',
         neutered: true,
-        weight: 4.50,
+        weight: 4.5,
         birthYear: 2021,
         photoUrl: '',
         medicalPersonalityNotes: '對海鮮過敏，個性傲嬌。',
@@ -94,7 +100,7 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     // 2. Mock 取得單一毛孩詳情
     await page.route('**/api/pets/e1023000-0000-0000-0000-000000000001', async (route, request) => {
       if (request.method() === 'GET') {
-        const pet = currentPets.find(p => p.id === 'e1023000-0000-0000-0000-000000000001');
+        const pet = currentPets.find((p) => p.id === 'e1023000-0000-0000-0000-000000000001');
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -104,13 +110,16 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     });
 
     // 3. Mock 編輯紀錄
-    await page.route('**/api/pets/e1023000-0000-0000-0000-000000000001/edit-logs', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 200, message: 'OK', data: mockLogs })
-      });
-    });
+    await page.route(
+      '**/api/pets/e1023000-0000-0000-0000-000000000001/edit-logs',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 200, message: 'OK', data: mockLogs })
+        });
+      }
+    );
 
     await page.goto('/');
   });
@@ -160,7 +169,11 @@ test.describe('毛孩資料與注意事項管理流程', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ code: 200, message: 'OK', data: { photoUrl: 'https://storage.googleapis.com/test/pet-avatars/owner1/pet1.jpg' } })
+        body: JSON.stringify({
+          code: 200,
+          message: 'OK',
+          data: { photoUrl: 'https://storage.googleapis.com/test/pet-avatars/owner1/pet1.jpg' }
+        })
       });
     });
 
@@ -168,11 +181,8 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     const fileChooserPromise = page.waitForEvent('filechooser');
     await page.getByTestId('avatar-upload-trigger').click();
     const fileChooser = await fileChooserPromise;
-    await fileChooser.setFiles({
-      name: 'avatar.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.from('fake-image-data')
-    });
+    // 上傳前前端會以 canvas 重新編碼（SD-FRONTEND-SPEC §2.7），假 bytes 解不開會直接顯示「上傳失敗」，須給真圖檔
+    await fileChooser.setFiles(PET_AVATAR_FIXTURE);
 
     await expect(page.getByTestId('toast-message')).toContainText('大頭照上傳成功');
   });
@@ -228,17 +238,17 @@ test.describe('毛孩資料與注意事項管理流程', () => {
 
     // Mock 儲存注意事項 API
     await page.route('**/api/pets/e1023000-0000-0000-0000-000000000001/notes', async (route) => {
-      currentPets[0] = { 
-        ...currentPets[0], 
-        medicalPersonalityNotes: '對海鮮過敏，不吃小魚乾，個性極度傲嬌。', 
-        version: 2 
+      currentPets[0] = {
+        ...currentPets[0],
+        medicalPersonalityNotes: '對海鮮過敏，不吃小魚乾，個性極度傲嬌。',
+        version: 2
       };
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ 
-          code: 200, 
-          message: 'OK', 
+        body: JSON.stringify({
+          code: 200,
+          message: 'OK',
           data: currentPets[0]
         })
       });
@@ -284,7 +294,9 @@ test.describe('毛孩資料與注意事項管理流程', () => {
 
     // 驗證是否彈出樂觀鎖警告
     await expect(page.getByTestId('lock-conflict-alert')).toBeVisible();
-    await expect(page.getByTestId('lock-conflict-alert')).toContainText('內容已被他人更新，請重新整理後再試。');
+    await expect(page.getByTestId('lock-conflict-alert')).toContainText(
+      '內容已被他人更新，請重新整理後再試。'
+    );
     // 確認文字欄位依然存在 (未關閉編輯表單)
     await expect(medicalNotes).toBeVisible();
     await expect(medicalNotes).toHaveValue('寫入一些會衝突的內容。');
@@ -313,7 +325,7 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     });
 
     // 處理 confirm dialog
-    page.once('dialog', async dialog => {
+    page.once('dialog', async (dialog) => {
       expect(dialog.message()).toContain('確定要刪除此毛孩資料嗎？');
       await dialog.accept();
     });
@@ -321,7 +333,8 @@ test.describe('毛孩資料與注意事項管理流程', () => {
     await page.getByTestId('btn-delete-pet').click();
 
     // 驗證是否出現 Toast 阻擋警告
-    await expect(page.getByTestId('toast-message')).toContainText('此毛孩尚有進行中的服務，無法刪除');
+    await expect(page.getByTestId('toast-message')).toContainText(
+      '此毛孩尚有進行中的服務，無法刪除'
+    );
   });
-
 });

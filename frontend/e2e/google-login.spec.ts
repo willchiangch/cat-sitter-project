@@ -2,6 +2,11 @@ import { test, expect, type Page } from '@playwright/test';
 import { step } from './support/evidence';
 import { assertNoUnmockedApi, mockSessionApis, unsignedJwt } from './support/mockSession';
 
+/** LoginPage 掛在 window 上的 Google Identity Services callback（測試直接呼叫，不載入 GIS） */
+type GoogleCredentialWindow = Window & {
+  __handleGoogleCredential: (response: { credential: string }) => void;
+};
+
 // 驗收 A1：mock token 必須是可解碼的 JWT（role claim），且斷言畫面角色與 localStorage.userRole，
 // 過去 accessToken:'fake' 解不出角色，畫面落到 RoleContext 預設（保母）測試照樣綠
 const OWNER_TOKEN = unsignedJwt({ role: 'OWNER', sub: 'newgoogleuser@test.com' });
@@ -50,10 +55,13 @@ test.describe('PRD-000 AC-5 Google 第三方登入流程', () => {
 
     await page.goto('/login');
     await page.waitForFunction(
-      () => typeof (window as any).__handleGoogleCredential === 'function'
+      () =>
+        typeof (window as unknown as GoogleCredentialWindow).__handleGoogleCredential === 'function'
     );
     await page.evaluate(() =>
-      (window as any).__handleGoogleCredential({ credential: 'fake-google-id-token' })
+      (window as unknown as GoogleCredentialWindow).__handleGoogleCredential({
+        credential: 'fake-google-id-token'
+      })
     );
 
     await expect(page.getByTestId('google-role-select-banner')).toBeVisible();
@@ -86,11 +94,14 @@ test.describe('PRD-000 AC-5 Google 第三方登入流程', () => {
 
     await page.goto('/login');
     await page.waitForFunction(
-      () => typeof (window as any).__handleGoogleCredential === 'function'
+      () =>
+        typeof (window as unknown as GoogleCredentialWindow).__handleGoogleCredential === 'function'
     );
     await step('既有帳號 Google 登入後直接進 Demo 首頁', page, async () => {
       await page.evaluate(() =>
-        (window as any).__handleGoogleCredential({ credential: 'fake-google-id-token' })
+        (window as unknown as GoogleCredentialWindow).__handleGoogleCredential({
+          credential: 'fake-google-id-token'
+        })
       );
       await expect(page).toHaveURL(/\/demo$/);
       await expect(page.locator('p', { hasText: '當前角色:' })).toHaveText('當前角色: 愛貓飼主');

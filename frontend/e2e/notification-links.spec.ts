@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step, apiStep } from './support/evidence';
+import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
+import { apiPath, mockApi, mockBookingContext, mockOrderList, ok } from './support/mockApi';
 import {
-  assertNoUnmockedApi,
-  mockDemoSession,
-  mockOwnerOrderDetail,
-  mockOwnerOrderList
-} from './support/mockSession';
+  buildBookingContext,
+  buildBookingPlan,
+  buildOrderDetail,
+  buildVisitList
+} from './support/orderFixtures';
 
 /**
  * 迴歸 (Backlog 第 3 批 D1)：點通知要導到前端真的存在的路由。
@@ -50,67 +52,62 @@ async function mockOwnerSession(page: Page) {
       })
     })
   );
-  await mockOwnerOrderDetail(page, orderId, 'CONFIRMED');
-  await mockOwnerOrderList(page);
+  // 飼主訂單詳情（SD-ORDER E2 + SD-FULFILL F1 + E18）與列表（E3，各分頁皆空）
+  await mockApi(
+    page,
+    'GET',
+    apiPath.order(orderId),
+    ok(buildOrderDetail({ orderId, role: 'OWNER', status: 'CONFIRMED' }))
+  );
+  await mockApi(
+    page,
+    'GET',
+    apiPath.visits(orderId),
+    ok(buildVisitList(undefined, { orderId, orderStatus: 'CONFIRMED' }))
+  );
+  await mockApi(page, 'GET', apiPath.modifications(orderId), ok([]));
+  await mockOrderList(page, 'owner', {});
   await mockReferralBookingPage(page);
 }
 
-/** 推薦通知落地的預約頁（/booking/{sitterId}）：公開檔案、方案、問卷、收藏、寵物 */
+/**
+ * 推薦通知落地的預約頁（/booking/{sitterId}）：E31 booking-context（方案 / 問卷 / 可預約狀態，
+ * 取代舊 /plans、/questions，SD-ORDER §6.3 E31）、頁首公開檔案、收藏、寵物
+ */
 async function mockReferralBookingPage(page: Page) {
-  const json = (body: unknown) => ({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify(body)
-  });
-  await page.route(
-    (url) => url.pathname === `/api/sitter/profile/${sitterId}`,
-    (route) =>
-      route.fulfill(
-        json({
-          gated: false,
-          sitterId,
-          displayName: '推薦保母',
-          avatarUrl: '',
-          bio: '',
-          tags: [],
-          serviceAreas: [],
-          isOpen: true,
-          kycStatus: 'VERIFIED',
-          version: 1,
-          isVisible: true
+  await mockBookingContext(
+    page,
+    buildBookingContext({
+      sitterId,
+      plans: [
+        buildBookingPlan({
+          planId: 'p1023000-0000-0000-0000-0000000000d1',
+          title: '基礎照顧',
+          unitPrice: 600
         })
-      )
+      ]
+    })
   );
-  await page.route(
-    (url) => url.pathname === `/api/sitters/${sitterId}/plans`,
-    (route) =>
-      route.fulfill(
-        json({
-          data: [
-            {
-              id: 'p1023000-0000-0000-0000-0000000000d1',
-              sitterId,
-              name: '基礎照顧',
-              description: '餵食與陪玩',
-              price: 600,
-              durationMinutes: 60,
-              applicablePetTypes: ['CAT'],
-              defaultTasks: [],
-              isActive: true
-            }
-          ]
-        })
-      )
+  await mockApi(
+    page,
+    'GET',
+    `/api/sitter/profile/${sitterId}`,
+    ok({
+      gated: false,
+      sitterId,
+      displayName: '推薦保母',
+      avatarUrl: '',
+      bio: '',
+      tags: [],
+      serviceAreas: [],
+      isOpen: true,
+      kycStatus: 'VERIFIED',
+      version: 1,
+      isVisible: true
+    })
   );
-  await page.route(
-    (url) => url.pathname === `/api/sitters/${sitterId}/questions`,
-    (route) => route.fulfill(json([]))
-  );
-  await page.route('**/api/owner/favorites', (route) => route.fulfill(json([])));
-  await page.route(
-    (url) => url.pathname === '/api/pets',
-    (route) => route.fulfill(json({ data: [] }))
-  );
+  await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
+  await mockApi(page, 'GET', '/api/pets', ok({ data: [] }));
 }
 
 test.describe('通知連結導向真實路由 (D1 迴歸)', () => {
@@ -134,7 +131,8 @@ test.describe('通知連結導向真實路由 (D1 迴歸)', () => {
       id: 'n-legacy-orders',
       expected: /\/owner\/orders$/,
       label: '舊通知 /client/orders → /owner/orders',
-      landed: (page) => expect(page.getByText('目前沒有相關訂單')).toBeVisible()
+      // OrderListPage 空狀態（評估中分頁預設）：「尚無訂單」
+      landed: (page) => expect(page.getByTestId('owner-orders-empty')).toHaveText('尚無訂單')
     },
     {
       id: 'n-legacy-report',
@@ -146,7 +144,12 @@ test.describe('通知連結導向真實路由 (D1 迴歸)', () => {
       id: 'n-referral',
       expected: new RegExp(`/booking/${sitterId}$`),
       label: '推薦通知 /booking/{id}',
-      landed: (page) => expect(page.getByRole('heading', { name: '選擇服務方案' })).toBeVisible()
+      landed: async (page) => {
+        await expect(page.getByTestId('client-booking-sitter-name')).toHaveText('推薦保母');
+        await expect(
+          page.getByTestId('public-booking-plan-card-p1023000-0000-0000-0000-0000000000d1')
+        ).toContainText('基礎照顧');
+      }
     }
   ];
 

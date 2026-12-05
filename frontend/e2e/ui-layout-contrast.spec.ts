@@ -1,12 +1,42 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { OrderDetail, PaymentView } from '../src/api/orderApi';
+import type { VisitRow } from '../src/api/fulfillApi';
 import { step } from './support/evidence';
+import { assertNoUnmockedApi, mockDemoSession, serveFixtureImage } from './support/mockSession';
 import {
-  assertNoUnmockedApi,
-  mockDemoSession,
-  mockOwnerOrderDetail,
-  mockOwnerOrderList,
-  serveFixtureImage
-} from './support/mockSession';
+  apiPath,
+  mockApi,
+  mockBookingContext,
+  mockEvaluation,
+  mockLedger,
+  mockModificationHistory,
+  mockOrderDetail,
+  mockOrderList,
+  mockPayments,
+  mockSubmissions,
+  mockVisits,
+  ok
+} from './support/mockApi';
+import {
+  MOCK_SERVER_TIME,
+  addMinutesIso,
+  buildBookingContext,
+  buildBookingPlan,
+  buildDoneVisitRow,
+  buildEvaluation,
+  buildLedger,
+  buildOrderCard,
+  buildOrderDetail,
+  buildOrderList,
+  buildOwnerCareLog,
+  buildPayment,
+  buildSitterCareLog,
+  buildVisitDetail,
+  buildVisitList,
+  buildVisitRow,
+  addDaysYmd,
+  taipeiDate
+} from './support/orderFixtures';
 import {
   type ContrastResult,
   buttonLookOf,
@@ -18,7 +48,8 @@ import {
   expectProjectButton,
   expectSingleLine,
   expectStandardPageInset,
-  gradientContrastOf
+  gradientContrastOf,
+  textLineCount
 } from './support/layout';
 
 /**
@@ -46,52 +77,107 @@ async function mockKycPending(page: Page, content: object[]) {
   );
 }
 
-/** 預約頁（/booking/{id}）mock：長顯示名稱、沒有頭像、一個貓咪方案、沒有寵物 */
+/**
+ * 預約頁（/booking/{id}）mock：長顯示名稱、沒有頭像、一個貓咪方案、一隻貓。
+ * ORDER 重建後方案 / 問卷 / 可預約狀態改由 E31 booking-context 一次取得（SD-ORDER §6.3 E31），
+ * 舊 /api/sitters/{id}/plans、/questions 不再呼叫；頁首卡片仍讀公開檔案 API。
+ */
+const BOOKING_PLAN_ID = 'p-n3';
+const BOOKING_PET = { id: 'pet-n14', name: '咪咪', species: 'CAT' };
 async function mockLongNameBookingPage(page: Page) {
-  await page.route(
-    (url) => url.pathname === `/api/sitter/profile/${SITTER_ID}`,
-    (route) =>
-      route.fulfill(
-        json({
-          gated: false,
-          sitterId: SITTER_ID,
-          displayName: `Journey保母A公開顯示名稱-${LONG_ID}`,
-          avatarUrl: '',
-          bio: '版面測試',
-          tags: [],
-          serviceAreas: [],
-          isOpen: true
-        })
-      )
+  await mockApi(
+    page,
+    'GET',
+    `/api/sitter/profile/${SITTER_ID}`,
+    ok({
+      gated: false,
+      sitterId: SITTER_ID,
+      displayName: `Journey保母A公開顯示名稱-${LONG_ID}`,
+      avatarUrl: '',
+      bio: '版面測試',
+      tags: [],
+      serviceAreas: [],
+      isOpen: true
+    })
   );
-  await page.route(
-    (url) => url.pathname === `/api/sitters/${SITTER_ID}/plans`,
-    (route) =>
-      route.fulfill(
-        json({
-          data: [
-            {
-              id: 'p-n3',
-              sitterId: SITTER_ID,
-              name: '基礎照顧',
-              price: 600,
-              durationMinutes: 60,
-              applicablePetTypes: ['CAT'],
-              defaultTasks: [],
-              isActive: true
-            }
-          ]
-        })
-      )
+  await mockBookingContext(
+    page,
+    buildBookingContext({
+      sitterId: SITTER_ID,
+      plans: [buildBookingPlan({ planId: BOOKING_PLAN_ID, title: '基礎照顧', unitPrice: 600 })]
+    })
   );
-  await page.route(
-    (url) => url.pathname === `/api/sitters/${SITTER_ID}/questions`,
-    (route) => route.fulfill(json([]))
+  await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
+  await mockApi(page, 'GET', '/api/pets', ok({ data: [BOOKING_PET] }));
+}
+
+/** 預約頁「新增日期群組」後的第 0 群組（SD-ORDER §9.1 `/booking/:sitterId`） */
+async function addBookingGroup(page: Page) {
+  await page.getByTestId('public-booking-btn-add-group').click();
+  const group = page.getByTestId('public-booking-group-0');
+  await expect(group.getByTestId('public-booking-group-0-plan')).toHaveValue(BOOKING_PLAN_ID);
+  return group;
+}
+
+/**
+ * 飼主訂單詳情 `/owner/orders/{id}` 的 mock（取代舊契約 mockOwnerOrderDetail）：
+ * E2 訂單詳情 + F1 行程（物件回應）+ E18 變更歷史 + E10 付款（有 payments 時）。
+ */
+async function mockOwnerOrderPage(
+  page: Page,
+  detail: OrderDetail,
+  opts: { visits?: VisitRow[]; payments?: PaymentView[] } = {}
+) {
+  await mockOrderDetail(page, detail);
+  await mockVisits(
+    page,
+    buildVisitList(opts.visits ?? [], { orderId: detail.orderId, orderStatus: detail.status })
   );
-  await page.route('**/api/owner/favorites', (route) => route.fulfill(json([])));
-  await page.route(
-    (url) => url.pathname === '/api/pets',
-    (route) => route.fulfill(json({ data: [] }))
+  await mockModificationHistory(page, detail.orderId, []);
+  if (opts.payments) await mockPayments(page, detail.orderId, opts.payments);
+}
+
+/** 保母訂單詳情 `/sitter/orders/{id}` 的 mock：E2 + F1 + E18（PENDING 另加 E5） */
+async function mockSitterOrderPage(page: Page, detail: OrderDetail, visits: VisitRow[] = []) {
+  await mockOrderDetail(page, detail);
+  await mockVisits(
+    page,
+    buildVisitList(visits, { orderId: detail.orderId, orderStatus: detail.status })
+  );
+  await mockModificationHistory(page, detail.orderId, []);
+  if (detail.status === 'PENDING')
+    await mockEvaluation(page, buildEvaluation({ orderId: detail.orderId }));
+}
+
+/** 保母服務面板 `/sitter/orders/{id}/visits/{visitId}`（F2 + F13）：IN_PROGRESS 行程、可編輯的日誌草稿 */
+async function mockCareLogPanel(page: Page, visitId: string) {
+  const detail = buildVisitDetail({
+    orderId: ORDER_ID,
+    visitId,
+    name: '早上服務',
+    serviceDate: taipeiDate(MOCK_SERVER_TIME),
+    status: 'IN_PROGRESS',
+    startedAt: addMinutesIso(MOCK_SERVER_TIME, -30),
+    orderStatus: 'IN_PROGRESS',
+    dateReached: true,
+    allowedActions: ['COMPLETE', 'RENAME', 'EDIT_CHECKLIST', 'CHECK_ITEM', 'EDIT_CARE_LOG']
+  });
+  delete detail.zombieAt;
+  await mockApi(page, 'GET', apiPath.visit(ORDER_ID, visitId), ok(detail));
+  await mockApi(
+    page,
+    'GET',
+    apiPath.careLog(ORDER_ID, visitId),
+    ok(
+      buildSitterCareLog({
+        visitId,
+        visitName: '早上服務',
+        careLogId: `cl-${visitId}`,
+        status: 'DRAFT',
+        text: '',
+        deadlineAt: undefined
+      })
+    )
   );
 }
 
@@ -176,36 +262,43 @@ test.describe('G5 版面溢出與對比度', () => {
       const card = page.getByTestId('client-booking-sitter-card');
       await expectInside(name, card, '保母名稱');
       await expectInside(page.getByTestId('client-booking-favorite-toggle'), card, '愛心');
-      const { height, lineHeight } = await name.evaluate((el) => ({
-        height: el.getBoundingClientRect().height,
-        lineHeight: parseFloat(getComputedStyle(el).lineHeight)
-      }));
-      // 過去名稱欄只剩約 100px，同一個名稱是 6 行
-      expect(Math.round(height / lineHeight), '名稱行數').toBeLessThanOrEqual(2);
+      // 過去名稱欄只剩約 100px，同一個名稱是 6 行。新版標題 line-height 為 normal（無法用高度 / 行高換算），
+      // 改以文字行框數計算（layout.ts textLineCount）
+      const lines = await textLineCount(name);
+      expect(lines, '名稱行數').toBeLessThanOrEqual(2);
+      return { lines, name: await name.boundingBox() };
     });
 
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const dateStr = tomorrow.toISOString().split('T')[0];
-    await step('排程配置：日期欄單行顯示，照護對象區塊在下一列', page, async () => {
-      await page.getByTestId('client-booking-plan-card-0').click();
-      await expect(page.getByRole('heading', { name: '排程配置' })).toBeVisible();
-      await page.getByTestId(`client-booking-date-0-0-${dateStr}`).click();
-      await page.getByTestId('client-booking-btn-confirm-date-0-0').click();
-      const dates = page.getByTestId('client-booking-schedule-dates-0-0');
-      const pets = page.getByTestId('client-booking-pet-section-0-0');
-      await expect(dates).toContainText(`${tomorrow.getFullYear()}年`);
-      await expect(pets).toContainText('照護對象 (毛孩)');
+    // ORDER 重建後預約頁改為「日期群組」卡片（方案下拉 + 月曆 + 已選日期摘要 + 照顧的毛孩，上下排列，
+    // SD-ORDER §9.1 `/booking/:sitterId`）；舊「排程配置」左右兩欄已移除。原意（日期不被照護對象區塊擠壞）
+    // 改量測：已選日期摘要單行、毛孩區在摘要下方不重疊、月曆格不超出群組卡片
+    const day = addDaysYmd(taipeiDate(MOCK_SERVER_TIME), 3);
+    await step('日期群組：已選日期摘要單行，照顧的毛孩在下方不重疊，月曆不撐寬', page, async () => {
+      const group = await addBookingGroup(page);
+      const dayBtn = group.getByTestId(`public-booking-group-0-date-${day}`);
+      await dayBtn.click();
+      await expect(dayBtn).toHaveAttribute('aria-pressed', 'true');
+      const summary = group.getByText(`已選 1 天：${day}`);
+      await expect(summary).toBeVisible();
+      const pet = group.getByTestId(`public-booking-group-0-pet-checkbox-${BOOKING_PET.id}`);
+      await expect(pet).toBeChecked();
+      const petLabel = pet.locator('xpath=..');
+      await expect(petLabel).toHaveText(BOOKING_PET.name);
       await expectNoHorizontalOverflow(page);
-      await expectNoOverlap(dates, pets, '日期欄與照護對象');
-      const datesBox = (await dates.boundingBox())!;
-      const petsBox = (await pets.boundingBox())!;
-      expect(petsBox.y, '照護對象在日期下方').toBeGreaterThanOrEqual(datesBox.y + datesBox.height);
-      // 過去日期欄被壓到約 60px，「2026年」拆成兩行
-      const year = dates.getByText(`${tomorrow.getFullYear()}年`);
-      const yearBox = (await year.boundingBox())!;
-      const fontSize = await year.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-      expect(yearBox.height, '年份單行').toBeLessThan(fontSize * 1.8);
+      await expectSingleLine(summary, '已選日期摘要');
+      await expectNoOverlap(summary, petLabel, '已選日期與照顧的毛孩');
+      const summaryBox = (await summary.boundingBox())!;
+      const petBox = (await petLabel.boundingBox())!;
+      expect(petBox.y, '毛孩區在日期摘要下方').toBeGreaterThanOrEqual(
+        summaryBox.y + summaryBox.height
+      );
+      await expectInside(dayBtn, group, '已選日期格');
+      await expectInside(
+        group.getByTestId(`public-booking-group-0-date-${day.slice(0, 8)}31`),
+        group,
+        '月底日期格'
+      );
+      return { summary: summaryBox, pet: petBox };
     });
   });
 
@@ -266,84 +359,74 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
-  // fix-batch13 K4（驗收 20261026-0007 BC-04 11）：Button 元件的 .btn 從未定義，「返回訂單列表」是原生按鈕
-  // （2px outset 黑框、直角、13.33px 系統字）
-  test('K4：撤單後評估頁「返回訂單列表」為專案按鈕樣式（膠囊、無原生框、設計字體、對比 ≥ 4.5）', async ({
+  // fix-batch13 K4（驗收 20261026-0007 BC-04 11）：過去撤單後評估頁有原生「返回訂單列表」按鈕。
+  // ORDER 重建後 `/sitter/eval/{id}` 轉址到 `/sitter/orders/{id}`（SD-ORDER §9.1），CANCELLED 訂單不再有該按鈕，
+  // 改顯示取消結果橫幅（INFO_BANNER_STYLE）。原意（撤單後頁面可讀）改量測：轉址後橫幅文字對比 ≥ 4.5、不溢出
+  test('K4：撤單後保母開舊評估連結 → 轉址訂單詳情，取消結果橫幅對比 ≥ 4.5、不溢出', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route(`**/api/orders/${ORDER_ID}`, (route) =>
-      route.fulfill(
-        json({
-          id: ORDER_ID,
-          ownerName: '撤單測試飼主',
-          status: 'CANCELLED',
-          cancelledBy: 'OWNER',
-          totalAmount: 600,
-          version: 4,
-          items: []
-        })
-      )
+    await mockSitterOrderPage(
+      page,
+      buildOrderDetail({
+        orderId: ORDER_ID,
+        role: 'SITTER',
+        status: 'CANCELLED',
+        counterpart: { userId: 'owner-k4', displayName: '撤單測試飼主' },
+        cancellation: { cancelledBy: 'OWNER', reasonCode: 'OWNER_WITHDRAWN' }
+      })
     );
 
-    await step('返回鈕 computed style', page, async () => {
+    await step('取消結果橫幅 computed style', page, async () => {
       await page.goto(`/sitter/eval/${ORDER_ID}`);
-      const back = page.getByTestId('sitter-order-eval-back-to-list');
-      await expect(back).toHaveText('返回訂單列表');
-      const look = await back.evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return {
-          borderStyle: cs.borderTopStyle,
-          borderRadius: cs.borderTopLeftRadius,
-          fontFamily: cs.fontFamily,
-          fontSize: parseFloat(cs.fontSize),
-          height: el.getBoundingClientRect().height
-        };
-      });
-      expect(look.borderStyle, '沒有原生 outset 框').toBe('none');
-      expect(look.borderRadius).toBe('9999px');
-      expect(look.fontFamily).toContain('Plus Jakarta Sans');
-      expect(look.fontSize).toBeGreaterThanOrEqual(15);
-      expect(look.height, '觸控高度').toBeGreaterThanOrEqual(40);
-      const c = await contrastOf(back);
+      await expect(page).toHaveURL(new RegExp(`/sitter/orders/${ORDER_ID}$`));
+      await expect(page.getByTestId('order-status-badge')).toHaveText('已取消');
+      const banner = page.getByTestId('sitter-order-detail-cancel-result');
+      await expect(banner).toBeVisible();
+      await expect(banner).not.toHaveText('');
+      const c = await contrastOf(banner);
       expect(c.backgroundImage).toBe('none');
       expect(c.ratio, `${c.color} on ${c.backgroundColor}`).toBeGreaterThanOrEqual(4.5);
-      return { look, contrast: c };
+      await expectInside(banner, page.locator('main'), '取消結果橫幅');
+      await expectNoHorizontalOverflow(page);
+      return { text: await banner.textContent(), contrast: c };
     });
   });
 
   // fix-batch13 K6（驗收 20261026-0007 BR-01 02）：婉拒面板的按鈕是原生灰框、原因欄沒有標籤；
-  // Button 的 danger-outline / secondary 用了未定義的 var(--color-danger) / var(--color-text)
-  test('K6：婉拒面板原因欄有標籤，「確定拒絕」「取消」為專案按鈕樣式且對比 ≥ 4.5', async ({
+  // Button 的 danger-outline / secondary 用了未定義的 var(--color-danger) / var(--color-text)。
+  // ORDER 重建後婉拒改為 BottomSheet（PRD-027 §4.1，SD-ORDER E7）：原因欄標籤「原因」、「確認婉拒」danger-outline、
+  // 「取消」secondary；確認鈕在原因為空時停用（停用 opacity 0.5），先點快速原因再量
+  test('K6：婉拒面板原因欄有標籤，「確認婉拒」「取消」為專案按鈕樣式且對比 ≥ 4.5', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route(`**/api/orders/${ORDER_ID}`, (route) =>
-      route.fulfill(
-        json({
-          id: ORDER_ID,
-          ownerName: '陳先生',
-          status: 'PENDING',
-          totalAmount: 600,
-          version: 0,
-          adjustmentAmount: 0,
-          items: []
-        })
-      )
+    await mockSitterOrderPage(
+      page,
+      buildOrderDetail({
+        orderId: ORDER_ID,
+        role: 'SITTER',
+        status: 'PENDING',
+        counterpart: { userId: 'owner-k6', displayName: '陳先生' },
+        allowedActions: ['QUOTE', 'DECLINE']
+      })
     );
 
     await step('展開婉拒面板，量測標籤與兩顆按鈕', page, async () => {
-      await page.goto(`/sitter/eval/${ORDER_ID}`);
-      await page.getByTestId('sitter-order-eval-btn-reject').click();
+      await page.goto(`/sitter/orders/${ORDER_ID}`);
+      await page.getByTestId('sitter-order-eval-btn-decline').click();
       // 標籤以 for/id 綁定到原因欄（getByLabel 找得到的就是那個 textarea）
-      const byLabel = page.getByLabel('拒絕原因（選填，飼主看得到）');
-      await expect(byLabel).toHaveAttribute('data-testid', 'sitter-order-eval-input-reject-reason');
+      const byLabel = page.getByLabel('原因', { exact: true });
+      await expect(byLabel).toHaveAttribute('data-testid', 'sitter-order-decline-input-reason');
       await expect(byLabel).toBeVisible();
+      await page.getByTestId('sitter-order-decline-btn-quick-reason-1').click();
+      await expect(byLabel).toHaveValue('檔期已滿');
 
-      const submit = page.getByTestId('sitter-order-eval-btn-submit-reject');
-      const cancel = page.getByTestId('sitter-order-eval-btn-cancel-reject');
-      await expect(submit).toHaveText('確定拒絕');
-      await expect(cancel).toHaveText('取消');
+      const submit = page.getByTestId('sitter-order-decline-btn-confirm');
+      const cancel = page.getByRole('button', { name: '取消', exact: true });
+      await expect(submit).toHaveText('確認婉拒');
+      await expect(submit).toBeEnabled();
+      await expect(cancel).toHaveCount(1);
       const style = (el: Element) => {
         const cs = getComputedStyle(el);
         return {
@@ -356,7 +439,7 @@ test.describe('G5 版面溢出與對比度', () => {
       };
       const s = await submit.evaluate(style);
       const c = await cancel.evaluate(style);
-      expect(s.borderStyle, '確定拒絕：紅色細框').toBe('solid');
+      expect(s.borderStyle, '確認婉拒：紅色細框').toBe('solid');
       expect(s.borderColor).toBe('rgb(176, 37, 0)');
       expect(s.color).toBe('rgb(176, 37, 0)');
       expect(c.borderStyle, '取消：沒有原生 outset 框').toBe('none');
@@ -369,10 +452,10 @@ test.describe('G5 版面溢出與對比度', () => {
       const cancelContrast = await contrastOf(cancel);
       expect(submitContrast.ratio).toBeGreaterThanOrEqual(4.5);
       expect(cancelContrast.ratio).toBeGreaterThanOrEqual(4.5);
-      await expectNoOverlap(submit, cancel, '確定拒絕與取消');
+      await expectNoOverlap(submit, cancel, '確認婉拒與取消');
       await expectNoHorizontalOverflow(page);
       return {
-        確定拒絕: { ...s, contrast: submitContrast },
+        確認婉拒: { ...s, contrast: submitContrast },
         取消: { ...c, contrast: cancelContrast }
       };
     });
@@ -421,81 +504,95 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
-  for (const [status, testId, text] of [
-    ['DISPUTED', 'disputed-status-banner', '訂單正處於爭議調解中'],
-    ['COMPLETED', 'completed-status-banner', '訂單已順利結案']
+  // ORDER 重建後飼主詳情的狀態橫幅統一用 INFO_BANNER_STYLE（DISPUTED：owner-order-detail-disputed-banner；
+  // COMPLETED：「已結案」+ owner-order-detail-completed-at，SD-ORDER §9.1 / PRD-009）
+  for (const [status, label, text] of [
+    ['DISPUTED', '爭議處理中', '訂單爭議處理中，請等候平台處理'],
+    ['COMPLETED', '已結案', '已結案']
   ] as const) {
     test(`K10：飼主訂單詳情 ${status} 橫幅對比 ≥ 4.5:1`, async ({ page }) => {
       await mockDemoSession(page, 'client');
-      await mockOwnerOrderDetail(page, ORDER_ID, status, 600, [
-        { id: 'v-1', status: 'DONE', reportSubmitted: true }
-      ]);
+      await mockOwnerOrderPage(
+        page,
+        buildOrderDetail({
+          orderId: ORDER_ID,
+          role: 'OWNER',
+          status,
+          ...(status === 'COMPLETED' ? { completedAt: MOCK_SERVER_TIME } : {})
+        }),
+        { visits: [buildDoneVisitRow({}, { role: 'OWNER', submitted: true })] }
+      );
 
       await step(`${status} 橫幅`, page, async () => {
         await page.goto(`/owner/orders/${ORDER_ID}`);
-        const banner = page.getByTestId(testId);
+        await expect(page.getByTestId('order-status-badge')).toHaveText(label);
+        const banner =
+          status === 'DISPUTED'
+            ? page.getByTestId('owner-order-detail-disputed-banner')
+            : page.getByTestId('owner-order-detail-completed-at').locator('xpath=..');
         await expect(banner).toContainText(text);
         return await expectAA(banner, `${status} 橫幅`);
       });
     });
   }
 
+  // ORDER 重建後付款表單（PaymentSection，SD-ORDER E11）在未勾免責 / 後五碼不足時直接停用送出鈕，
+  // 不再顯示「必須勾選…」錯誤；仍以 --color-error 顯示的是後五碼格式錯誤「請輸入 5 位數字」
   test('K10：飼主付款表單錯誤訊息（--color-error）對比 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'client');
-    await mockOwnerOrderDetail(page, ORDER_ID, 'PENDING_PAYMENT', 600, []);
+    const payment = buildPayment({ paymentId: 'pay-k10', allowedActions: ['UPLOAD'] });
+    await mockOwnerOrderPage(
+      page,
+      buildOrderDetail({
+        orderId: ORDER_ID,
+        role: 'OWNER',
+        status: 'PENDING_PAYMENT',
+        payments: [payment]
+      }),
+      { payments: [payment] }
+    );
+    await mockSubmissions(page, ORDER_ID, 'pay-k10', []);
 
-    await step('未勾選免責聲明就送出：錯誤訊息', page, async () => {
+    await step('後五碼只填 2 碼：錯誤訊息', page, async () => {
       await page.goto(`/owner/orders/${ORDER_ID}`);
-      await page.getByTestId('btn-submit-payment-proof').click();
-      const err = page.getByTestId('payment-submit-error');
-      await expect(err).toHaveText('必須勾選並同意線下交易免責聲明');
+      const block = page.getByTestId('payment-block-pay-k10');
+      await block.getByTestId('proof-last5-input').fill('12');
+      const err = block.getByText('請輸入 5 位數字');
+      await expect(err).toBeVisible();
       await expect(err).toHaveCSS('color', 'rgb(176, 37, 0)');
+      await expect(block.getByTestId('proof-submit-btn')).toBeDisabled();
       return await expectAA(err, '付款錯誤訊息');
     });
   });
 
-  test('K10：帳務總覽空狀態「本月尚無已結案訂單」對比 ≥ 4.5:1', async ({ page }) => {
+  test('K10：帳務總覽空狀態「本月沒有已結束的訂單」對比 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter/ledger**', (route) =>
-      route.fulfill(json({ yearMonth: '2026-10', totalRevenue: 0, entries: [] }))
-    );
+    await mockLedger(page, (month) => buildLedger(month ? { month } : {}));
 
     await step('帳務總覽空狀態', page, async () => {
       await page.goto('/sitter/ledger');
-      const empty = page.getByTestId('ledger-empty');
-      await expect(empty).toHaveText('本月尚無已結案訂單');
+      const empty = page.getByTestId('sitter-ledger-empty');
+      await expect(empty).toHaveText('本月沒有已結束的訂單');
       return await expectAA(empty, '帳務空狀態');
     });
   });
 
-  test('K10：日誌回報頁「執行中」徽章對比 ≥ 4.5:1', async ({ page }) => {
+  // 舊日誌回報頁（/visit-reports/manage）已改為服務面板內的日誌區塊（SD-FULFILL §9.1）：
+  // 「執行中」徽章 = 行程狀態 sitter-visit-panel-status、warning 色調的日誌「草稿」= sitter-care-log-status
+  test('K10：服務面板「執行中」行程徽章、日誌「草稿」徽章對比 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
-    const visitId = 'k10-visit-0000-0000-000000000001';
-    await page.route(`**/api/visits/${visitId}/report`, (route) =>
-      route.fulfill(
-        json({
-          code: 200,
-          message: 'OK',
-          data: {
-            reportId: 'r-k10',
-            visitId,
-            status: 'DRAFT',
-            content: '',
-            submittedAt: null,
-            media: [],
-            isEditable: true,
-            version: 1,
-            visitStatus: 'IN_PROGRESS'
-          }
-        })
-      )
-    );
+    await mockCareLogPanel(page, 'v-k10');
 
-    await step('執行中徽章', page, async () => {
-      await page.goto(`/visit-reports/manage/${visitId}`);
-      const badge = page.getByTestId('sitter-report-status-badge');
-      await expect(badge).toHaveText('執行中');
-      return await expectAA(badge, '執行中徽章');
+    await step('執行中徽章與草稿徽章', page, async () => {
+      await page.goto(`/sitter/orders/${ORDER_ID}/visits/v-k10`);
+      const visitBadge = page.getByTestId('sitter-visit-panel-status');
+      await expect(visitBadge).toHaveText('執行中');
+      const logBadge = page.getByTestId('sitter-care-log-status');
+      await expect(logBadge).toHaveText('草稿');
+      return {
+        執行中: await expectAA(visitBadge, '執行中徽章'),
+        草稿: await expectAA(logBadge, '草稿徽章')
+      };
     });
   });
 
@@ -523,61 +620,59 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
-  // fix-batch13 K7（驗收 20261026-0007 D1 18、21）：日期換兩行時頭像被 flex 壓成橢圓
-  test('K7：保母訂單卡日期兩行時，飼主頭像仍是 48px 正圓', async ({ page }) => {
+  // fix-batch13 K7（驗收 20261026-0007 D1 18、21）：日期換兩行時頭像被 flex 壓成橢圓。
+  // ORDER 重建後訂單卡（OrderListPage，SD-ORDER §9.1 E4）不再顯示飼主頭像，改為「對方名稱 + 狀態徽章」同列、
+  // 服務期間另起一行。原意（長內容不把同列元素擠變形）改量測：長名稱換行但徽章單行、徽章與名稱不重疊、都在卡片內
+  test('K7：保母訂單卡長飼主名稱換行時，狀態徽章仍單行且留在卡片內', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter', (route) =>
-      route.fulfill(
-        json([
-          {
-            id: ORDER_ID,
-            ownerId: 'o-1',
-            ownerName: `Journey飼主d1-${LONG_ID}`,
-            sitterId: SITTER_ID,
-            sitterName: '測試保母',
-            status: 'PENDING',
-            totalAmount: 1200,
-            amountDue: 1200,
-            hasPaymentProof: false,
-            paymentProofLastFive: null,
-            scheduledDatesLabel: '2026-05-26 ~ 2026-05-27 (共 2 天)'
-          }
-        ])
-      )
-    );
+    const first = taipeiDate(MOCK_SERVER_TIME);
+    await mockOrderList(page, 'sitter', {
+      EVALUATING: buildOrderList([
+        buildOrderCard({
+          orderId: ORDER_ID,
+          status: 'PENDING',
+          counterpartName: `Journey飼主d1-${LONG_ID}-長名稱換行測試`,
+          firstServiceDate: first,
+          lastServiceDate: addDaysYmd(first, 1),
+          baseAmount: 1200
+        })
+      ])
+    });
 
-    await step('評估中卡片：日期換行、頭像寬高相等', page, async () => {
+    await step('評估中卡片：名稱換行、徽章單行不變形', page, async () => {
       await page.goto('/sitter/orders');
-      const dates = page.getByTestId(`sitter-order-dates-${ORDER_ID}`);
-      await expect(dates).toHaveText('2026-05-26 ~ 2026-05-27 (共 2 天)');
-      // 前提：日期確實換成兩行以上（重現截圖情境），否則這支測不到東西。以文字 Range 的行框數計算
-      const lines = await dates.evaluate((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
-      });
-      expect(lines, '日期行數').toBeGreaterThanOrEqual(2);
-      const avatar = (await page
-        .getByTestId(`sitter-order-owner-avatar-${ORDER_ID}`)
-        .boundingBox())!;
-      expect(Math.round(avatar.width), `頭像寬（高 ${avatar.height}）`).toBe(48);
-      expect(Math.round(avatar.height)).toBe(48);
+      const card = page.getByTestId(`sitter-order-card-${ORDER_ID}`);
+      await expect(card).toContainText(`${first} ~ ${addDaysYmd(first, 1)}`);
+      const badge = card.getByTestId('order-status-badge');
+      await expect(badge).toHaveText('待評估');
+      const name = card.getByText(`Journey飼主d1-${LONG_ID}-長名稱換行測試`);
+      await expect(name).toBeVisible();
+      await expectSingleLine(badge, '狀態徽章');
+      await expectNoOverlap(name, badge, '飼主名稱與徽章');
+      await expectInside(badge, card, '狀態徽章');
+      await expectInside(name, card, '飼主名稱');
+      const box = (await badge.boundingBox())!;
+      expect(box.width, '徽章寬應大於高（沒有被擠成直排）').toBeGreaterThan(box.height);
       await expectNoHorizontalOverflow(page);
+      return { badge: box, name: await name.boundingBox() };
     });
   });
 
-  // fix-batch13 K8（驗收 20261026-0007 B-04 09）：日曆卡約 200px 寬，月份標題斷成「2026年10 / 月」
+  // fix-batch13 K8（驗收 20261026-0007 B-04 09）：日曆卡約 200px 寬，月份標題斷成「2026年10 / 月」。
+  // ORDER 重建後月曆在日期群組卡片內（DateMultiPicker，SD-FRONTEND-SPEC §2.4：標題 nowrap、兩側鈕 flexShrink 0），
+  // 月份以 E31 serverTime 決定（SD-ORDER §9.2），不看瀏覽器時間
   test('K8：預約日曆月份標題單行，不與左右切換鈕重疊', async ({ page }) => {
     await mockDemoSession(page, 'client');
     await mockLongNameBookingPage(page);
 
-    await step('選方案後日曆月份標題為單行', page, async () => {
+    await step('新增日期群組後日曆月份標題為單行', page, async () => {
       await page.goto(`/booking/${SITTER_ID}`);
-      await page.getByTestId('client-booking-plan-card-0').click();
-      await expect(page.getByRole('heading', { name: '排程配置' })).toBeVisible();
-      const label = page.getByTestId('client-booking-calendar-month-label').first();
-      const now = new Date();
-      await expect(label).toHaveText(`${now.getFullYear()} 年 ${now.getMonth() + 1} 月`);
+      const group = await addBookingGroup(page);
+      const [y, m] = taipeiDate(MOCK_SERVER_TIME).split('-').map(Number);
+      const label = group.getByText(`${y} 年 ${m} 月`, { exact: true });
+      await expect(label).toBeVisible();
+      const prevBtn = group.getByRole('button', { name: '上個月' });
+      const nextBtn = group.getByRole('button', { name: '下個月' });
       const { height, fontSize, overflow } = await label.evaluate((el) => ({
         height: el.getBoundingClientRect().height,
         fontSize: parseFloat(getComputedStyle(el).fontSize),
@@ -585,23 +680,14 @@ test.describe('G5 版面溢出與對比度', () => {
       }));
       expect(height, `月份標題單行（${height}px）`).toBeLessThan(fontSize * 1.8);
       expect(overflow).toBe(false);
-      await expectNoOverlap(
-        label,
-        page.getByTestId('client-booking-calendar-prev-month').first(),
-        '月份標題與上個月鈕'
-      );
-      await expectNoOverlap(
-        label,
-        page.getByTestId('client-booking-calendar-next-month').first(),
-        '月份標題與下個月鈕'
-      );
+      await expectNoOverlap(label, prevBtn, '月份標題與上個月鈕');
+      await expectNoOverlap(label, nextBtn, '月份標題與下個月鈕');
       // 切換鈕維持 32px 正圓，沒有被標題擠扁
-      const prev = (await page
-        .getByTestId('client-booking-calendar-prev-month')
-        .first()
-        .boundingBox())!;
+      const prev = (await prevBtn.boundingBox())!;
       expect(Math.round(prev.width)).toBe(32);
+      expect(Math.round(prev.height)).toBe(32);
       await expectNoHorizontalOverflow(page);
+      return { height, fontSize, prev };
     });
   });
 
@@ -747,13 +833,28 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
+  // ORDER 重建後飼主詳情不再有 order-total-amount（PRD-007 BR-1），總額在報價明細「目前總額」
+  // （order-detail-quote-current-total，SD-ORDER E2 `quote`）；金額格式仍走 formatMoney（SD-FRONTEND-SPEC §6.4.1）
   test('U2：金額的「$」與數字之間是不斷行空白，窄欄也不會斷成「$ / 1,200」', async ({ page }) => {
     await mockDemoSession(page, 'client');
-    await mockOwnerOrderDetail(page, ORDER_ID, 'CONFIRMED', 1200);
+    await mockOwnerOrderPage(
+      page,
+      buildOrderDetail({
+        orderId: ORDER_ID,
+        role: 'OWNER',
+        status: 'CONFIRMED',
+        baseAmount: 1200,
+        quote: {
+          original: { baseAmount: 1200, totalAmount: 1200, quotedAt: MOCK_SERVER_TIME },
+          adjustments: [],
+          totalAmount: 1200
+        }
+      })
+    );
 
-    await step('訂單詳情總額：U+00A0 分隔，壓到 1px 寬仍只佔一行', page, async () => {
+    await step('訂單詳情目前總額：U+00A0 分隔，壓到 1px 寬仍只佔一行', page, async () => {
       await page.goto(`/owner/orders/${ORDER_ID}`);
-      const amount = page.getByTestId('order-total-amount');
+      const amount = page.getByTestId('order-detail-quote-current-total');
       await expect(amount).toHaveText('$ 1,200');
       const probe = await amount.evaluate((el) => {
         const text = el.textContent ?? '';
@@ -771,6 +872,7 @@ test.describe('G5 版面溢出與對比度', () => {
       });
       expect(probe.codePoints[1], '「$」後面是 U+00A0').toBe(0xa0);
       expect(probe.lines, '1px 寬時仍不換行').toBe(1);
+      return probe;
     });
   });
 
@@ -806,170 +908,160 @@ test.describe('G5 版面溢出與對比度', () => {
     }
   });
 
-  test('U7：訂單列表空狀態「目前沒有相關訂單」對比度 ≥ 4.5:1（保母 / 飼主）', async ({ page }) => {
+  // ORDER 重建後列表共用 OrderListPage（SD-ORDER §9.1 E3 / E4），空狀態文字「尚無訂單」、
+  // testid `${role}-orders-empty`
+  test('U7：保母訂單列表空狀態「尚無訂單」對比度 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter', (route) => route.fulfill(json([])));
+    await mockOrderList(page, 'sitter', {});
 
     await step('保母訂單列表空狀態', page, async () => {
       await page.goto('/sitter/orders');
       const empty = page.getByTestId('sitter-orders-empty');
-      await expect(empty).toHaveText('目前沒有相關訂單');
+      await expect(empty).toHaveText('尚無訂單');
       const c = await contrastOf(empty);
       expect(c.ratio, `${c.color} on ${c.backgroundColor}`).toBeGreaterThanOrEqual(4.5);
+      return c;
     });
   });
 
-  test('U7：飼主訂單列表空狀態「目前沒有相關訂單」對比度 ≥ 4.5:1', async ({ page }) => {
+  test('U7：飼主訂單列表空狀態「尚無訂單」對比度 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'client');
-    await mockOwnerOrderList(page, []);
+    await mockOrderList(page, 'owner', {});
 
     await step('飼主訂單列表空狀態', page, async () => {
       await page.goto('/owner/orders');
       const empty = page.getByTestId('owner-orders-empty');
-      await expect(empty).toHaveText('目前沒有相關訂單');
+      await expect(empty).toHaveText('尚無訂單');
       const c = await contrastOf(empty);
       expect(c.ratio, `${c.color} on ${c.backgroundColor}`).toBeGreaterThanOrEqual(4.5);
+      return c;
     });
   });
 
-  test('N5：日誌回報頁「上傳」按鈕留在媒體卡片內，狀態徽章不被擠成直排', async ({ page }) => {
-    await mockDemoSession(page, 'sitter');
-    await page.route('**/api/visits/v-n5/report', (route) =>
-      route.fulfill(
-        json({
-          data: {
-            reportId: 'r-n5',
-            visitId: 'v-n5',
-            status: 'DRAFT',
-            content: '',
-            submittedAt: null,
-            media: [],
-            isEditable: true,
-            version: 1,
-            visitStatus: 'IN_PROGRESS'
-          }
-        })
-      )
-    );
-
-    await step('執行中的日誌頁：上傳按鈕與徽章版面', page, async () => {
-      await page.goto('/visit-reports/manage/v-n5');
-      const upload = page.getByTestId('sitter-report-media-upload-btn');
-      await expect(upload).toHaveText('上傳');
-      await expectNoHorizontalOverflow(page);
-      await expectInside(upload, page.getByTestId('sitter-report-media-card'), '上傳按鈕');
-      // 徽章「執行中」要單行：高度不超過一行（過去被擠成一字一行，高度約三倍）
-      const badge = page.getByTestId('sitter-report-status-badge');
-      await expect(badge).toHaveText('執行中');
-      const box = (await badge.boundingBox())!;
-      expect(box.width, '徽章寬應大於高').toBeGreaterThan(box.height);
-    });
-  });
-
-  test('N12：飼主日誌檢視頁「已送出」徽章單行，不被標題擠成兩行', async ({ page }) => {
-    await mockDemoSession(page, 'client');
-    await page.route('**/api/visits/v-n12/report', (route) =>
-      route.fulfill(
-        json({
-          data: {
-            reportId: 'r-n12',
-            visitId: 'v-n12',
-            status: 'SUBMITTED',
-            content: '貓咪精神很好，已完成餵食與清砂。',
-            submittedAt: '2026-10-24T08:00:00Z',
-            media: [],
-            isEditable: false,
-            version: 2,
-            visitStatus: 'DONE',
-            isPurged: false
-          }
-        })
-      )
-    );
-
-    await step('已送出日誌：徽章單行、在標題列右側', page, async () => {
-      await page.goto('/visit-reports/view/v-n12');
-      await expect(page.getByTestId('client-report-text-card')).toContainText('貓咪精神很好');
-      const badge = page.getByTestId('client-report-status-badge');
-      await expect(badge).toHaveText('已送出');
-      await expectNoHorizontalOverflow(page);
-      // 過去被擠成「已送 / 出」兩行：高度約兩倍、寬小於高的兩倍。單行時寬 > 高
-      const box = (await badge.boundingBox())!;
-      expect(box.width, '徽章寬應大於高').toBeGreaterThan(box.height);
-      // line-height 可能是 normal（算不出數字），改以字級判斷：兩行文字高度至少約 2 倍字級
-      const { fontSize, padding } = await badge.evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return {
-          fontSize: parseFloat(cs.fontSize),
-          padding: parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
-        };
-      });
-      expect(box.height - padding, '徽章文字只有一行').toBeLessThan(fontSize * 1.8);
-    });
-  });
-
-  test('N18：保母主題日誌頁「暫存草稿」（primary-container 底）文字對比度 ≥ 4.5:1', async ({
+  // 舊日誌回報頁（/visit-reports/manage）已改為服務面板內的日誌區塊（CareLogEditor，SD-FULFILL §9.1）：
+  // 「上傳」鈕在選檔前停用；量測其版面（單行、在面板內）與日誌狀態徽章不被擠成直排
+  test('N5：服務面板日誌區「上傳」按鈕單行留在面板內，日誌狀態徽章不被擠成直排', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/visits/v-n18/report', (route) =>
-      route.fulfill(
-        json({
-          data: {
-            reportId: 'r-n18',
-            visitId: 'v-n18',
-            status: 'DRAFT',
-            content: '',
-            submittedAt: null,
-            media: [],
-            isEditable: true,
-            version: 1,
-            visitStatus: 'IN_PROGRESS'
-          }
+    await mockCareLogPanel(page, 'v-n5');
+
+    await step('執行中行程的日誌區：上傳按鈕與徽章版面', page, async () => {
+      await page.goto(`/sitter/orders/${ORDER_ID}/visits/v-n5`);
+      const upload = page.getByTestId('sitter-care-log-btn-upload');
+      await expect(upload).toHaveText('上傳');
+      await expect(upload).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+      await expectSingleLine(upload, '上傳');
+      await expectInside(upload, page.getByTestId('sitter-visit-panel'), '上傳按鈕');
+      await expectNoOverlap(
+        upload,
+        page.getByTestId('sitter-care-log-input-file'),
+        '上傳按鈕與選檔欄'
+      );
+      // 徽章「草稿」要單行：寬大於高（過去被擠成一字一行，高度約三倍）
+      const badge = page.getByTestId('sitter-care-log-status');
+      await expect(badge).toHaveText('草稿');
+      await expectSingleLine(badge, '日誌狀態徽章');
+      const box = (await badge.boundingBox())!;
+      expect(box.width, '徽章寬應大於高').toBeGreaterThan(box.height);
+      return { upload: await upload.boundingBox(), badge: box };
+    });
+  });
+
+  // 舊飼主日誌檢視頁（/visit-reports/view，含「已送出」徽章）已改為 `/orders/{id}/visits/{visitId}/care-log`
+  // （CareLogViewPage，SD-FULFILL §9.1 F13）：飼主只看得到已送出的日誌，頁面不再有狀態徽章。
+  // 原意（標題列不把旁邊元素擠成兩行）改量測：長行程名稱換行但留在卡片內、「返回訂單」單行、不溢出
+  test('N12：飼主日誌檢視頁長行程名稱換行留在卡片內，「返回訂單」單行', async ({ page }) => {
+    await mockDemoSession(page, 'client');
+    const visitName = `Journey早上服務-${LONG_ID}-長名稱換行測試`;
+    await mockApi(
+      page,
+      'GET',
+      apiPath.careLog(ORDER_ID, 'v-n12'),
+      ok(
+        buildOwnerCareLog({
+          visitId: 'v-n12',
+          visitName,
+          text: '貓咪精神很好，已完成餵食與清砂。'
         })
       )
     );
 
-    await step('保母主題：「暫存草稿」黃底文字對比度', page, async () => {
-      await page.goto('/visit-reports/manage/v-n18');
-      const btn = page.getByTestId('sitter-report-save-draft-btn');
+    await step('已送出日誌：標題換行、內容與返回鈕版面', page, async () => {
+      await page.goto(`/orders/${ORDER_ID}/visits/v-n12/care-log`);
+      const view = page.getByTestId('owner-care-log-view');
+      await expect(view).toContainText('貓咪精神很好');
+      const title = page.getByTestId('owner-care-log-visit-name');
+      await expect(title).toHaveText(visitName);
+      await expectNoHorizontalOverflow(page);
+      await expectInside(title, view, '行程名稱');
+      const back = page.getByRole('button', { name: '返回訂單' });
+      await expect(back).toBeVisible();
+      const look = await expectProjectButton(back, '返回訂單');
+      await expectSingleLine(back, '返回訂單');
+      return { title: await title.boundingBox(), look };
+    });
+  });
+
+  // 舊日誌頁的「暫存草稿」改為服務面板日誌區的 sitter-care-log-btn-save（Button secondary，SD-FULFILL §9.1）
+  test('N18：保母服務面板日誌區「暫存草稿」文字對比度 ≥ 4.5:1', async ({ page }) => {
+    await mockDemoSession(page, 'sitter');
+    await mockCareLogPanel(page, 'v-n18');
+
+    await step('保母主題：「暫存草稿」文字對比度', page, async () => {
+      await page.goto(`/sitter/orders/${ORDER_ID}/visits/v-n18`);
+      const btn = page.getByTestId('sitter-care-log-btn-save');
       await expect(btn).toHaveText('暫存草稿');
+      await expect(btn).toBeEnabled();
       const c = await contrastOf(btn);
       expect(c.backgroundImage, '暫存草稿不應疊漸層').toBe('none');
-      // 過去 #765600 對 #ffbf00 約 4.1:1
       expect(c.ratio, `暫存草稿（${c.color} on ${c.backgroundColor}）`).toBeGreaterThanOrEqual(4.5);
+      return c;
     });
   });
 
+  // OrderListPage 分頁籤（SD-ORDER §9.1）：預設選中「評估中」，選中底色 primary-container
   test('N18：飼主主題 primary-container 底的分頁文字對比度 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'client');
-    await mockOwnerOrderList(page);
+    await mockOrderList(page, 'owner', {});
 
-    await step('飼主訂單管理：選中的「進行中」分頁', page, async () => {
+    await step('飼主訂單管理：選中的「評估中」分頁', page, async () => {
       await page.goto('/owner/orders');
-      const tab = page.getByTestId('owner-orders-tab-ongoing');
-      await expect(tab).toHaveText('進行中');
-      await expect(page.getByText('目前沒有相關訂單')).toBeVisible();
+      const tab = page.getByTestId('owner-orders-tab-evaluating');
+      await expect(tab).toHaveText('評估中');
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('owner-orders-empty')).toHaveText('尚無訂單');
       const c = await contrastOf(tab);
       // 過去 #005e9f 對 #b3d4ff 約 4.44:1
-      expect(c.ratio, `進行中分頁（${c.color} on ${c.backgroundColor}）`).toBeGreaterThanOrEqual(
+      expect(c.ratio, `評估中分頁（${c.color} on ${c.backgroundColor}）`).toBeGreaterThanOrEqual(
         4.5
       );
+      return c;
     });
   });
 
-  test('N6：飼主訂單詳情「申請訂單變更」「申報爭議」實色底、文字對比度 ≥ 4.5:1', async ({
-    page
-  }) => {
+  // ORDER 重建後飼主詳情按鈕依 allowedActions（SD-ORDER E2）：「申請變更」（REQUEST_MODIFICATION，secondary）、
+  // 「回報問題」（REPORT_SERVICE_ISSUE，danger-outline，只在 IN_PROGRESS 的結案區塊；取代舊「申報爭議」）
+  test('N6：飼主訂單詳情「申請變更」「回報問題」實色底、文字對比度 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'client');
-    await mockOwnerOrderDetail(page, ORDER_ID, 'CONFIRMED');
+    await mockOwnerOrderPage(
+      page,
+      buildOrderDetail({
+        orderId: ORDER_ID,
+        role: 'OWNER',
+        status: 'IN_PROGRESS',
+        allowedActions: ['REQUEST_MODIFICATION', 'REPORT_SERVICE_ISSUE']
+      })
+    );
 
-    await step('CONFIRMED 訂單詳情的次要按鈕', page, async () => {
+    await step('IN_PROGRESS 訂單詳情的次要按鈕', page, async () => {
       await page.goto(`/owner/orders/${ORDER_ID}`);
-      await expect(page.getByTestId('order-status-badge')).toHaveText('已確認');
+      await expect(page.getByTestId('order-status-badge')).toHaveText('服務進行中');
+      const measured: Record<string, ContrastResult> = {};
       for (const [testId, label] of [
-        ['btn-go-modification-wizard', '申請訂單變更 (改期 / 取消)'],
-        ['dispute-order-btn', '申報爭議']
+        ['owner-order-detail-btn-modify', '申請變更'],
+        ['owner-order-detail-btn-report-issue', '回報問題']
       ]) {
         const btn = page.getByTestId(testId);
         await expect(btn).toHaveText(label);
@@ -980,7 +1072,9 @@ test.describe('G5 版面溢出與對比度', () => {
           c.ratio,
           `${label} 對比度（${c.color} on ${c.backgroundColor}）`
         ).toBeGreaterThanOrEqual(4.5);
+        measured[label] = c;
       }
+      return measured;
     });
   });
 
@@ -1065,104 +1159,91 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
-  // fix-batch14 L2（驗收 20261026-1517 截圖新問題 2 / ui 80df3 01）：原生 <button> 左右各 1rem，390px 殼內斷成兩行
+  // fix-batch14 L2（驗收 20261026-1517 截圖新問題 2 / ui 80df3 01）：原生 <button> 左右各 1rem，390px 殼內斷成兩行。
+  // ORDER 重建後月份改為帶標籤的 <input type=month>（sitter-ledger-select-month，SD-ORDER E30 / PRD-009 AC-3.4），
+  // 三者以 btn-row alignItems flex-end 排成一列：改以「底緣對齊」判斷同一列
   test('L2：帳務總覽「← 上個月」「下個月 →」單行、專案按鈕樣式，與月份同一列不重疊', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter/ledger**', (route) =>
-      route.fulfill(json({ yearMonth: '2026-10', totalRevenue: 0, entries: [] }))
-    );
+    await mockLedger(page, (month) => buildLedger(month ? { month } : {}));
 
     await step('月份切換列量測', page, async () => {
       await page.goto('/sitter/ledger');
-      await expect(page.getByTestId('ledger-empty')).toHaveText('本月尚無已結案訂單');
+      await expect(page.getByTestId('sitter-ledger-empty')).toHaveText('本月沒有已結束的訂單');
       const prev = page.getByTestId('ledger-prev-month-btn');
       const next = page.getByTestId('ledger-next-month-btn');
-      const month = page.getByTestId('ledger-current-month');
+      const month = page.getByTestId('sitter-ledger-select-month');
       await expect(prev).toHaveText('← 上個月');
       await expect(next).toHaveText('下個月 →');
+      await expect(month).toHaveValue(taipeiDate(MOCK_SERVER_TIME).slice(0, 7));
       const looks = {
         prev: await expectProjectButton(prev, '上個月'),
         next: await expectProjectButton(next, '下個月')
       };
       await expectSingleLine(prev, '上個月');
       await expectSingleLine(next, '下個月');
-      await expectSingleLine(month, '月份');
       await expectNoOverlap(prev, month, '上個月與月份');
       await expectNoOverlap(month, next, '月份與下個月');
-      // 三者同一列：垂直中心差 < 2px
+      // 三者同一列：底緣差 < 2px
       const boxes = await Promise.all([prev, month, next].map((l) => l.boundingBox()));
-      const centers = boxes.map((b) => b!.y + b!.height / 2);
-      expect(Math.max(...centers) - Math.min(...centers), '三者同一列').toBeLessThan(2);
+      const bottoms = boxes.map((b) => b!.y + b!.height);
+      expect(Math.max(...bottoms) - Math.min(...bottoms), '三者同一列（底緣對齊）').toBeLessThan(2);
+      const monthWidth = boxes[1]!.width;
+      expect(monthWidth, '月份欄寬度').toBeGreaterThanOrEqual(80);
       await expectNoHorizontalOverflow(page);
       return { looks, boxes };
     });
   });
 
   // fix-batch14 L2（驗收 20261026-1517 截圖新問題 4 / B 27、C 02、D1 21）：
-  // 「10/27/2026（待執行）」被「打卡 / 回報」擠到「待執 / 行）」中間斷行。改為日期 / 狀態上下兩行
-  test('L2：保母訂單卡行程列日期與狀態各自不斷行，不與「打卡 / 回報」重疊', async ({ page }) => {
-    const scheduledAt = '2026-10-27T00:00:00Z';
+  // 「10/27/2026（待執行）」被「打卡 / 回報」擠到「待執 / 行）」中間斷行。
+  // ORDER 重建後行程列移到保母訂單詳情（OrderVisitList，SD-FULFILL §9.1 F1）：上列行程名稱、下列日期 + 狀態
+  // （各自 nowrap），整列可點進服務面板，不再有「打卡 / 回報」鈕。原意改量測：日期與狀態各自單行、不重疊、
+  // 狀態在日期右側同一列、長行程名稱換行不擠壓日期
+  test('L2：保母訂單詳情行程列日期與狀態各自不斷行、不重疊，長名稱不擠壓日期', async ({ page }) => {
+    const serviceDate = addDaysYmd(taipeiDate(MOCK_SERVER_TIME), 3);
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter', (route) =>
-      route.fulfill(
-        json([
-          {
-            id: ORDER_ID,
-            ownerId: 'o-1',
-            ownerName: 'Journey飼主c',
-            sitterId: SITTER_ID,
-            status: 'CONFIRMED',
-            totalAmount: 600,
-            amountDue: 600,
-            hasPaymentProof: true,
-            paymentProofLastFive: '12345',
-            scheduledDatesLabel: '2026-10-27 (共 1 天)'
-          }
-        ])
-      )
-    );
-    await page.route(`**/api/orders/${ORDER_ID}/visits`, (route) =>
-      route.fulfill(json([{ id: 'v-l2', status: 'PENDING', scheduledAt, reportSubmitted: false }]))
+    await mockSitterOrderPage(
+      page,
+      buildOrderDetail({ orderId: ORDER_ID, role: 'SITTER', status: 'CONFIRMED' }),
+      [
+        buildVisitRow({
+          visitId: 'v-l2',
+          serviceDate,
+          name: `Journey到府貓咪照護-${LONG_ID}-長行程名稱`,
+          status: 'PENDING'
+        })
+      ]
     );
 
-    await step('進行中分頁行程列量測', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      const row = page.getByTestId('sitter-order-visit-item');
+    await step('行程列量測', page, async () => {
+      await page.goto(`/sitter/orders/${ORDER_ID}`);
+      const label = page.getByTestId('sitter-order-visit-label-v-l2');
+      await expect(label).toHaveText(`Journey到府貓咪照護-${LONG_ID}-長行程名稱`);
+      const row = page.getByRole('link').filter({ has: label });
       await expect(row).toHaveCount(1);
-      const expectedDate = await page.evaluate(
-        (iso) => new Date(iso).toLocaleDateString(),
-        scheduledAt
-      );
-      const label = row.getByTestId('sitter-order-visit-label');
-      await expect(label).toHaveText(`${expectedDate}待執行`);
-      const date = row.getByTestId('sitter-order-visit-date');
-      const status = row.getByTestId('sitter-order-visit-status');
-      await expect(date).toHaveText(expectedDate);
+      const date = page.getByTestId('sitter-order-visit-date-v-l2');
+      const status = page.getByTestId('sitter-order-visit-status-v-l2');
+      await expect(date).toHaveText(serviceDate);
       await expect(status).toHaveText('待執行');
       await expectSingleLine(date, '日期');
       await expectSingleLine(status, '狀態');
-      // 版面：日期在上、狀態在下（刻意兩行），左緣對齊
-      const [db, sb] = [(await date.boundingBox())!, (await status.boundingBox())!];
-      expect(sb.y, '狀態在日期下方').toBeGreaterThanOrEqual(db.y + db.height - 0.5);
-      expect(Math.abs(sb.x - db.x), '左緣對齊').toBeLessThan(0.5);
+      await expectNoOverlap(date, status, '日期與狀態');
+      await expectNoOverlap(label, date, '行程名稱與日期');
+      const [db, sb, lb] = [
+        (await date.boundingBox())!,
+        (await status.boundingBox())!,
+        (await label.boundingBox())!
+      ];
+      expect(db.y, '日期在名稱下方').toBeGreaterThanOrEqual(lb.y + lb.height - 0.5);
+      expect(sb.x, '狀態在日期右側').toBeGreaterThanOrEqual(db.x + db.width);
       const statusContrast = await contrastOf(status);
       expect(statusContrast.ratio, '狀態文字對比').toBeGreaterThanOrEqual(4.5);
-      const action = row.getByTestId('sitter-order-visit-link');
-      await expect(action).toHaveText('打卡 / 回報');
-      await expectSingleLine(action, '打卡 / 回報');
-      await expectNoOverlap(label, action, '日期狀態與打卡鈕');
-      await expectInside(action, row, '打卡鈕');
+      await expectInside(date, row, '日期');
+      await expectInside(status, row, '狀態');
       await expectNoHorizontalOverflow(page);
-      return {
-        label: await label.boundingBox(),
-        date: await date.boundingBox(),
-        status: await status.boundingBox(),
-        action: await action.boundingBox(),
-        statusContrast
-      };
+      return { label: lb, date: db, status: sb, statusContrast };
     });
   });
 
@@ -1248,12 +1329,13 @@ test.describe('G5 版面溢出與對比度', () => {
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route('**/api/orders/sitter', (route) => route.fulfill(json([])));
+    await mockOrderList(page, 'sitter', {});
 
     await step('分頁籤字型', page, async () => {
       await page.goto('/sitter/orders');
-      const tab = page.getByTestId('sitter-orders-tab-ongoing');
-      await expect(tab).toBeVisible();
+      const tab = page.getByTestId('sitter-orders-tab-active');
+      await expect(tab).toHaveText('進行中');
+      await expect(page.getByTestId('sitter-orders-empty')).toHaveText('尚無訂單');
       const fonts = await tab.evaluate((el) => ({
         button: getComputedStyle(el).fontFamily,
         parent: getComputedStyle(el.parentElement!).fontFamily
@@ -1263,49 +1345,43 @@ test.describe('G5 版面溢出與對比度', () => {
       return fonts;
     });
   });
-  // fix-batch14 N5（驗收 20261026-1517）：K4 / K6 讓 Button 吃到 .btn 基底與 fullWidth 後，以下畫面從未截圖驗證
-  test('N5：預約頁「新增其他方案」→「返回上頁」（取消新增方案）fullWidth 單行、專案按鈕基底', async ({
-    page
-  }) => {
+  // fix-batch14 N5（驗收 20261026-1517）：K4 / K6 讓 Button 吃到 .btn 基底與 fullWidth 後，以下畫面從未截圖驗證。
+  // ORDER 重建後預約頁沒有「新增其他方案 → 返回上頁」流程，改為「新增日期群組」/「刪除此群組」
+  // （Button secondary，SD-ORDER §9.1 `/booking/:sitterId`），量測同一組按鈕基底與單行
+  test('N5：預約頁「新增日期群組」→「刪除此群組」單行、專案按鈕基底', async ({ page }) => {
     await mockDemoSession(page, 'client');
     await mockLongNameBookingPage(page);
 
-    await step('選方案後點「新增其他方案」，量測取消新增鈕', page, async () => {
+    await step('新增日期群組，量測新增鈕與刪除群組鈕', page, async () => {
       await page.goto(`/booking/${SITTER_ID}`);
-      await page.getByTestId('client-booking-plan-card-0').click();
-      await expect(page.getByRole('heading', { name: '排程配置' })).toBeVisible();
-      await page.getByTestId('client-booking-btn-add-plan').click();
-      const cancel = page.getByTestId('client-booking-btn-cancel-add-plan');
-      await expect(cancel).toHaveText('返回上頁');
-      const look = await buttonLookOf(cancel);
-      expect(look.classes).toContain('btn');
-      expect(look.fontFamily).toContain('Plus Jakarta Sans');
-      expect(look.borderTopStyle, '沒有原生 outset 框').toBe('none');
-      await expectSingleLine(cancel, '返回上頁');
-      // fullWidth（K6 起生效）：與父層內容寬相同
-      const widths = await cancel.evaluate((el) => {
-        const parent = el.parentElement!;
-        const cs = getComputedStyle(parent);
-        return {
-          button: el.getBoundingClientRect().width,
-          parentContent:
-            parent.getBoundingClientRect().width -
-            parseFloat(cs.paddingLeft) -
-            parseFloat(cs.paddingRight)
-        };
-      });
-      expect(Math.abs(widths.button - widths.parentContent), 'fullWidth').toBeLessThan(1);
-      const contrast = await contrastOf(cancel);
-      expect(contrast.ratio).toBeGreaterThanOrEqual(4.5);
+      const add = page.getByTestId('public-booking-btn-add-group');
+      await expect(add).toHaveText('新增日期群組');
+      const group = await addBookingGroup(page);
+      const remove = group.getByTestId('public-booking-group-0-btn-remove');
+      await expect(remove).toHaveText('刪除此群組');
+      const looks: Record<string, unknown> = {};
+      for (const [btn, name] of [
+        [add, '新增日期群組'],
+        [remove, '刪除此群組']
+      ] as const) {
+        const look = await buttonLookOf(btn);
+        expect(look.classes).toContain('btn');
+        expect(look.fontFamily).toContain('Plus Jakarta Sans');
+        expect(look.borderTopStyle, `${name} 沒有原生 outset 框`).toBe('none');
+        await expectSingleLine(btn, name);
+        const contrast = await contrastOf(btn);
+        expect(contrast.ratio, `${name} 對比`).toBeGreaterThanOrEqual(4.5);
+        looks[name] = { look, contrast };
+      }
+      await expectInside(remove, group, '刪除此群組');
       await expectNoHorizontalOverflow(page);
-      return { look, widths, contrast };
+      return looks;
     });
 
-    await step('點「返回上頁」回到排程配置，已選方案保留', page, async () => {
-      await page.getByTestId('client-booking-btn-cancel-add-plan').click();
-      await expect(page.getByRole('heading', { name: '排程配置' })).toBeVisible();
-      await expect(page.getByTestId('client-booking-btn-add-plan')).toBeVisible();
-      await expect(page.getByTestId('client-booking-btn-cancel-add-plan')).toHaveCount(0);
+    await step('點「刪除此群組」回到沒有群組的狀態，新增鈕仍在', page, async () => {
+      await page.getByTestId('public-booking-group-0-btn-remove').click();
+      await expect(page.getByTestId('public-booking-group-0')).toHaveCount(0);
+      await expect(page.getByTestId('public-booking-btn-add-group')).toBeEnabled();
     });
   });
 
