@@ -1079,6 +1079,7 @@ test.describe('TS-008 行程命名（mock）', () => {
     visit({
       visitId: 'vn2',
       name: '貓咪到府 第 2 次',
+      defaultName: '貓咪到府 第 2 次',
       sequenceInDay: 2,
       slotsInDay: 2,
       status: 'IN_PROGRESS',

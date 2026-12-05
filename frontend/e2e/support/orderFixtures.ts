@@ -355,6 +355,7 @@ export function buildVisitList(
 export function buildVisitDetail(overrides: Partial<VisitDetail> = {}): VisitDetail {
   return {
     ...buildVisitRow(),
+    defaultName: '到府貓咪照護 第 1 次',
     orderId: 'order-1',
     orderStatus: 'CONFIRMED',
     owner: { userId: 'owner-1', displayName: '林飼主' },
