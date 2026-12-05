@@ -35,6 +35,8 @@
   - **Refresh 失敗時只清「還是自己那顆」的 token（2026-10 backlog G2）**與 **session 失效一律導去登入（2026-10-24，驗收 N16）**：以 localStorage `refreshToken` 為前提的舊規則，隨 §2.1.1 改為 cookie 後**作廢**，由 §2.1.1 取代；`SESSION_EXPIRED_EVENT`、`RequireAuth` 導向 `/login?redirect=<目前路徑>`、`QueryClient` 對 401 不重試的行為保留。迴歸 `e2e/axios-refresh-cross-tab.spec.ts` 依 §2.1.1 改寫。
 
 #### 2.1.1 token 存放與換發（2026-11-22，NFR-003 U-12、SEC-AUTH-4、CQ-3、CQ-5）
+> 實作狀態（2026-12-05）：本節待 SD-IDENTITY 後端完成後實作；目前前端仍以 localStorage 存 token，E2E 的 mock session 維持 refresh 回 401，cookie 化時一併改為 `authHint` + refresh 200。
+
 - **存放**：refresh token 只存在 `__session` cookie（`HttpOnly; Secure; SameSite=Strict; Path=/`，host-only，由後端 `Set-Cookie` 下發；名稱必須是 `__session`，Firebase Hosting 轉發 Cloud Run 時只保留這個 cookie）。access token **只放記憶體**（`src/api/tokenStore.ts` 的模組變數，供 axios 攔截器與 `AuthContext` 讀取）。**禁止**把 access / refresh token 寫入 `localStorage`、`sessionStorage`、IndexedDB 或非 httpOnly cookie；登入、換發回應 body 不含 refresh token。現況寫 localStorage 的位置（NFR-003 G-6：`axiosClient.ts`、`LoginPage.tsx`、`RoleContext.tsx`、`manualRoleSwitch.ts`、`RequireAuth.tsx`、`useCurrentUser.ts`）全部改讀 `tokenStore` / `AuthContext`。
 - **登入提示旗標**：JS 讀不到 httpOnly cookie，為避免匿名訪客每次開公開頁都打一次 refresh（白白吃掉匿名限流額度、製造 401），登入成功時寫 `localStorage.authHint = '1'`（不含任何 token 或身分資料），logout / session 失效時移除。
 - **開站（bootstrap）**：`AuthContext` 初始狀態 `bootstrapping`；有 `authHint` → 呼叫一次 `POST /api/auth/refresh`（無 body，cookie 自動帶上）→ 200 取得 access token 進入 `authenticated`，401 → 移除 `authHint`、進入 `anonymous`；無 `authHint` → 直接 `anonymous`。`RequireAuth` 在 `bootstrapping` 時顯示載入狀態，不得先導去登入。
@@ -191,7 +193,7 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 - 以假 token 進站的 mock spec 一律用 `e2e/support/mockSession.ts` 的 `mockDemoSession(page, role)`；要自己控制登入流程（例如從匿名開始數 login 次數）的用 `mockSessionApis(page)`。
 - 兩者都會在 **context 層**註冊 `/api/` catch-all：沒被任何 `page.route` 接手的請求一律回 **501 `E2E_UNMOCKED_API`** 並記錄，不會送到任何後端（`page.route` 永遠優先於 `context.route`，與註冊順序無關）。`/api/auth/refresh` 也攔下回 401 `E2E_MOCK_REFRESH` 並記錄；要測 refresh 行為的 spec 自行 `page.route` 覆蓋。（2026-11-22：access token 改只放記憶體後，每次載入都要換發，`mockDemoSession` 改為讓 refresh 回 200 假 access token，見 §2.1.1 E2E 第 (3) 點；本規則只留給 `mockSessionApis` 匿名模式。）
 - spec 必須 `test.afterEach(({ page }) => assertNoUnmockedApi(page))`，有任何漏 mock 或走到 refresh 就紅。`npm run e2e:lint` 會擋「用了 mockDemoSession / mockSessionApis 卻沒呼叫 assertNoUnmockedApi」的 spec。
-- 導頁後的落地頁也要 mock（例如 `mockOwnerOrderDetail()`、`mockOwnerOrderList()`），並在截圖前斷言業務內容（如 `order-status-badge`）已渲染，不能只斷言 URL。
+- 導頁後的落地頁也要 mock（例如 `mockOrderDetail()`、`mockOrderList()`（`frontend/e2e/support/mockApi.ts`）），並在截圖前斷言業務內容（如 `order-status-badge`）已渲染，不能只斷言 URL。
 - 尚未改用 mockSession 的舊 spec（不在上述機制內）見 `.e2e-runs/20261024-backlog/fix-batch6.md`「另外發現」。
 - **證據 JSON 的遮蔽（`e2e/support/evidence.ts` 的 `apiStep`，2026-10-25 驗收 A6）**：key 符合 `token|password|secret|authorization` 的值遞迴遮成 `"***"`，但 `null` / `undefined` / 空字串原樣保留，讓「token 已清成 null」看得出來（過去整個 `tokens` 物件被遮成 `"***"`）；巢狀物件 / 陣列裡每個非空葉值都遮，不會因為內層 key 不敏感而漏出。key 不敏感的字串中夾帶 JWT 形狀（`eyJ….….…`）的片段也遮成 `eyJ***`（例如 `authHeaders: ['Bearer eyJ…']`）；mock 的假 token 不是 JWT 形狀，保留可讀。
 
@@ -287,5 +289,6 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§2.7 照片重新編碼長邊一律上限 4096 px（`MAX_CANVAS_LONG_EDGE`，min(模組指定, 4096)），涵蓋付款 / 退款憑證、KYC、頭像、毛孩照片、照護媒體 | iOS Safari canvas 面積上限約 16.7M px，24MP 照片重繪空白或失敗；使用者同意 |
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§1.1 部署改 Firebase Hosting、移除表格內 HTML 標籤；§2.1 舊 localStorage refresh 規則作廢，新增 §2.1.1 refresh 改 `__session` httpOnly cookie、access token 只放記憶體、`authHint` 旗標、Web Locks 跨分頁換發與 CQ-3 寬限、跨分頁身分變更、E2E 直接呼叫 refresh / logout 須帶 `Origin`（U-12）；新增 §2.5 站內導頁擋 `//` 與 `/\`（SEC-WEB-5）、§2.6 Firebase Hosting 下發 CSP 與資安標頭、字型自行託管、Report-Only 上線方式（SEC-WEB-2、CQ-21 ~ 23）、§2.7 照片重新編碼移除 EXIF（CQ-19）、§2.8 密碼規則即時提示（SEC-AUTH-11）；§4.1 mock refresh 規則配合調整；§6.3 字型來源 | NFR-003 核准回寫，使用者 2026-11-22 同意 |
