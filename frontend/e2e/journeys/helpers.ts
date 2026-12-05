@@ -1,9 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
-import { expect } from '@playwright/test';
-import type { APIRequestContext, APIResponse, Locator, Page } from '@playwright/test';
+import { deflateSync } from 'zlib';
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
 import type { ApiErrorBody } from '../../src/api/apiError';
 import type {
   AcceptedModification,
@@ -68,6 +69,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * 4. 組合前置（bootstrapParties / bootstrapOrder）
  * 5. 輪詢（pollUntil / awaitOrderStatus / awaitInspect / awaitNotification）
  * 6. 瀏覽器端觀測（trackApiCalls、匿名狀態、預約草稿、簽名網址圖片）
+ * 7. journey 共用小工具（金額 / 台北時間格式、跨日防護、測試圖檔、Email 投遞、爭議視窗平移）
  */
 
 // ============================================================================
@@ -1952,4 +1954,180 @@ export function expectSignedCareLogMedia(
     new RegExp(`/(free|basic|pro|ultimate)/\\d{4}-\\d{2}-\\d{2}/${orderId}/[^/]+$`),
     label
   );
+}
+
+// ============================================================================
+// 7. journey 共用小工具（TS-JOURNEY-02 / 03 / 04 改寫時新增）
+// ============================================================================
+
+/** 畫面金額（SD-FRONTEND-SPEC §6.4.1）：`$ 1,800`（`$` 後為 U+00A0），負數 `-$ 800` */
+export const money = (n: number): string =>
+  `${n < 0 ? '-' : ''}$\u00A0${Math.abs(n).toLocaleString('en-US')}`;
+
+/** TS 記號 TPE(x)：ISO instant → Asia/Taipei `YYYY-MM-DD HH:mm` */
+export function tpe(iso: string): string {
+  const d = new Date(Date.parse(iso) + 8 * 3600_000).toISOString();
+  return `${d.slice(0, 10)} ${d.slice(11, 16)}`;
+}
+
+/** `YYYY-MM-DD` 當天 00:00 Asia/Taipei 的 epoch ms */
+export const taipeiMidnightMs = (ymd: string): number => Date.parse(`${ymd}T00:00:00+08:00`);
+
+/**
+ * 跨日防護（TS-JOURNEY-02 §0.2 / 03 §1.4 / 04 §5-1）：serverTime 換算台北時間落在 23:50–00:10 時跳過本 test，
+ * 避免 D0 在執行中跨日。正式站無法注入時鐘，且等待 20 分鐘超出 test timeout，故以 runtime skip 註記。
+ */
+export function guardTaipeiMidnight(serverTime: string) {
+  const hhmm = tpe(serverTime).slice(11);
+  test.skip(
+    hhmm >= '23:50' || hhmm < '00:10',
+    `serverTime 台北 ${hhmm} 落在 23:50–00:10 跨日窗，D0 可能於執行中跨日（TS §0 跨日避開）`
+  );
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/**
+ * spec 自產測試圖（TS-JOURNEY-02 §1.2「帶正確 magic bytes 的 PNG，不放 repo」）：RGB 雜訊圖，
+ * 雜訊幾乎無法壓縮，檔案大小 ≈ width × height × 3（260² ≈ 200 KB、410² ≈ 500 KB）。
+ */
+export function makeNoisePng(width: number, height: number): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // color type RGB
+  const raw = randomBytes((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) raw[y * (width * 3 + 1)] = 0; // filter: none
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+/** multipart / setInputFiles 用的 PNG（預設約 200 KB） */
+export const pngUpload = (name = 'proof.png', side = 260) => ({
+  name,
+  mimeType: 'image/png',
+  buffer: makeNoisePng(side, side)
+});
+
+/** 開一個新的瀏覽器 context 並以 account 的 token 登入（多角色同時操作用） */
+export async function openBrowserAs(browser: Browser, account: TestAccount): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await setBrowserAuth(page, account);
+  return page;
+}
+
+/** 記錄整頁導覽（document request）次數：斷言「不整頁 reload」用 */
+export function trackDocumentNavigations(page: Page): { count: number } {
+  const counter = { count: 0 };
+  page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.resourceType() === 'document') counter.count++;
+  });
+  return counter;
+}
+
+export interface LogTransition {
+  entity: string;
+  id: string;
+  from?: string | null;
+  to: string;
+}
+
+/** order_logs payload.transitions（OrderLogWriter.transition：`{ entity, id, from, to }`） */
+export const transitionsOf = (log: InspectOrderLog | undefined): LogTransition[] =>
+  ((log?.payload?.transitions as LogTransition[] | undefined) ?? []).slice();
+
+/** 某 log 內符合 entity / from / to 的 transition 筆數 */
+export const countTransitions = (
+  log: InspectOrderLog | undefined,
+  entity: string,
+  from: string | null,
+  to: string
+) =>
+  transitionsOf(log).filter((t) => t.entity === entity && (t.from ?? null) === from && t.to === to)
+    .length;
+
+/**
+ * 「Email 應寄」（TS-JOURNEY-02 §0.2、03 [EMAIL]、04 斷言來源）：等通知寫入（AFTER_COMMIT）→ 觸發 C11 `?orderId=` →
+ * 輪詢 inspect 直到指定 type 的通知全部 `emailStatus=SUPPRESSED_TEST`。回傳最後一次 inspect。
+ */
+export async function awaitEmailSuppressed(
+  request: APIRequestContext,
+  orderId: string,
+  types: string[]
+): Promise<OrderInspection> {
+  await awaitInspect(request, orderId, (i) =>
+    types.every((t) => i.notifications.some((n) => n.type === t))
+  );
+  unwrap(await runCron(request, 'C11', orderId), 'C11 email-dispatch');
+  return awaitInspect(request, orderId, (i) =>
+    i.notifications
+      .filter((n) => types.includes(n.type ?? ''))
+      .every((n) => n.emailStatus === 'SUPPRESSED_TEST')
+  );
+}
+
+/**
+ * TS-JOURNEY-03 §1.4 `SHIFT-WINDOW(order, Δ)`：讀 inspect `completionBasisAt` 與 E2 `serverTime`，以 SHIFT-BASIS
+ * 平移使 `completionBasisAt + 48h = serverTime + Δ 分`。必須在該訂單最後一次 F4 / FC1 / FT2 之後呼叫。
+ */
+export async function shiftDisputeWindow(
+  request: APIRequestContext,
+  account: TestAccount,
+  orderId: string,
+  deltaMinutes: number
+): Promise<{ minutes: number; completionBasisAt: string; serverTime: string }> {
+  const ins = await inspectOrder(request, orderId);
+  if (!ins.completionBasisAt) throw new Error(`訂單 ${orderId} 尚無 completionBasisAt`);
+  const serverTime = unwrap(await orderApi.getOrderDetail(request, account, orderId)).serverTime;
+  const windowEnd = Date.parse(ins.completionBasisAt) + 48 * 3600_000;
+  const target = Date.parse(serverTime) + deltaMinutes * 60_000;
+  const minutes = Math.round((target - windowEnd) / 60_000);
+  unwrap(
+    await shiftOrderTime(request, orderId, { target: 'COMPLETION_BASIS_AT', minutes }),
+    'shift-time COMPLETION_BASIS_AT'
+  );
+  return { minutes, completionBasisAt: ins.completionBasisAt, serverTime };
+}
+
+/** 收件者自己的站內通知列表（現行 GET /api/notifications?role=，SD-NOTIFY 未重建） */
+export async function listMyNotifications(
+  request: APIRequestContext,
+  account: TestAccount,
+  role: 'OWNER' | 'SITTER'
+): Promise<NotificationItem[]> {
+  const res = await request.get(`/api/notifications?page=0&size=50&role=${role}`, {
+    headers: apiAuthed(account)
+  });
+  if (!res.ok()) throw new Error(`notifications ${res.status()}: ${await res.text()}`);
+  const body = (await res.json()) as { data?: { content?: NotificationItem[] } };
+  return body.data?.content ?? [];
 }
