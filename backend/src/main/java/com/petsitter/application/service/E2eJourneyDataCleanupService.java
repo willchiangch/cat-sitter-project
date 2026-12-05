@@ -84,6 +84,8 @@ public class E2eJourneyDataCleanupService {
         nativeDelete("DELETE FROM order_plan_snapshots WHERE order_id IN " + orders, userIds);
         nativeDelete("DELETE FROM order_snapshots WHERE order_id IN " + orders, userIds);
         nativeDelete("DELETE FROM order_logs WHERE order_id IN " + orders, userIds);
+        // 訂單通知可能寄給非測試帳號（例：ADMIN 升級待辦）；related_order_id 不設 FK，須在 orders 刪除前以訂單範圍清
+        nativeDelete("DELETE FROM notifications WHERE related_order_id IN " + orders, userIds);
         nativeDelete("DELETE FROM referral_logs WHERE order_id IN " + orders, userIds);
         nativeDelete("DELETE FROM orders WHERE owner_id IN (:ids) OR sitter_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM idempotency_records WHERE user_id IN (:ids)", userIds);
@@ -95,16 +97,34 @@ public class E2eJourneyDataCleanupService {
         nativeDelete("DELETE FROM gatekeeper_rules WHERE sitter_id IN (:ids) OR target_user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM kyc_records WHERE sitter_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM service_plans WHERE sitter_id IN (:ids)", userIds);
+        // pet_edit_logs.editor_id 參照 users 且無 ON DELETE：測試帳號編輯過的紀錄要先清，否則刪 users 失敗
+        nativeDelete("DELETE FROM pet_edit_logs WHERE editor_id IN (:ids) OR pet_id IN (SELECT id FROM pets WHERE owner_id IN (:ids))", userIds);
         nativeDelete("DELETE FROM pets WHERE owner_id IN (:ids)", userIds);
+        // 照護記事 / 媒體庫（SD-CARE 未重建，過渡 SQL）：FK 為 ON DELETE CASCADE，明列以免依賴隱含行為；物件鍵已於 (1) 收集
+        nativeDelete("DELETE FROM care_media WHERE sitter_id IN (:ids) OR owner_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM care_notes WHERE sitter_id IN (:ids) OR owner_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM care_note_templates WHERE sitter_id IN (:ids)", userIds);
+        // care_logs.user_id 為 ON DELETE SET NULL：不手動刪會留下 user_id = NULL 的殘列
+        nativeDelete("DELETE FROM care_logs WHERE user_id IN (:ids)", userIds);
+        // 舊冪等表（KYC、照護記事 / 媒體仍使用）無 FK
+        nativeDelete("DELETE FROM idempotency_keys WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM notifications WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM notification_preferences WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM profiles WHERE user_id IN (:ids)", userIds);
-        nativeDelete("DELETE FROM log_user_action WHERE operator_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM log_user_action WHERE operator_id IN (:ids) OR target_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM subscriptions WHERE sitter_id IN (:ids)", userIds);
-
-        // refresh_tokens / care_notes / care_note_items / care_logs / care_media 都對 users(id)
-        // 設定了 ON DELETE CASCADE 或 SET NULL，刪 users 時會自動處理，不用手動清
+        // 帳號附屬（SD-IDENTITY 未重建，過渡 SQL）：password_reset_tokens / webauthn_* 參照 users 且無 ON DELETE，
+        // 測試帳號走過忘記密碼或生物辨識流程時不先刪會讓整批 cleanup 因 FK 失敗
+        nativeDelete("DELETE FROM password_reset_tokens WHERE user_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM webauthn_challenges WHERE user_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM webauthn_credentials WHERE user_id IN (:ids)", userIds);
+        nativeDelete("DELETE FROM refresh_tokens WHERE user_id IN (:ids)", userIds);
         int deletedUsers = nativeDelete("DELETE FROM users WHERE id IN (:ids)", userIds);
+        // 未完成註冊的 OTP 以 email 為鍵（無 users 列），同樣排除人工測試帳號
+        entityManager.createNativeQuery("DELETE FROM registration_otps WHERE email LIKE :pattern AND email NOT LIKE :manualPattern")
+                .setParameter("pattern", EMAIL_PATTERN)
+                .setParameter("manualPattern", MANUAL_ACCOUNT_PATTERN)
+                .executeUpdate();
 
         log.info("[E2eJourneyDataCleanupService] Deleted {} @e2e-journey.test accounts and their data", deletedUsers);
         return deletedUsers;
@@ -119,7 +139,7 @@ public class E2eJourneyDataCleanupService {
         return rows.stream().map(row -> UUID.fromString(row.toString())).toList();
     }
 
-    /** 第 (1) 段：唯讀收集要刪的物件鍵（KYC、毛孩頭像、付款憑證、日誌上傳槽位、日誌媒體）。 */
+    /** 第 (1) 段：唯讀收集要刪的物件鍵（KYC、毛孩頭像、保母頭像、照護媒體庫、付款憑證、日誌上傳槽位、日誌媒體）。 */
     private List<String> collectObjectKeys(List<UUID> userIds) {
         List<String> keys = new java.util.ArrayList<>();
         selectStrings("SELECT id_card_front_key FROM kyc_records WHERE sitter_id IN (:ids)", userIds)
@@ -127,6 +147,10 @@ public class E2eJourneyDataCleanupService {
         selectStrings("SELECT selfie_key FROM kyc_records WHERE sitter_id IN (:ids)", userIds)
                 .forEach(keys::add);
         selectStrings("SELECT photo_url FROM pets WHERE owner_id IN (:ids) AND photo_url IS NOT NULL", userIds)
+                .forEach(keys::add);
+        selectStrings("SELECT avatar_url FROM profiles WHERE user_id IN (:ids) AND avatar_url IS NOT NULL", userIds)
+                .forEach(keys::add);
+        selectStrings("SELECT media_url FROM care_media WHERE sitter_id IN (:ids) OR owner_id IN (:ids)", userIds)
                 .forEach(keys::add);
         selectStrings("SELECT proof_object_key FROM payment_submissions ps JOIN payments p ON p.id = ps.payment_id "
                 + "JOIN orders o ON o.id = p.order_id WHERE o.owner_id IN (:ids) OR o.sitter_id IN (:ids)", userIds)
