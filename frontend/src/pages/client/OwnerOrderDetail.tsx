@@ -335,7 +335,8 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
         </p>
       )}
 
-      {(detail.payments?.length ?? 0) > 0 && (
+      {/* 已結案不顯示付款元件（PRD-009 AC-1.7、TS-JOURNEY-03 J3-24） */}
+      {detail.status !== 'COMPLETED' && (detail.payments?.length ?? 0) > 0 && (
         <PaymentSection
           orderId={orderId}
           serverTime={detail.serverTime}

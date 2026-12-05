@@ -27,7 +27,7 @@ import type {
 import { getApiError } from '../../api/apiError';
 import { formatMoney } from '../../utils/money';
 import { addDays, formatDateTime, toTaipeiDate } from '../../utils/datetime';
-import { codePointLength, stripText, truncateCodePoints } from '../../utils/text';
+import { codePointLength, isWithinLimit, stripText } from '../../utils/text';
 import { getSafeRedirectTarget } from '../../utils/safeRedirect';
 import { clearBookingDraft, loadBookingDraft, saveBookingDraft } from '../../utils/bookingDraft';
 
@@ -172,6 +172,16 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
         return Array.isArray(a) ? a.length === 0 : !a || codePointLength(stripText(a)) === 0;
       })
     : false;
+  // 不截斷輸入（SD-FRONTEND-SPEC §2.9）：超過上限時欄位下方顯示錯誤並停用送出
+  const answerOverLimit = (q: BookingQuestion) => {
+    const a = answers[q.questionId];
+    return (
+      (q.type === 'INPUT' || q.type === 'TEXTAREA') &&
+      typeof a === 'string' &&
+      !isWithinLimit(a, answerLimit(q))
+    );
+  };
+  const anyAnswerOverLimit = questionnaireRequired && questions.some(answerOverLimit);
   const firstDate = groups.flatMap((g) => g.dates).sort()[0];
   const firstDayMs = firstDate ? Date.parse(`${firstDate}T00:00:00+08:00`) : null;
   const reviewExpiresMs =
@@ -189,12 +199,13 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
     estimate <= AMOUNT_MAX &&
     !action.pending;
   const canSubmit = !hasSession
-    ? selectionValid
+    ? selectionValid && !anyAnswerOverLimit
     : isOwner &&
       selectionValid &&
       ownerPets.length > 0 &&
       groups.every((g) => petIdsOf(g).length > 0) &&
-      !missingRequired;
+      !missingRequired &&
+      !anyAnswerOverLimit;
 
   /** 匿名送出（EX-1）：不呼叫 E1，暫存已選內容後導向登入，登入後回本頁（redirect 經 safeRedirect） */
   const goLogin = () => {
@@ -531,7 +542,7 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
                         onChange={(e) =>
                           setAnswers({
                             ...answers,
-                            [q.questionId]: truncateCodePoints(e.target.value, answerLimit(q))
+                            [q.questionId]: e.target.value
                           })
                         }
                       />
@@ -545,14 +556,24 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
                         onChange={(e) =>
                           setAnswers({
                             ...answers,
-                            [q.questionId]: truncateCodePoints(e.target.value, answerLimit(q))
+                            [q.questionId]: e.target.value
                           })
                         }
                       />
                     )}
                     <span className="muted" style={{ textAlign: 'right', fontSize: '0.75rem' }}>
-                      {codePointLength(typeof a === 'string' ? a : '')} / {answerLimit(q)}
+                      {codePointLength(stripText(typeof a === 'string' ? a : ''))} /{' '}
+                      {answerLimit(q)}
                     </span>
+                    {answerOverLimit(q) && (
+                      <p
+                        role="alert"
+                        className="field-error"
+                        data-testid={`public-booking-question-${q.questionId}-error`}
+                      >
+                        最多 {answerLimit(q)} 字
+                      </p>
+                    )}
                   </>
                 )}
               </div>

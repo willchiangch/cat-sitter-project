@@ -297,6 +297,13 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
         </p>
       )}
 
+      {mod.status === 'SETTLED' && (
+        // 退款結算 →「變更已完成」；補款 / 差額 0 →「變更已生效」（PRD-023 §4.3 / §4.4、TS-JOURNEY-04 J4-11 / J4-20）
+        <p role="status" className="muted" data-testid="modification-detail-result-message">
+          {mod.payment?.direction === 'REFUND' ? '變更已完成' : '變更已生效'}
+        </p>
+      )}
+
       {!expired && actions.includes('QUOTE') && (
         <QuoteForm detail={detail} mod={mod} onDone={refresh} />
       )}
