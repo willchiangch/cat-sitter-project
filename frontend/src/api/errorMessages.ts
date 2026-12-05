@@ -15,13 +15,17 @@ export type ErrorContext =
   | 'withdraw' // PRD-026
   | 'payment' // PRD-007
   | 'modification' // PRD-016
+  | 'modificationQuote' // PRD-016 保母報價（E20），未特別定義者同 modification
   | 'settlement' // PRD-023
   | 'paymentDispute' // PRD-024
   | 'complete' // PRD-009 O11
   | 'serviceDispute' // PRD-009 O13
   | 'visit' // PRD-008
   | 'checklist' // PRD-028
-  | 'careLog'; // PRD-022
+  | 'careLog' // PRD-022
+  | 'adminOrder' // PRD-007 / 024 ADMIN 訂單頁讀取（E27），未特別定義者同 generic
+  | 'adminVoid' // PRD-007 ADMIN 作廢付款（E16），未特別定義者同 payment
+  | 'supplement'; // PRD-023 補款付款區塊（E11 / E14 / E15），未特別定義者同 payment
 
 const BUSY = '系統忙碌，請稍後再試';
 const BUSY_ORDER = '訂單處理中，請稍後再試';
@@ -178,6 +182,23 @@ const quotaText = (err: ApiError): string => {
 };
 
 export const errorMessage = (err: ApiError, ctx: ErrorContext = 'generic'): string => {
+  // 情境專屬文案（TS-016 MQ-11、TS-007 PV-36 / PS-26、TS-024 PF-11、TS-023 SS-10），其餘沿用上層情境
+  if (ctx === 'modificationQuote') {
+    if (err.code === 'MODIFICATION_EMPTY') return '此訂單已無可取消的行程，請拒絕此變更';
+    return errorMessage(err, 'modification');
+  }
+  if (ctx === 'adminOrder') {
+    if (err.code === 'FORBIDDEN') return '無權限檢視此訂單';
+    return errorMessage(err, 'generic');
+  }
+  if (ctx === 'supplement') {
+    if (err.code === 'DEADLINE_PASSED') return deadlineText(err, 'settlement');
+    return errorMessage(err, 'payment');
+  }
+  if (ctx === 'adminVoid') {
+    if (err.code === 'FORBIDDEN') return '此待辦已處理，無法作廢';
+    return errorMessage(err, 'payment');
+  }
   switch (err.code) {
     case 'NETWORK_ERROR':
       return '網路連線異常，請稍後再試';

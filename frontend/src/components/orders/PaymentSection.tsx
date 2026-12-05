@@ -17,7 +17,7 @@ import {
 import type { PaymentView, SubmissionItem } from '../../api/orderApi';
 import { newIdempotencyKey } from '../../api/idempotency';
 import { getApiError } from '../../api/apiError';
-import { errorMessage } from '../../api/errorMessages';
+import { errorMessage, type ErrorContext } from '../../api/errorMessages';
 import { useInvalidateOrder, usePaymentsQuery, useSubmissionsQuery } from '../../hooks/useOrders';
 import { CountedTextArea, ConfirmSheet, ErrorText, LoadingBlock, QueryErrorBlock } from './common';
 import { extensionOf, ImageDecodeError, reencodeImage } from '../../utils/imageReencode';
@@ -120,11 +120,12 @@ const SubmissionHistory: React.FC<{ orderId: string; payment: PaymentView }> = (
   );
 };
 
-const UploadForm: React.FC<{ orderId: string; payment: PaymentView; onDone: () => void }> = ({
-  orderId,
-  payment,
-  onDone
-}) => {
+const UploadForm: React.FC<{
+  orderId: string;
+  payment: PaymentView;
+  onDone: () => void;
+  errorContext: ErrorContext;
+}> = ({ orderId, payment, onDone, errorContext }) => {
   const [agreed, setAgreed] = useState(false);
   const [lastFive, setLastFive] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -141,6 +142,11 @@ const UploadForm: React.FC<{ orderId: string; payment: PaymentView; onDone: () =
     setError(null);
     if (!PROOF_TYPES.includes(file.type)) {
       setError('僅支援 JPG、PNG、WebP');
+      return;
+    }
+    // 先檢查原檔大小（TS-007 P-23）：原檔已超過上限就不重新編碼、不送出
+    if (file.size > PROOF_MAX_BYTES) {
+      setError('憑證圖片需小於 5MB');
       return;
     }
     setPending(true);
@@ -214,7 +220,7 @@ const UploadForm: React.FC<{ orderId: string; payment: PaymentView; onDone: () =
           style={{ maxWidth: '100%' }}
         />
       </div>
-      <ErrorText error={error} context="payment" />
+      <ErrorText error={error} context={errorContext} />
       <div className="btn-row">
         <Button
           className="btn-primary"
@@ -235,19 +241,24 @@ const PaymentBlock: React.FC<{
   serverTime: string;
   refundDisputeHref?: string;
   adminCanVoid?: boolean;
-}> = ({ orderId, payment, serverTime, refundDisputeHref, adminCanVoid }) => {
+  errorContext?: ErrorContext;
+}> = ({ orderId, payment, serverTime, refundDisputeHref, adminCanVoid, errorContext: ctxProp }) => {
+  const errorContext: ErrorContext =
+    ctxProp ?? (payment.purpose === 'SUPPLEMENT' ? 'supplement' : 'payment');
   const invalidate = useInvalidateOrder();
   const [mode, setMode] = useState<'none' | 'reject' | 'void'>('none');
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<unknown>(null);
+  const [errorCtx, setErrorCtx] = useState<ErrorContext>(errorContext);
   const [pending, setPending] = useState(false);
   const keyRef = useRef<string | null>(null);
   const actions = payment.allowedActions ?? [];
   const refresh = () => invalidate(orderId);
 
-  const run = async (fn: (key: string) => Promise<unknown>) => {
+  const run = async (fn: (key: string) => Promise<unknown>, ctx: ErrorContext = errorContext) => {
     setError(null);
+    setErrorCtx(ctx);
     setPending(true);
     keyRef.current = keyRef.current ?? newIdempotencyKey();
     try {
@@ -325,7 +336,12 @@ const PaymentBlock: React.FC<{
       )}
 
       {actions.includes('UPLOAD') && (
-        <UploadForm orderId={orderId} payment={payment} onDone={refresh} />
+        <UploadForm
+          orderId={orderId}
+          payment={payment}
+          onDone={refresh}
+          errorContext={errorContext}
+        />
       )}
 
       <SubmissionHistory orderId={orderId} payment={payment} />
@@ -339,7 +355,7 @@ const PaymentBlock: React.FC<{
               disabled={pending || !payment.currentSubmissionId}
               data-testid="btn-verify-payment"
             >
-              {payment.direction === 'REFUND' ? '確認已收到退款' : '確認收款'}
+              {payment.direction === 'REFUND' ? '確認收到退款' : '確認收款'}
             </Button>
           )}
           {actions.includes('REJECT') && mode !== 'reject' && (
@@ -355,15 +371,18 @@ const PaymentBlock: React.FC<{
         </div>
       )}
 
-      {payment.direction === 'REFUND' && actions.includes('VERIFY') && refundDisputeHref && (
-        <Link
-          to={refundDisputeHref}
-          data-testid="payment-refund-dispute-link"
-          style={{ color: 'var(--color-primary)' }}
-        >
-          如有異議，請申報款項爭議
-        </Link>
-      )}
+      {/* 退款待匯出（UNPAID）或待飼主確認時，飼主都可申報款項爭議（PRD-024 AC-1.1、TS-023 SR-03） */}
+      {payment.direction === 'REFUND' &&
+        refundDisputeHref &&
+        (payment.status === 'UNPAID' || actions.includes('VERIFY')) && (
+          <Link
+            to={refundDisputeHref}
+            data-testid="payment-refund-dispute-link"
+            style={{ color: 'var(--color-primary)' }}
+          >
+            如有異議，請申報款項爭議
+          </Link>
+        )}
 
       {mode === 'reject' && (
         <div className="stack">
@@ -432,7 +451,10 @@ const PaymentBlock: React.FC<{
                   variant="danger-outline"
                   disabled={pending || !isValidRequiredText(reason, 200)}
                   onClick={() =>
-                    run((key) => adminVoidPayment(orderId, payment.paymentId, reason, key))
+                    run(
+                      (key) => adminVoidPayment(orderId, payment.paymentId, reason, key),
+                      'adminVoid'
+                    )
                   }
                   data-testid="admin-void-btn-confirm"
                 >
@@ -446,7 +468,7 @@ const PaymentBlock: React.FC<{
 
       {error ? (
         <p role="alert" className="field-error">
-          {typeof error === 'string' ? error : errorMessage(getApiError(error), 'payment')}
+          {typeof error === 'string' ? error : errorMessage(getApiError(error), errorCtx)}
         </p>
       ) : null}
 
@@ -480,7 +502,17 @@ const PaymentSection: React.FC<{
   refundDisputeHref?: string;
   adminCanVoid?: boolean;
   title?: string;
-}> = ({ orderId, serverTime, filter, refundDisputeHref, adminCanVoid, title = '付款' }) => {
+  /** 錯誤文案情境；未指定時補款為 `supplement`、其餘為 `payment` */
+  errorContext?: ErrorContext;
+}> = ({
+  orderId,
+  serverTime,
+  filter,
+  refundDisputeHref,
+  adminCanVoid,
+  title = '付款',
+  errorContext
+}) => {
   const { data, isLoading, error, refetch } = usePaymentsQuery(orderId);
   if (isLoading) return <LoadingBlock />;
   if (error) return <QueryErrorBlock error={error} context="payment" onRetry={() => refetch()} />;
@@ -497,6 +529,7 @@ const PaymentSection: React.FC<{
           serverTime={serverTime}
           refundDisputeHref={refundDisputeHref}
           adminCanVoid={adminCanVoid}
+          errorContext={errorContext}
         />
       ))}
     </section>

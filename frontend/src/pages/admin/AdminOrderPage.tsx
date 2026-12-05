@@ -160,7 +160,7 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   if (error || !detail)
     return (
       <PageContainer>
-        <QueryErrorBlock error={error} onRetry={() => refetch()} />
+        <QueryErrorBlock error={error} context="adminOrder" onRetry={() => refetch()} />
       </PageContainer>
     );
   const actions = detail.allowedActions ?? [];
