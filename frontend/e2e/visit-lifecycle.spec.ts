@@ -306,7 +306,7 @@ test.describe('TS-008 開始與結束（mock）', () => {
       }
     );
     await step(
-      'V-11 / V-44 確認 → 已完工、結束時間、日誌可送出至 completedAt+24h，無「系統自動結束」',
+      'V-11 / V-44 確認 → 已完工、結束時間、「請於 completedAt+24h 前送出」，無「系統自動結束」',
       page,
       async () => {
         await page.getByTestId('sitter-visit-panel-btn-complete-confirm').click();
@@ -315,7 +315,7 @@ test.describe('TS-008 開始與結束（mock）', () => {
           `結束時間${tpe(completedAt)}`
         );
         await expect(page.getByTestId('sitter-care-log-deadline')).toHaveText(
-          `日誌可送出至 ${tpe(deadline)}`
+          `請於 ${tpe(deadline)} 前送出`
         );
         await expect(page.getByTestId('sitter-visit-panel-auto-completed-label')).toHaveCount(0);
         expect(f4).toHaveLength(1);
@@ -1161,9 +1161,12 @@ test.describe('TS-008 行程命名（mock）', () => {
     });
   });
 
-  test('V-85 名稱輸入 21 字：儲存鈕停用', async ({ page }) => {
+  test('V-85 名稱輸入 21 字：不截斷、欄位錯誤「名稱最多 20 字」、儲存鈕停用、未送 F5', async ({
+    page
+  }) => {
     await mockDemoSession(page, 'sitter');
     await mockPanel(page, () => vn2());
+    const f5 = await mockApi(page, 'PUT', apiPath.visitAction(A, 'vn2', 'name'), ok({}));
     await mockCareLog(page, A, buildSitterCareLog({ visitId: 'vn2', deadlineAt: undefined }));
     await step('V-85 輸入 21 字', page, async () => {
       await openPanel(page, { visitId: 'vn2' });
@@ -1172,8 +1175,13 @@ test.describe('TS-008 行程命名（mock）', () => {
         .getByTestId('sitter-visit-panel-input-name')
         .fill('一二三四五六七八九十一二三四五六七八九十一');
       const value = await page.getByTestId('sitter-visit-panel-input-name').inputValue();
+      expect([...value]).toHaveLength(21);
+      await expect(page.getByTestId('sitter-visit-panel-input-name-error')).toHaveText(
+        '名稱最多 20 字'
+      );
       await expect(page.getByTestId('sitter-visit-panel-btn-save-name')).toBeDisabled();
-      return { inputLength: [...value].length };
+      expect(f5).toHaveLength(0);
+      return { inputLength: [...value].length, f5Calls: f5.length };
     });
   });
 

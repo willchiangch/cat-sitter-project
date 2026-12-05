@@ -582,7 +582,9 @@ test.describe('TS-009 §2.3 飼主回報服務問題', () => {
     );
   });
 
-  test('OC-51：說明欄以 code point 計數與截斷', async ({ page }) => {
+  test('OC-51：說明欄以 code point 計數、不截斷，超過 500 字即時欄位錯誤並停用送出', async ({
+    page
+  }) => {
     const { e26 } = await openReportable(page);
     await step('OC-51 (1) 只輸入全形 + 半形空白：送出停用', page, async () => {
       await page.goto(`/owner/orders/${ORDER_ID}`);
@@ -595,19 +597,39 @@ test.describe('TS-009 §2.3 飼主回報服務問題', () => {
       await expect(counter(page)).toHaveText('0');
       await expect(submit(page)).toBeEnabled();
     });
-    await step('OC-51 (3) 再輸入 1 個「🐱」：仍為 500 個、不切斷代理對', page, async () => {
-      await desc(page).press('End');
-      await desc(page).pressSequentially('🐱');
-      await expect(desc(page)).toHaveValue('🐱'.repeat(500));
-      await expect(counter(page)).toHaveText('0');
-    });
-    await step('OC-51 (4) 送出：E26 description 為 500 code point', page, async () => {
-      await submit(page).click();
-      await expect(page.getByTestId('owner-order-detail-disputed-banner')).toBeVisible();
-      const sent = (e26[0].body as { description: string }).description;
-      expect([...sent]).toHaveLength(500);
-      return { codePoints: [...sent].length };
-    });
+    await step(
+      'OC-51 (3) 再輸入 1 個「🐱」：保留 501 個不截斷、「最多 500 字」、送出停用、未發 E26',
+      page,
+      async () => {
+        await desc(page).press('End');
+        await desc(page).pressSequentially('🐱');
+        await expect(desc(page)).toHaveValue('🐱'.repeat(501));
+        await expect(page.getByTestId('owner-order-dispute-input-description-error')).toHaveText(
+          '最多 500 字'
+        );
+        await expect(submit(page)).toBeDisabled();
+        expect(e26).toHaveLength(0);
+        return { codePoints: [...(await desc(page).inputValue())].length, e26Calls: e26.length };
+      }
+    );
+    await step(
+      'OC-51 (4) 刪除 1 個「🐱」後送出：E26 description 為 500 code point',
+      page,
+      async () => {
+        await desc(page).press('End');
+        await desc(page).press('Backspace');
+        await expect(desc(page)).toHaveValue('🐱'.repeat(500));
+        await expect(page.getByTestId('owner-order-dispute-input-description-error')).toHaveCount(
+          0
+        );
+        await submit(page).click();
+        await expect(page.getByTestId('owner-order-detail-disputed-banner')).toBeVisible();
+        expect(e26).toHaveLength(1);
+        const sent = (e26[0].body as { description: string }).description;
+        expect([...sent]).toHaveLength(500);
+        return { codePoints: [...sent].length };
+      }
+    );
   });
 });
 

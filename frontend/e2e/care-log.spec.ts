@@ -563,7 +563,7 @@ test.describe('TS-022 送出與唯讀（mock）', () => {
         await expect(page.locator('[data-testid^="sitter-care-log-media-item-"] img')).toHaveCount(
           2
         );
-        await expect(page.getByTestId('sitter-care-log-input-text')).toHaveValue('乾乾吃完');
+        await expect(page.getByTestId('sitter-care-log-text')).toHaveText('乾乾吃完');
         await expect(
           page.locator('[data-testid^="sitter-care-log-btn-delete-media-"]')
         ).toHaveCount(0);
@@ -574,6 +574,7 @@ test.describe('TS-022 送出與唯讀（mock）', () => {
       await expect(page.getByTestId('sitter-care-log-btn-save')).toHaveCount(0);
       await expect(page.getByTestId('sitter-care-log-btn-submit')).toHaveCount(0);
       await expect(page.getByTestId('sitter-care-log-input-text')).toHaveCount(0);
+      await expect(page.getByTestId('sitter-visit-panel').locator('textarea')).toHaveCount(0);
     });
   });
 
@@ -849,7 +850,7 @@ test.describe('TS-022 媒體額度與前端檢查（mock）', () => {
     });
   });
 
-  test('CL-61 直傳 GCS 失敗 → 「上傳失敗，請稍候重試」與重試鈕；重試以同一把 key 送 F16、同 uploadId 完成', async ({
+  test('CL-61 直傳 GCS 失敗 → 「上傳失敗，請稍候重試」與重試鈕；重試不再送 F16、沿用同一 uploadId 完成', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
@@ -902,16 +903,24 @@ test.describe('TS-022 媒體額度與前端檢查（mock）', () => {
         return route.fulfill({ status: 200, body: '' });
       }
     );
-    await step('CL-61 點重試 → 媒體出現；F16 以同一把 key 再送、同 uploadId', page, async () => {
-      await page.getByTestId('sitter-care-log-btn-upload').click();
-      await expect(page.getByTestId('sitter-care-log-media-item-mr')).toBeVisible();
-      expect(okPut).toHaveLength(1);
-      expect(up.complete).toHaveLength(1);
-      const report = { f16Calls: up.slot.map((s) => s.idempotencyKey), f17Calls: up.target.length };
-      expect(up.slot).toHaveLength(2);
-      expect(up.slot[1].idempotencyKey).toBe(up.slot[0].idempotencyKey);
-      return report;
-    });
+    await step(
+      'CL-61 點重試 → 媒體出現；F16 整個步驟恰 1 次，沿用同一槽位 F17 → PUT → F18',
+      page,
+      async () => {
+        await page.getByTestId('sitter-care-log-btn-upload').click();
+        await expect(page.getByTestId('sitter-care-log-media-item-mr')).toBeVisible();
+        expect(up.slot).toHaveLength(1);
+        expect(up.target).toHaveLength(2);
+        expect(okPut).toHaveLength(1);
+        expect(okPut[0]).toContain('up-r');
+        expect(up.complete).toHaveLength(1);
+        return {
+          f16Calls: up.slot.length,
+          f17Calls: up.target.length,
+          f18Calls: up.complete.length
+        };
+      }
+    );
   });
 });
 

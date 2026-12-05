@@ -1022,7 +1022,9 @@ test.describe('TS-016 訂單變更：保母報價與拒絕（mock）', () => {
     expect(measured).toHaveLength(4);
   });
 
-  test('MQ-17 保母拒絕原因留空：欄位下方錯誤提示，不送出', async ({ page }) => {
+  test('MQ-17 保母拒絕原因留空 / 空白：即時欄位錯誤「請填寫拒絕原因」、送出停用、不送 E21', async ({
+    page
+  }) => {
     await mockDemoSession(page, 'sitter');
     await mockOrderPage(page, sitterOpenDetail());
     await mockModificationPreview(page, ORDER, ok(buildModificationPreview()), MOD);
@@ -1033,17 +1035,26 @@ test.describe('TS-016 訂單變更：保母報價與拒絕（mock）', () => {
       apiPath.modificationAction(ORDER, MOD, 'reject'),
       errorReply(400, 'VALIDATION_FAILED', { field: 'reason' })
     );
-    await step('MQ-17 點拒絕、原因留空 → 欄位下方錯誤提示', page, async () => {
+    const reasonError = (p: Page) => p.getByTestId('modification-input-reject-reason-error');
+    await step('MQ-17 點拒絕、原因留空（不點送出）：欄位錯誤、送出停用', page, async () => {
       await openModificationPage(page, 'sitter');
       await page.getByTestId('modification-btn-reject').click();
-      await expect(page.getByTestId('modification-input-reject-reason')).toBeVisible();
-      const confirm = page.getByTestId('modification-btn-reject-confirm');
-      if (await confirm.isEnabled()) await confirm.click();
-      await expect(page.getByTestId('modification-detail-status')).toHaveText('待保母報價');
-      // TS-016 MQ-17 畫面預期：欄位下方錯誤提示
-      await expect(page.locator('.field-error, [role="alert"]')).toHaveCount(1);
-      return { e21Calls: e21.length };
+      await expect(page.getByTestId('modification-input-reject-reason')).toHaveValue('');
+      await expect(reasonError(page)).toHaveText('請填寫拒絕原因');
+      await expect(page.getByTestId('modification-btn-reject-confirm')).toBeDisabled();
     });
+    await step(
+      'MQ-17 原因填 3 個半形空白（不點送出）：欄位錯誤、送出停用、E21 0 次',
+      page,
+      async () => {
+        await page.getByTestId('modification-input-reject-reason').fill('   ');
+        await expect(reasonError(page)).toHaveText('請填寫拒絕原因');
+        await expect(page.getByTestId('modification-btn-reject-confirm')).toBeDisabled();
+        await expect(page.getByTestId('modification-detail-status')).toHaveText('待保母報價');
+        expect(e21).toHaveLength(0);
+        return { e21Calls: e21.length };
+      }
+    );
   });
 
   test('MQ-18 保母填拒絕原因送出 → 唯讀結果：已拒絕、結束時間、拒絕原因', async ({ page }) => {

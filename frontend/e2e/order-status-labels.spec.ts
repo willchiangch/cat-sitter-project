@@ -101,7 +101,7 @@ test('飼主訂單詳情行程列：五種行程狀態皆為中文、系統自�
   await mockApi(page, 'GET', apiPath.modifications(ORDER_ID), ok([]));
 
   await step(
-    'IN_PROGRESS 訂單行程列：待執行 / 執行中 / 已完工 / 已完工（系統自動結束）/ 系統結案 / 已取消',
+    'IN_PROGRESS 訂單行程列：待執行 / 執行中 / 已完工 / 已完工 + 系統自動結束標記 / 系統結案 / 已取消',
     page,
     async () => {
       await page.goto(`/owner/orders/${ORDER_ID}`);
@@ -110,13 +110,20 @@ test('飼主訂單詳情行程列：五種行程狀態皆為中文、系統自�
         'v-pending': '待執行',
         'v-progress': '執行中',
         'v-done': '已完工',
-        'v-auto': '已完工（系統自動結束）',
+        'v-auto': '已完工',
         'v-closed': '系統結案',
         'v-cancelled': '已取消'
       };
       for (const [id, text] of Object.entries(expected)) {
         await expect(page.getByTestId(`owner-order-detail-visit-status-${id}`)).toHaveText(text);
       }
+      // V-74：系統自動結束為獨立標記，只出現在 v-auto
+      await expect(
+        page.locator('[data-testid^="owner-order-detail-visit-auto-completed-"]')
+      ).toHaveCount(1);
+      await expect(page.getByTestId('owner-order-detail-visit-auto-completed-v-auto')).toHaveText(
+        '系統自動結束'
+      );
       await expect(page.getByTestId('owner-order-detail')).not.toContainText(
         /\b(PENDING|IN_PROGRESS|DONE|CLOSED_BY_SYSTEM|CANCELLED)\b/
       );

@@ -216,12 +216,11 @@ test.describe('TS-024 §2.1 款項爭議申報畫面', () => {
       async () => {
         await disputeInput(page).fill('保母遲未退款');
         await disputeSubmit(page).click();
-        await expect(disputeInput(page)).toHaveCount(0);
-        await expect(disputeBtn(page)).toHaveCount(0);
+        // 申報成功自動回訂單詳情
+        await expect(page).toHaveURL(new RegExp(`/owner/orders/${ORDER_ID}$`));
         expect(e24).toHaveLength(1);
         expect(e24[0].body).toEqual({ description: '保母遲未退款' });
         expect(e24[0].idempotencyKey).toBeTruthy();
-        await page.getByRole('button', { name: '返回訂單' }).click();
         await expect(page.getByTestId('owner-order-detail-disputed-banner')).toHaveText(
           '訂單爭議處理中，請等候平台處理'
         );
@@ -335,9 +334,7 @@ test.describe('TS-024 §2.1 款項爭議申報畫面', () => {
         await disputeBtn(page).click();
         await disputeInput(page).fill('飼主遲未確認');
         await disputeSubmit(page).click();
-        await expect(disputeInput(page)).toHaveCount(0);
-        await expect(disputeBtn(page)).toHaveCount(0);
-        await page.getByRole('button', { name: '返回訂單' }).click();
+        // 申報成功自動回訂單詳情
         await expect(page).toHaveURL(new RegExp(`/sitter/orders/${ORDER_ID}$`));
         await expect(page.getByTestId('sitter-order-detail-disputed-banner')).toBeVisible();
         expect(e24).toHaveLength(1);

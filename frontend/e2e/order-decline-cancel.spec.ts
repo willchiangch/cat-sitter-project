@@ -544,6 +544,10 @@ test.describe('TS-027 §2.6 付款前保母取消畫面', () => {
       await page.goto(`/sitter/orders/${ORDER_ID}`);
       const blocked = page.getByTestId('sitter-order-cancel-blocked-message');
       await expect(blocked).toHaveText('飼主已上傳付款憑證，請先核對或駁回');
+      // 整句即為前往核對區塊的連結
+      const link = blocked.getByTestId('sitter-order-cancel-blocked-link');
+      await expect(link).toHaveText('飼主已上傳付款憑證，請先核對或駁回');
+      await expect(link).toHaveAttribute('title', '前往核對區塊');
       await expect(page.getByTestId('sitter-order-detail-btn-cancel')).toHaveCount(0);
       await expect(page.getByTestId('btn-verify-payment')).toBeVisible();
     });
@@ -585,8 +589,9 @@ test.describe('TS-027 §2.6 付款前保母取消畫面', () => {
     });
     await step('QR-45 取消被擋提示內有連結，點擊後捲到核對按鈕所在處', page, async () => {
       await page.goto(`/sitter/orders/${ORDER_ID}`);
-      const link = page.getByTestId('sitter-order-cancel-blocked-message').getByRole('link');
-      await expect(link).toBeVisible();
+      const link = page.getByTestId('sitter-order-cancel-blocked-link');
+      await expect(link).toHaveAttribute('title', '前往核對區塊');
+      await expect(link).toHaveText('飼主已上傳付款憑證，請先核對或駁回');
       await link.click();
       await expect(page.getByTestId('btn-verify-payment')).toBeInViewport();
     });

@@ -452,7 +452,9 @@ test.describe('TS-028 可編輯時機、上限與格式（mock）', () => {
     });
   });
 
-  test('K-31 已有 20 項再新增「第21項」→ F9 400 → 「每個行程最多 20 項」', async ({ page }) => {
+  test('K-31 已有 20 項再輸入「第21項」→ 即時「每個行程最多 20 項」、新增鈕停用、未送 F9', async ({
+    page
+  }) => {
     await mockDemoSession(page, 'sitter');
     const twenty = items(
       'vg1',
@@ -465,16 +467,15 @@ test.describe('TS-028 可編輯時機、上限與格式（mock）', () => {
       apiPath.checklistItems(O, 'vg1'),
       errorReply(400, 'VALIDATION_FAILED', { field: 'items', max: 20 })
     );
-    await step('K-31 輸入「第21項」點新增', page, async () => {
+    await step('K-31 輸入「第21項」（不點新增）', page, async () => {
       await openPanel(page, 'vg1');
       await page.getByTestId('sitter-visit-panel-checklist-input-new').fill('第21項');
-      // TS K-31：頁面送出 F9 並由伺服器回 400（不是前端先停用新增鈕）
-      await expect(page.getByTestId('sitter-visit-panel-checklist-btn-add')).toBeEnabled();
-      await page.getByTestId('sitter-visit-panel-checklist-btn-add').click();
-      await expect.poll(() => f9.length).toBe(1);
-      await expect(page.getByTestId('sitter-visit-panel-checklist').getByRole('alert')).toHaveText(
+      await expect(page.getByTestId('sitter-visit-panel-checklist-input-new-error')).toHaveText(
         '每個行程最多 20 項'
       );
+      await expect(page.getByTestId('sitter-visit-panel-checklist-btn-add')).toBeDisabled();
+      expect(f9).toHaveLength(0);
+      return { f9Calls: f9.length };
     });
   });
 

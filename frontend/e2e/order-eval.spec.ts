@@ -991,7 +991,7 @@ test.describe('TS-006 §2.12 模組（mock）：真後端造不出的回應', ()
     });
   });
 
-  test('QM-06：E6 回 VALIDATION_FAILED(pricingNotes) → 原因欄下方出現錯誤訊息', async ({
+  test('QM-06：有調整金額時原因留空 / 空白 / 201 字 → 不截斷、欄位錯誤即時顯示、送出停用、未送 E6', async ({
     page
   }) => {
     await openEval(page);
@@ -1001,15 +1001,38 @@ test.describe('TS-006 §2.12 模組（mock）：真後端造不出的回應', ()
       apiPath.quote(ORDER_ID),
       errorReply(400, 'VALIDATION_FAILED', { field: 'pricingNotes' })
     );
-    await step('QM-06 調價填加價 100、原因留空送出：原因欄下方出現錯誤訊息', page, async () => {
-      await page.goto(`/sitter/orders/${ORDER_ID}`);
-      await quoteBtns(page).adjust.click();
-      await page.getByTestId('sitter-order-eval-input-surcharge').fill('100');
-      const submit = quoteBtns(page).submit;
-      if (await submit.isEnabled()) await submit.click();
-      const notesField = page.getByTestId('sitter-order-eval-input-pricing-notes').locator('..');
-      await expect(notesField.locator('.field-error, [role="alert"]')).toBeVisible();
-      return { e6Requests: e6.length };
+    const notes = (p: Page) => p.getByTestId('sitter-order-eval-input-pricing-notes');
+    const notesError = (p: Page) => p.getByTestId('sitter-order-eval-input-pricing-notes-error');
+    await step(
+      'QM-06 調價填加價 100、原因留空：「有調整金額時請填寫調整原因」、送出停用',
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await quoteBtns(page).adjust.click();
+        await page.getByTestId('sitter-order-eval-input-surcharge').fill('100');
+        await expect(notes(page)).toHaveValue('');
+        await expect(notesError(page)).toHaveText('有調整金額時請填寫調整原因');
+        await expect(quoteBtns(page).submit).toBeDisabled();
+      }
+    );
+    await step('QM-06 原因填 3 個半形空白：保留空白、同一欄位錯誤、送出停用', page, async () => {
+      await notes(page).fill('   ');
+      await expect(notes(page)).toHaveValue('   ');
+      await expect(notesError(page)).toHaveText('有調整金額時請填寫調整原因');
+      await expect(quoteBtns(page).submit).toBeDisabled();
     });
+    await step(
+      'QM-06 原因填 201 字：保留 201 字不截斷、「最多 200 字」、送出停用、E6 0 次',
+      page,
+      async () => {
+        const long = '原'.repeat(201);
+        await notes(page).fill(long);
+        await expect(notes(page)).toHaveValue(long);
+        await expect(notesError(page)).toHaveText('最多 200 字');
+        await expect(quoteBtns(page).submit).toBeDisabled();
+        expect(e6).toHaveLength(0);
+        return { e6Requests: e6.length };
+      }
+    );
   });
 });
