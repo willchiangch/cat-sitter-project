@@ -31,7 +31,7 @@ const BookingSitterCard: React.FC<{ sitterId: string; canFavorite: boolean }> = 
       style={{ padding: '1.25rem' }}
       data-testid="client-booking-sitter-card"
     >
-      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
         {profile?.avatarUrl ? (
           <img
             src={profile.avatarUrl}
@@ -65,7 +65,17 @@ const BookingSitterCard: React.FC<{ sitterId: string; canFavorite: boolean }> = 
           </div>
         )}
         <h2
-          style={{ margin: 0, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+          style={{
+            margin: 0,
+            order: 3,
+            flexBasis: '100%',
+            minWidth: 0,
+            overflowWrap: 'anywhere',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden'
+          }}
           data-testid="client-booking-sitter-name"
         >
           {profile?.displayName ?? '保母'}
@@ -83,6 +93,7 @@ const BookingSitterCard: React.FC<{ sitterId: string; canFavorite: boolean }> = 
               border: 'none',
               cursor: 'pointer',
               flexShrink: 0,
+              marginLeft: 'auto',
               padding: 4
             }}
           >
