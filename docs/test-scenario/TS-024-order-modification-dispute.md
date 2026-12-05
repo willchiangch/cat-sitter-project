@@ -69,7 +69,7 @@
 | PD-13 | AC-1.6 | owner、sitter | 另一張 `order`：`REFUND_WAIT`；以 `Promise.all` 同時送 owner E24（key K_o）與 sitter E24（key K_s） | — | 恰一個 200；另一個 409 `ORDER_STATE_CONFLICT`；`INSPECT.adminTasks` 恰 1 筆 `OPEN`；`INSPECT.orderLogs` `PAYMENT_DISPUTE_OPENED` 恰 1 筆 | API JSON |
 | PD-14 | AC-1.6 | 成功者 | 以成功者的同一 key、同一 body 重送 | — | 回放 200，body（含 `adminTaskId`）與第一次相同；`INSPECT.adminTasks` 仍 1 筆、`PAYMENT_DISPUTE_OPENED` 通知不重複 | API JSON |
 | PD-15 | AC-1.7 | owner、sitter | 另一張 `order`：`REFUND_WAIT` → `UPLOAD(退款 R, 22222)`（sitter，`SUBMITTED`）；`Promise.all` 同時送 owner E14（R、`submissionId`）與 sitter E24 | — | 恰一個 200。確認先：E19 `SETTLED`、E24 409 `MODIFICATION_STATE_CONFLICT`、E2 非 `DISPUTED`、`INSPECT.adminTasks` 為空。申報先：E2 `DISPUTED`、E14 409 `ORDER_STATE_CONFLICT`、E10 R 仍 `SUBMITTED` | API JSON |
-| PD-16 | AC-1.8 | owner | 另一張 `order`：`REFUND_WAIT`；E24 依序：`description=""`、`"   "`、501 字（每次換 key） | 飼主 UI 留空送出時，說明欄下方顯示「請填寫爭議說明（500 字以內）」 | 皆 400 `VALIDATION_FAILED`；E2 仍 `CONFIRMED`；`INSPECT.adminTasks` 為空 | 截圖 + API JSON |
+| PD-16 | AC-1.8 | owner | 另一張 `order`：`REFUND_WAIT`；飼主協商頁點 `modification-btn-payment-dispute`，`payment-dispute-input-description` 依序：留空、填 3 個半形空白、填 501 字（不點送出）；API 備註：另以 API 直接送 E24 依序 `description=""`、`"   "`、501 字（每次換 key） | 三種輸入下說明欄內容保留不截斷，說明欄下方即時顯示「請填寫爭議說明（500 字以內）」；`payment-dispute-btn-submit` 停用 | 輸入期間頁面未發出 E24；API 備註：直接送 E24 皆 400 `VALIDATION_FAILED`；E2 仍 `CONFIRMED`；`INSPECT.adminTasks` 為空 | 截圖 + API JSON |
 | PD-17 | AC-1.8 | owner | E24 `description` = 500 字 | — | 200、E2 `DISPUTED`；`PAYMENT_DISPUTE_OPENED` log 的 `payload.description` 長度 500 | API JSON |
 
 ### 2.2 子模組 2：爭議凍結、調解結果與協商期間限制
@@ -143,6 +143,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：PD-16 依全站輸入規則（不截斷，必填 / 超長即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + `payment-dispute-btn-submit` 停用 + 未發出 E24，伺服器端 400 保留為 API 備註 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 建立：依 PRD-024 與 SD-ORDER 撰寫款項爭議申報、`DISPUTED` 凍結、ADMIN 調解結果、協商期間結案限制、結案基準、訂閱鎖定不擋 | PRD-024、SD-ORDER Approved 2026-11-22 |
 | 2026-11-22 | 依 SD 核准後修訂（commit 477c75d）更新：結案基準改以 `INSPECT.completionBasisAt` 直接斷言（PF-12、PF-14、PF-17）；待辦結果、`order_logs`、通知改以 `inspect` 斷言（PD-03 含 ADMIN 無通知，從 §4 移出；PD-04~PD-17、PF-04~PF-08、PF-10、PF-16）；C4 / C8 帶 `orderId` 並斷言精確計數（PF-10、PF-13、PF-16、PF-17）；目前總額改 E2 `quote.totalAmount`；帳號改 `roles[]`（`sitter` 雙角色、`admin`）與 setup upsert；補 SD-ORDER §9.3 testid（`payment-refund-dispute-link`、`admin-task-item-{taskId}`、`reject-submit-btn`、`submission-history-item-*`、`owner-order-detail-btn-modify`）；PRD-009 已 Approved，§5 只留 PRD-020；新增 PE-09（EX-12 站內通知） | SD-ORDER / SD-FULFILL 核准後修訂（commit 477c75d）；PRD-009 Approved |
 | 2026-11-22 | 使用者核准：狀態 Draft → Approved | 使用者 2026-11-22 |

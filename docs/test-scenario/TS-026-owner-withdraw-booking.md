@@ -65,7 +65,7 @@
 | WD-06 | AC-1.1-情境 2 | owner-O、S-w | `owner-setup` 把 owner-O、`sitter-setup` 把 `S-w` 的 `emailPreferences.ORDER_AFFAIR` 改關；建新 `ord-PENDING`，E8 撤回（`expectedStatus=PENDING`、`reason=行程取消`） | — | 200；inspect `notifications` 恰 2 則（`BOOKING_WITHDRAWN`、`BOOKING_WITHDRAWN_SELF`），兩則 `emailStatus` 皆為不寄送。步驟結束把雙方偏好改回開 | API JSON |
 | WD-07 | AC-1.1-情境 3、EX-19 | owner-O | 建新 `ord-PENDING`，UI 撤回時原因欄留空直接確認 | 狀態顯示「已取消」 | E8 body 無 `reason` 或為空字串；200；E2 `cancellation.reason` 欄位不存在；`S-w` 通知內容不含「原因：」 | 截圖 + API JSON |
 | WD-08 | AC-1.1-情境 3、EX-19、BR-11 | owner-O | 建新 `ord-PENDING`，E8 `reason="   "`（只有空白） | — | 200；E2 `cancellation.reason` 欄位不存在；`S-w` 通知內容不含「原因：」 | API JSON |
-| WD-09 | AC-1.1-情境 4、EX-18 | owner-O | 建新 `ord-PENDING`，UI 原因欄輸入 201 個中文字後確認 | 原因欄旁顯示「最多 200 字」；訂單仍為評估中 | 若有送出 E8 則 400；E2 `status=PENDING` | 截圖 |
+| WD-09 | AC-1.1-情境 4、EX-18 | owner-O | 建新 `ord-PENDING`，點 `owner-order-detail-btn-withdraw`，`owner-order-withdraw-input-reason` 輸入 201 個中文字（不點確認）；伺服器端超長由 WD-10 以 API 覆蓋 | 輸入框保留完整 201 字（不截斷）；原因欄下方即時顯示「最多 200 字」；`owner-order-withdraw-btn-confirm` 停用；訂單仍為評估中 | 輸入期間頁面未發出 E8；E2 `status=PENDING` | 截圖 + 請求紀錄 |
 | WD-10 | AC-1.1-情境 4、EX-18 | owner-O | 同一訂單，E8 `reason` = 前後各 2 個空白 + 201 個中文字 | — | 400 `VALIDATION_FAILED`、`payload.field=reason`；資料不變（§0） | API JSON |
 | WD-11 | BR-11（邊界） | owner-O | 同一訂單，E8 `reason` = 前後各 2 個空白 + 200 個中文字（新 key） | — | 200；E2 `cancellation.reason` = `strip()` 後的 200 字（不含前後空白）；inspect `ORDER_WITHDRAWN` payload `reason` 同值 | API JSON |
 | WD-12 | AC-1.1-情境 5、BR-9 | owner-O | 建新 `ord-PENDING` 後，重呼叫 `sitter-setup` 把 `S-w` 改 `subscriptionExpiresAt=D-1`（鎖定）；UI 撤回、原因「行程取消」 | 同 WD-02 | 200、`cancelledBy=OWNER`（不回 `SUBSCRIPTION_LOCKED`）；E2 與 WD-03 相同欄位值；通知同 WD-04。步驟結束把 `S-w` 改回 `subscriptionExpiresAt=D+30` | 截圖 + API JSON |
@@ -146,6 +146,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：WD-09 依全站輸入規則（不截斷，超長即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + `owner-order-withdraw-btn-confirm` 停用 + 未發出 E8；伺服器端 400 由 WD-10 覆蓋 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依 commit 477c75d 的核准後修訂更新：`order_logs` / 通知 / Email 投遞斷言改用 inspect（WD-03、04、06、11、14、15、25、27、28、35、36），移出 §4；C1 / C3 帶 `orderId` 並斷言精確計數（WD-25~27），刪除重呼叫因應；`ord-CONF` 改 2 個行程，FT1 直接 `PENDING → DONE`（WD-19~21）；變更入口改 `owner-order-detail-btn-modify`（WD-18、19）、分頁改 SD-ORDER §9.3 testid（WD-05）；`sitter-setup.emailPreferences`（WD-06）、`provision-account roles=[ADMIN]`；WD-E03 去掉待釐清（合法主狀態 → 409）；新增 WD-E09（401 先於冪等回放，PRD-026 已回寫）；§5 移除已解決項。狀態維持 Draft | SD-ORDER §6.3、§9.3、§10.4、E8 修訂；SD-FULFILL FT1；PRD-026 回寫 |
 | 2026-11-22 | 建立：依 Approved 的 PRD-026（8 條 AC、19 條 EX）與 SD-ORDER；步驟前綴 `WD-`；旅程型單一 spec；`order_logs` / Email 投遞紀錄斷言列待測試支援；鎖逾時與 Resend 故障交後端測試。狀態 Draft | PRD-026 自 PRD-005 拆出後首次撰寫 TS |
 | 2026-11-22 | 使用者核准：狀態 Draft → Approved | 使用者 2026-11-22 |

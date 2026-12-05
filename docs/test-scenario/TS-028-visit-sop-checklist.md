@@ -109,7 +109,7 @@
 |------|----|------|------|---------|---------------|------|
 | K-23 | AC-1.4-2；BR-3；EX-8 | sitter | 對 VF1、VF2 各送 F9（新 key）、F10（I1）、F11（目前全部 id） | — | 全部 409 `VISIT_STATE_CONFLICT`：VF1 `currentVisitStatus=DONE`（附 `completionSource=SITTER`）、VF2 `currentVisitStatus=CLOSED_BY_SYSTEM`；F8 兩行程內容與順序不變 | API JSON |
 | K-24 | AC-1.4-2；§4.2-5 | sitter | 開啟 VF1、VF2 面板 | 唯讀清單照列 3 項；無 `-checklist-input-new`、`-checklist-btn-add`、`-checklist-btn-delete-*`、`-checklist-drag-*` | — | 截圖 |
-| K-25 | AC-1.5-2；BR-6；EX-5 | sitter | VF3 面板輸入 3 個空白後點新增；再以 API 送 F9（VF3）`title` = 3 個空白、全形空白（U+3000）包住的空字串、去空白後 51 字、去空白後 50 字 | 顯示「請輸入 1–50 字」 | 空白、全形空白、51 字皆 400 `VALIDATION_FAILED`、`field=title`；50 字 201（`title` 長度 50）；F8 VF3 共 4 項 | 截圖 + API JSON |
+| K-25 | AC-1.5-2；BR-6；EX-5 | sitter | VF3 面板 `sitter-visit-panel-checklist-input-new` 依序輸入 3 個空白、去空白後 51 字（不點新增）；API 備註：再以 API 直接送 F9（VF3）`title` = 3 個空白、全形空白（U+3000）包住的空字串、去空白後 51 字、去空白後 50 字 | 兩種輸入下輸入框內容保留不截斷，欄位下方即時顯示「請輸入 1–50 字」；`sitter-visit-panel-checklist-btn-add` 停用 | 輸入期間頁面未發出 F9；API 備註：空白、全形空白、51 字皆 400 `VALIDATION_FAILED`、`field=title`；50 字 201（`title` 長度 50）；F8 VF3 共 4 項 | 截圖 + API JSON |
 | K-26 | AC-1.5-3；BR-10；EX-5 | sitter | 送 F9（VF3）不帶 `Idempotency-Key` | — | 400 `VALIDATION_FAILED`、`field=Idempotency-Key`；F8 VF3 仍 4 項 | API JSON |
 | K-27 | AC-1.4-2（`CANCELLED`）；EX-8（編輯文案） | sitter | 開啟 VF3 面板並保持不重新整理；FT1 把 VF3 設為 `CANCELLED`；在面板輸入「餵藥」點新增 | 顯示「此行程已結束，無法修改」 | 頁面送出的 F9 回 409 `VISIT_STATE_CONFLICT`、`currentVisitStatus=CANCELLED`；F8 VF3 仍 4 項 | 截圖 + API JSON |
 
@@ -125,7 +125,7 @@
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| K-31 | AC-1.5-1；BR-6；EX-6 | sitter | VG1 面板輸入「第21項」點新增 | 顯示「每個行程最多 20 項」 | 頁面送出的 F9 回 400 `VALIDATION_FAILED`、`field=items`、`max=20`；F8 VG1 仍 20 項 | 截圖 + API JSON |
+| K-31 | AC-1.5-1；BR-6；EX-6 | sitter | VG1 面板（已 20 項）`sitter-visit-panel-checklist-input-new` 輸入「第21項」（不點新增）；API 備註：另以 API 直接送 F9（VG1，新 key）`title=第21項` | 欄位下方即時顯示「每個行程最多 20 項」；`sitter-visit-panel-checklist-btn-add` 停用 | 輸入期間頁面未發出 F9；API 備註：直接送 F9 回 400 `VALIDATION_FAILED`、`field=items`、`max=20`；F8 VG1 仍 20 項 | 截圖 + API JSON |
 | K-32 | AC-1.5-4；BR-8 | sitter | FT1 VG2 `DONE`；送 F9（VG2，新 key） | — | 409 `VISIT_STATE_CONFLICT`、`currentVisitStatus=DONE`（第 9 步先於第 12 步上限）；F8 VG2 仍 20 項 | API JSON |
 
 前置：另建一組 `sitter` / `owner`；建 CONFIRMED 訂單 Lk：P1 `[D+1]` × 1（VL）→ 平移 −1 → FT1 VL `IN_PROGRESS`；再以 `sitter-setup` upsert 把該 `sitter` 改為 `tier=FREE`、`subscriptionExpiresAt = now − 1d`。
@@ -219,6 +219,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：K-25、K-31 依全站輸入規則（不截斷，超長 / 超量 / 格式錯誤即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + 新增鈕停用 + 未發出 F9，伺服器端 400 保留為 API 備註 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依 PRD-028 EX-9 核准後小修（使用者決定 2026-11-22）：§4 EX-9 後半改為「新增檢核項 vs 同意取消」（打勾 vs 同意取消不會發生）。K-44 引用的 EX-9 前半（打勾 vs 系統逾時）不變。狀態維持 Approved | PRD-028 EX-9 核准後小修 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：K-E06 前置改為「從未有任何 ADMIN 待辦」（ADMIN 可讀範圍改為 `DISPUTED` 或曾有任何待辦，PRD-028 AC-2.4 情境 3）。狀態維持 Approved | SD-ORDER §6.3、PRD-028 核准後修訂 |
 | 2026-11-22 | §5 L-8 標已解決（`DISPUTED` 維持完整流程，判定可接受）；K-43 FC1 計數以訂單為單位（SD-ORDER 已釐清，斷言不變） | 協調者回覆 §5 |

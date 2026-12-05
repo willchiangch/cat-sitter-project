@@ -161,7 +161,7 @@
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
 | Q-50 | AC-3.3-1（EX-8） | sitterPro3 | E6 `{expectedAmount:1800, discountAmount:1800, pricingNotes:"全額折扣"}` | — | 422 `INVALID_QUOTE_AMOUNT` | API JSON |
-| Q-51 | AC-3.3-1（EX-8） | sitterPro3 | UI 調價：折扣填 1800、原因「全額折扣」，送出 | 「報價總額至少需 $ 1」；徽章仍「待評估」 | 頁面發出的 E6 回 422 `INVALID_QUOTE_AMOUNT` | 截圖 + API JSON |
+| Q-51 | AC-3.3-1（EX-8） | sitterPro3 | UI 點 `sitter-order-eval-btn-quote-adjust`；`sitter-order-eval-input-discount` 填 1800、`sitter-order-eval-input-pricing-notes` 填「全額折扣」（不點送出） | 折扣欄下方即時顯示「報價總額至少需 $ 1」；`sitter-order-eval-btn-quote-submit` 停用；徽章仍「待評估」 | 期間頁面未發出 E6；伺服器端同條件見 Q-50（422 `INVALID_QUOTE_AMOUNT`） | 截圖 + 請求紀錄 |
 | Q-52 | AC-3.3-3（EX-9） | sitterPro3 | 依序 E6：`surchargeAmount:-100`；`surchargeAmount:100.5`（JSON 數字字面值）；`surchargeAmount:1000000`；`discountAmount:-1`；`surchargeAmount:100, pricingNotes:"   "`；`surchargeAmount:100, pricingNotes:"　 "`（U+3000 + U+00A0）；`surchargeAmount:100, pricingNotes:` strip 後 201 字；`surchargeAmount:100` 不帶 `pricingNotes`（以上皆帶 `expectedAmount:1800`） | — | 每次 400 `VALIDATION_FAILED`；`payload.field` 依序 = `surchargeAmount` ×3、`discountAmount`、`pricingNotes` ×4 | API JSON |
 | Q-53 | AC-3.3-4（EX-9） | sitterPro3 | E6 `{expectedAmount:1800, surchargeAmount:999000, pricingNotes:"上限測試"}`（總額 1,000,800） | — | 400 `VALIDATION_FAILED`、`payload.field=totalAmount` | API JSON |
 | Q-54 | AC-3.3-5（EX-9） | sitterPro3 | E6 body `{}`；E6 `{expectedAmount:1800}` 但不帶 `Idempotency-Key` 標頭 | — | 400 `VALIDATION_FAILED`、`payload.field` 分別 = `expectedAmount`、`Idempotency-Key` | API JSON |
@@ -216,7 +216,7 @@
 | QM-03 | （EX-19） | sitter | mock E6 第一次 409 `IDEMPOTENCY_IN_PROGRESS`、第二次 200；點原價接單 | 不出現錯誤提示，徽章「待付款」 | 恰 2 次 E6，key 相同 | 截圖 + 請求紀錄 |
 | QM-04 | （EX-19） | sitter | mock E6 回 422 `IDEMPOTENCY_KEY_REUSED`；點原價接單 | 「請重新操作」 | — | 截圖 |
 | QM-05 | AC-1.4-4（EX-5） | 匿名 | `mockSessionApis`，E5 回 401 `UNAUTHENTICATED` | 導向登入頁 | — | 截圖 |
-| QM-06 | AC-3.3-3（EX-9） | sitter | mock E6 回 400 `VALIDATION_FAILED`、`payload.field=pricingNotes`；調價填加價 100、原因留空送出 | `sitter-order-eval-input-pricing-notes` 下方出現錯誤訊息 | — | 截圖 |
+| QM-06 | AC-3.3-3（EX-9） | sitter | 攔截 E6 並計數（不需 mock 回應）；點 `sitter-order-eval-btn-quote-adjust`，`sitter-order-eval-input-surcharge` 填 100，`sitter-order-eval-input-pricing-notes` 依序：留空、填 3 個半形空白、填 201 字（不點送出） | 三種輸入下原因欄內容保留不截斷，`sitter-order-eval-input-pricing-notes` 下方即時顯示欄位錯誤；`sitter-order-eval-btn-quote-submit` 停用 | 攔截到 E6 次數 = 0；伺服器端同條件見 Q-52（400 `VALIDATION_FAILED`、`payload.field=pricingNotes`） | 截圖 + 請求紀錄 |
 
 ## 3. 權限與例外（判斷順序與破壞性測試）
 
@@ -279,6 +279,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：Q-51、QM-06 依全站輸入規則（不截斷，超長 / 必填 / 格式錯誤即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + `sitter-order-eval-btn-quote-submit` 停用 + 未發出 E6；QM-06 不再 mock E6 400；伺服器端驗證由 Q-50、Q-52 覆蓋 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意），狀態維持 Approved：報價明細三段（`order-detail-quote-original-total` / `-modification-{id}` / `-current-total`）與 E2 `quote.original` / `adjustments` / `totalAmount`（Q-31、Q-33、Q-40、Q-41、Q-55、Q-E8）；O2 報價後留在原頁、列表 query 失效重抓（§1 記號、Q-05、Q-26、Q-30、Q-40、Q-91）；`emailStatus` 斷言收斂為 `SUPPRESSED_TEST` / `SKIPPED_PREFERENCE`（Q-32、Q-35、Q-38）；`reasonCode=OWNER_WITHDRAWN`（Q-09、Q-63、Q-E1）；`sitterTier` / `modificationPricingMode` / `bookableFrom` / `bookableTo` 只回 SITTER、inspect `payments[]` 金額方向用途（Q-31）；§5 #3 標已解決 | SD-ORDER / PRD-006 核准後修訂 |
 | 2026-11-22 | §1 新增 `upsertSitter` helper，明定 `plans[]` / `questions[]` 依 key 逐項 upsert、只送要改的項目；Q-03（`questions:[{key:"Q1", text}, {key:"Q2", active:false}]`）、Q-45、Q-90、Q-92（`plans:[{key:"P", …}]`）、Q-93（`plans:[{key:"P", active:false}]`）依此語意；§5 #5 標已解決 | SD-ORDER §10.4 補明陣列 upsert 語意 |
 | 2026-11-22 | 依核准後修訂更新：`order_logs`、通知類型 / `mandatory` / `emailStatus`、`remindAt` 改由 `inspect` 在 E2E 斷言（Q-31、Q-32、Q-34、Q-35、Q-36–Q-38、Q-40、Q-60、Q-63），§4 移除對應後端列；C2 帶 `orderId` 斷言精確計數（Q-38）；provision `roles[]` / `displayName`、`sitter-setup` / `owner-setup` upsert 取代 PRD-002 / 003 / 004 / 025 正式 API 造資料（Q-03、Q-04、Q-26、Q-45、Q-90–Q-93）；預檢阻擋三鈕全停用與 `sitter-order-eval-precheck-upgrade-link`（Q-20–Q-23、Q-84）；Q-71 改依 `precheck.reviewExpired` 開頁即停用；金額格式一律 `$ 1,800`（Q-32、Q-33、Q-41、Q-51、Q-90）；strip 含 U+3000 / U+00A0（Q-52、Q-55）；新增 Q-E10（401 先於冪等回放）；§5 標註已解決項 | SD-ORDER / PRD-006 核准後修訂（commit 477c75d）；使用者決定 2026-11-22 |

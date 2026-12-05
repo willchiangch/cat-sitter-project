@@ -96,7 +96,7 @@
 | V-08 | AC-1.3-1；EX-8 | sitter | 以新 key 送 F3（V2） | — | 422 `VISIT_DATE_NOT_REACHED`，`payload.serviceDate = D+1`；F1 V2 仍 `PENDING`；[INS] 無新增 log | API JSON |
 | V-09 | AC-1.4-2（`PENDING`） | sitter | 以新 key 送 F4（V2） | — | 409 `VISIT_STATE_CONFLICT`，`currentVisitStatus=PENDING` | API JSON |
 | V-10 | AC-1.5-1；BR-5 | sitter | 回到 V1 面板，點 `sitter-visit-panel-btn-complete` | 出現 `sitter-visit-panel-complete-dialog`，含「結束後無法再開始此行程。請於結束後 24 小時內送出照護日誌，逾時日誌將無法送出。」與「尚有 3 項未打勾（不影響結束）」 | F2 `checklist.total=3`、`checklist.completed=0`；`careLog.status` 不輸出（無草稿） | 截圖 |
-| V-11 | AC-1.5-1；T2 | sitter | 點 `sitter-visit-panel-btn-complete-confirm` | `sitter-visit-panel-status`「已完工」；顯示「結束時間 TPE(completedAt)」與「日誌可送出至 TPE(completedAt + 24h)」 | 頁面送出 F4 恰 1 次、帶 `Idempotency-Key`；200 `status=DONE`、`completionSource=SITTER`、`completedAt` 介於 `[t0, t1]`、`careLogDeadlineAt = completedAt + 24h`；E2 `status=IN_PROGRESS`；[INS] `completionBasisAt` 為 null（V2、V3 未結束）；`orderLogs` 新增 1 列 `VISIT_COMPLETED`（`payload.visitId=V1`、`operatorRole=SITTER`） | 截圖 + API JSON |
+| V-11 | AC-1.5-1；T2 | sitter | 點 `sitter-visit-panel-btn-complete-confirm` | `sitter-visit-panel-status`「已完工」；顯示「結束時間 TPE(completedAt)」與「請於 TPE(completedAt + 24h) 前送出」（日誌期限文案同 TS-022 CL-16 / CL-30） | 頁面送出 F4 恰 1 次、帶 `Idempotency-Key`；200 `status=DONE`、`completionSource=SITTER`、`completedAt` 介於 `[t0, t1]`、`careLogDeadlineAt = completedAt + 24h`；E2 `status=IN_PROGRESS`；[INS] `completionBasisAt` 為 null（V2、V3 未結束）；`orderLogs` 新增 1 列 `VISIT_COMPLETED`（`payload.visitId=V1`、`operatorRole=SITTER`） | 截圖 + API JSON |
 | V-12 | AC-1.4-2（`DONE`）；AC-1.4-1（`DONE`）；EX-7 | sitter | 以新 key 各送 F4、F3（V1） | — | 皆 409 `VISIT_STATE_CONFLICT`，`currentVisitStatus=DONE`、`completionSource=SITTER`；[INS] V1 `completedAt` 不變、無新增 log | API JSON |
 | V-13 | AC-1.2-1；BR-2 | sitter | 開啟 V3 面板，點 `sitter-visit-panel-btn-start` | 「執行中」 | 200 `orderStatus=IN_PROGRESS`；E2 仍 `IN_PROGRESS`；[INS] 新增 1 列 `VISIT_STARTED`（`visitId=V3`），`ORDER_STARTED` 仍只有 V-03 那 1 列 | 截圖 + API JSON |
 | V-14 | AC-1.5-2 | sitter | V3 面板點 `sitter-visit-panel-btn-complete`，看完後關閉確認框（不確認） | `sitter-visit-panel-complete-dialog` 含 24 小時日誌提醒，不含「尚有」字樣 | F2 V3 `checklist.total=0` | 截圖 |
@@ -251,7 +251,7 @@
 | V-82 | AC-3.6-3 | sitter | VN2 面板編輯名稱，清空後儲存 | 面板名稱回到「貓咪到府 第 2 次」 | F5 200 `name=貓咪到府 第 2 次`、`customName` 不輸出 | 截圖 + API JSON |
 | V-83 | AC-3.6-4 | sitter | 開啟 VN3 面板 | 名稱「陪玩」（無「第 n 次」） | F2 VN3 `name=陪玩`、`slotsInDay=1` | 截圖 |
 | V-84 | AC-3.6-5；BR-14（CQ-9、CQ-10） | sitter / owner | `sitter-setup` upsert 把 `key=P1` 再改名為「貓咪到府二」；雙方重新開啟訂單 N | `owner-order-detail-visit-row-{VN2}` 與 VN2 面板仍顯示「貓咪到府 第 2 次」 | F1、F2 VN2 `name=貓咪到府 第 2 次`；F13（SITTER）VN2 `visitName=貓咪到府 第 2 次`，回應無日誌標題欄位 | 截圖 + API JSON |
-| V-85 | AC-3.7-1；EX-5 | sitter | VN2 面板輸入 21 字；再以 API 送 F5 `name` = 去空白後 21 字 | 輸入 21 字時 `sitter-visit-panel-btn-save-name` 停用 | 400 `VALIDATION_FAILED`、`field=name`；F1 VN2 名稱不變 | 截圖 + API JSON |
+| V-85 | AC-3.7-1；EX-5 | sitter | VN2 面板點 `sitter-visit-panel-btn-edit-name`，`sitter-visit-panel-input-name` 輸入 21 字（不點儲存）；API 備註：另以 API 直接送 F5 `name` = 去空白後 21 字 | 輸入框保留完整 21 字（不截斷）；輸入當下欄位下方即顯示欄位錯誤（名稱 1–20 字）；`sitter-visit-panel-btn-save-name` 停用 | 輸入期間頁面未發出 F5；API 備註：直接送 F5 回 400 `VALIDATION_FAILED`、`field=name`；F1 VN2 名稱不變 | 截圖 + API JSON |
 | V-86 | AC-3.7-3；EX-10 | sitter | FT2 VN1 `COMPLETED_AT`、`minutes=-1381`（`completedAt` = 約 now − 24h − 1m）；VN1 面板編輯名稱為「早上二」並儲存 | 顯示「已超過可編輯期限」 | 頁面送出的 F5 回 409 `DEADLINE_PASSED`，`deadline=CARE_LOG_EDIT_ENDS_AT`、`deadlineAt = VN1.completedAt + 24h`；[INS] VN1 `customName` 仍「早上服務」 | 截圖 + API JSON |
 
 ### 2.10 訂閱鎖定不擋（訂單 L）
@@ -325,6 +325,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：V-11 日誌期限文案改「請於 TPE(completedAt + 24h) 前送出」，與 TS-022 CL-16 / CL-30 一致；V-85 依全站輸入規則（不截斷，超長或格式錯誤即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + 儲存停用 + 未發出 F5，伺服器端 400 保留為 API 備註 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：保母訂單詳情行程列 testid 改帶 `{visitId}`（V-26、V-55、V-75、V-80）；V-69 新增待處理卡已逾期未關閉時的 `sitter-dashboard-visit-deadline-passed-{visitId}`「已超過可開始期限，系統將自動關閉」（PRD-008 AC-3.2）；ADMIN 可讀範圍改為 `DISPUTED` 或曾有任何待辦：V-62 加 `COMPLETED` 且已 `RESOLVED` 待辦 → 200（PRD-008 AC-3.5 情境 4），V-E12 改為從未有待辦 → 403；Email 斷言收斂為 `emailStatus=SUPPRESSED_TEST`（V-31、V-39、§4）。狀態維持 Approved | SD-ORDER §6.3 / §10.4、SD-FULFILL §9.1、PRD-008 §4.5 / AC-3.2 / AC-3.5 核准後修訂 |
 | 2026-11-22 | V-E14 改斷言 404（SD 統一排程 `orderId` 錯誤碼）；V-37 註明計數以訂單為單位；§5 L-9、L-12、L-13 標已解決 | 協調者回覆 §5；SD-FULFILL / SD-ORDER 修訂 |
 | 2026-11-22 | 依 commit 477c75d 核准後修訂更新：`order_logs`、通知類型 / Email 投遞、`completion_basis_at` 改以 inspect 在 E2E 斷言（V-03、V-11、V-18、V-23、V-31、V-36、V-39 等）；排程一律帶 `orderId` 並斷言精確計數，刪除避開排程分鐘與被搶先重跑；ADMIN / 雙角色改用 `provision-account roles[]`（V-E02、V-E13）；`CANCELLED` 行程改用 FT1，AC-3.1 V5（V-65）、AC-3.3 `CANCELLED` 列（V-74）改回 E2E；新增 V-64（AC-1.8-3 O17 先）、V-77（報價前取 O1 方案名稱）、V-E14（排程 `orderId` 範圍）；V-79 加全形空白（PRD-008 §4.7-2 回寫）；注意事項連結目的地依 SD-FULFILL §9.1（V-67）；步驟重新編號（V-01–V-87）；§5 已解決項標註 | SD-ORDER §10.4、SD-FULFILL §6.3 / §9.1 / §10.1 / §10.2、PRD-008 核准後修訂 |

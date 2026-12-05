@@ -147,7 +147,7 @@
 | CL-36 | AC-2.1 情境 2；EX-11 | SF | F16 F1（`jpg500`） | — | 422 `CARE_LOG_MEDIA_QUOTA_EXCEEDED`、`mediaType=IMAGE`、`limit=0`、`used=0`；無 `uploadId`；`INSPECT(F)`：無槽位、無 F1 日誌 | API JSON |
 | CL-37 | AC-2.1 情境 3 | SF | F14 F1（`text="文字回報"`） | — | 200 `DRAFT` | API JSON |
 | CL-38 | AC-1.4 情境 3；L3 | SF | `FINISH(F2)`（從未暫存）；F15 F2（`text="一切正常"`） | — | 200 `SUBMITTED`；`INSPECT(F).fulfill.careLogs` F2 `SUBMITTED` | API JSON |
-| CL-40 | AC-2.2 情境 1；EX-11 | S1 | 訂單 `Q`：Q1 `UPLOAD` ×5（`jpg500`）；開 Q1 面板；F16 第 6 張（`jpg500`）；F16 `mp4-20s`；面板選 `jpg500` | `sitter-care-log-quota`「照片 5 / 5　影片 0 / 0」；選檔後顯示「此行程照片額度已用完」 | 5 次 F18 皆 201；第 6 張 422 `CARE_LOG_MEDIA_QUOTA_EXCEEDED`（`limit=5`、`used=5`）；影片 422（`mediaType=VIDEO`、`limit=0`）；選檔後頁面未發出 F16 | 截圖 ×2 + API JSON |
+| CL-40 | AC-2.2 情境 1；EX-11 | S1 | 訂單 `Q`：Q1 `UPLOAD` ×5（`jpg500`）；開 Q1 面板；F16 第 6 張（`jpg500`）；F16 `mp4-20s`；面板選 `jpg500` | `sitter-care-log-quota`「照片 5 / 5　影片 0 / 0」；選檔當下（上傳前）於上傳欄位下方顯示「此行程照片額度已用完」；該檔不進入待上傳清單、上傳鈕停用 | 5 次 F18 皆 201；API 備註：第 6 張 F16 422 `CARE_LOG_MEDIA_QUOTA_EXCEEDED`（`limit=5`、`used=5`）；影片 422（`mediaType=VIDEO`、`limit=0`）；面板選檔後頁面未發出 F16 / F17，無 GCS PUT | 截圖 ×2 + API JSON |
 | CL-41 | AC-2.2 情境 4 | S1 | `sitter-setup` upsert S1 `tier=ULTIMATE`；F16 Q1 第 6 張 | — | 422 `CARE_LOG_MEDIA_QUOTA_EXCEEDED`、`limit=5`（依快照） | API JSON |
 | CL-42 | AC-2.6 情境 1；L2；BR-15；BR-19 | S1 | Q1 面板點 `sitter-care-log-btn-delete-media-{m1}`；再上傳 1 張 | m1 自列表消失；quota「照片 4 / 5」；上傳後「照片 5 / 5」 | F19 200 `{ mediaId: m1, quota.imageUsed: 4 }`；`INSPECT(Q)`：`media` 無 m1、m1 槽位 `status=DISCARDED`、`orderLogs` 1 筆 `MEDIA_DELETED`（`mediaId=m1`、`objectKey`、`mediaType=IMAGE`）；再上傳 F18 201、`imageUsed=5` | 截圖 ×2 + API JSON |
 | CL-43 | AC-2.6 情境 2；BR-21；EX-2 | S1 | 再次 F19 m1 | — | 404 `NOT_FOUND` | API JSON |
@@ -167,8 +167,8 @@
 | CL-59 | AC-2.4 情境 2、3、4；EX-12；EX-13；EX-14 | SP | T1 F16：MP4 `durationSeconds=14`；`=31`；MP4 `sizeBytes=52428800`、`durationSeconds=20`；`contentType=video/webm`；`contentType=video/x-msvideo` | — | 依序 422 `CARE_LOG_VIDEO_DURATION_INVALID` ×2、`CARE_LOG_MEDIA_TOO_LARGE`、`CARE_LOG_MEDIA_TYPE_UNSUPPORTED` ×2；皆無 `uploadId`（影片額度已滿仍先回格式 / 大小 / 時長碼） | API JSON |
 | CL-60a | AC-2.4 情境 5；EX-14 | SP | T2 面板選 `mp4-31s` | 顯示「影片長度需為 15–30 秒」 | 頁面未發出 F16 | 截圖 |
 | CL-60b | AC-2.3 情境 4；BR-12 | SP | T2 面板選 `jpg4m` 上傳 | 上傳完成、quota 照片 +1 | 頁面發出的 F16 `file.contentType=image/webp`、`sizeBytes < 1048576`；F18 201 `sizeBytes < 1048576` | 截圖 + API JSON |
-| CL-60c | AC-2.3 情境 5 | SP | T2 面板選 `noise-big` | 顯示「照片需小於 1MB」 | 頁面未發出 F16 | 截圖 |
-| CL-61 | AC-2.8 情境 4；EX-21 (2) | SP | T2 面板：以 `page.route` 讓第一次對 `storage.googleapis.com` 的 PUT 中斷；選 `jpg500` 上傳；解除攔截後點重試 | 顯示「上傳失敗，請稍候重試」，保留已選檔案與重試按鈕；重試後媒體出現 | 失敗時 `INSPECT(T)` 該槽位 `PENDING`、T2 已用量不變；重試時頁面以**同一把** `Idempotency-Key` 送 F16 並得到與第一次相同的 `uploadId` → F17 → PUT → F18 201；槽位 `COMPLETED` | 截圖 ×2 + API JSON |
+| CL-60c | AC-2.3 情境 5 | SP | T2 面板選 `noise-big`（選檔即檢查，不點上傳）；伺服器端超大由 CL-52 以 API 覆蓋 | 選檔當下於上傳欄位下方顯示「照片需小於 1MB」；該檔不進入待上傳清單、上傳鈕停用 | 頁面未發出 F16 / F17，無 GCS PUT；T2 已用量不變 | 截圖 + 請求紀錄 |
+| CL-61 | AC-2.8 情境 4；EX-21 (2) | SP | T2 面板：以 `page.route` 讓第一次對 `storage.googleapis.com` 的 PUT 中斷；選 `jpg500` 上傳；解除攔截後點重試 | 顯示「上傳失敗，請稍候重試」，保留已選檔案與重試按鈕；重試後媒體出現 | 失敗時 `INSPECT(T)` 該槽位 `PENDING`、T2 已用量不變；重試時頁面**不再送 F16**（攔截計數：整個步驟 F16 恰 1 次），沿用同一槽位（同一 `uploadId`）重做 F17 → PUT → F18 201（SD-FULFILL §9.3）；槽位 `COMPLETED`；`INSPECT(T)` 該行程只有這 1 個槽位 | 截圖 ×2 + API JSON |
 
 ### 2.5 爭議、調解與結案後
 
@@ -227,7 +227,7 @@
 | CL-66、CL-68 | EX-18 | 送出 vs O15 / O11 | 依先後結果（真正併發見 §4） |
 | — | EX-19 | 鎖逾時 / `@Version` | §4 |
 | — | EX-20 | 樂觀鎖覆蓋 | 不適用（不接受客戶端 version，同人多裝置不處理） |
-| CL-61 | EX-21 | (1) 取傳檔位置 503：§4；(2) 瀏覽器傳檔失敗 | (2) 前端提示重試，同 key 重試成功 |
+| CL-61 | EX-21 | (1) 取傳檔位置 503：§4；(2) 瀏覽器傳檔失敗 | (2) 前端提示重試，同槽位重做 F17 → PUT → F18 成功（不重送 F16） |
 | CL-45、CL-66 | EX-22 | 確認時鎖後重驗失敗（額度 / O15） | 回對應錯誤、槽位 `FAILED`、無媒體紀錄（物件刪除見 §4） |
 | — | EX-23 | 刪除媒體時 GCS 刪除失敗 | §4 |
 | — | EX-24 | 簽名網址產生失敗 | §4 |
@@ -282,6 +282,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：CL-40、CL-60c 依全站輸入規則改為選檔當下（上傳前）即顯示欄位錯誤、上傳鈕停用、未發出 F16 / F17 / PUT，伺服器端 422 保留為 API 備註（CL-40）或由 CL-52 覆蓋；CL-61（含 §3 EX-21 對照列）依 SD-FULFILL §9.3 改為重試沿用同一槽位重做 F17 → PUT → F18，不重送 F16 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則；SD-FULFILL §9.3 |
 | 2026-11-22 | 新建，取代 `TS-022-visit-report.md`：依 Approved PRD-022（直傳 GCS、CQ-19~22、BR-28、EX-28~32）與 SD-FULFILL 撰寫，旅程型，步驟 ID `CL-` | 全面重建 2026-11 |
 | 2026-11-22 | 依 commit 477c75d 核准後修訂更新：`order_logs` / 通知 / `emailStatus` / 日誌、媒體、上傳槽位狀態改以 `INSPECT` 斷言（CL-01、03、04、06、07、10~12、16~19、22、25、26、28~31、36、38、42、44、45、53~57、61、62、66、78、81、83）；`CANCELLED` 行程改 E2E（CL-04，FT1 支援）；Email 偏好關閉改 E2E（CL-25，AC-3.1 情境 2）；FC1 / C8 帶 `?orderId=` 並斷言精確計數（CL-30、31、69）；401 先於冪等回放（CL-78）；雙角色帳號驗 F13 已知邊界（新增 CL-79，原 CL-79~83 順延為 CL-80~84）；AC-3.8 情境 5 移到 V5 仍可編輯時（新 CL-13，原 CL-84 改為原 CL-83 內容）；全形空白（CL-17）；影片文案與 `noise-big` fixture 依 SD-FULFILL §9.3；帳號改 `roles[]` / upsert（§1.1）；§4、§5 移除已解決項目 | 主流程交辦（核准後修訂） |
 | 2026-11-22 | 使用者核准：狀態 Draft → Approved | 使用者 2026-11-22 |
