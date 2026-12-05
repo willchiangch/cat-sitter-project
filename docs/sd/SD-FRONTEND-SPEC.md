@@ -139,6 +139,13 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 - 註冊、重設密碼、改密碼三處共用 `src/utils/passwordRules.ts` 與元件 `PasswordRuleHint`：長度 8–64 個字元（以 code point 計，`[...pwd].length`）且 UTF-8 ≤ 72 bytes（`new TextEncoder().encode(pwd).length`），與後端同一規則；不強制字元類型。
 - 輸入時即時顯示兩條規則的達成狀態：`auth-password-rule-length`「8–64 個字元」、`auth-password-rule-bytes`「長度上限以位元組計（全中文約 24 字）」；未達成時送出鈕停用。後端回 400 `VALIDATION_FAILED`（`field=password`，payload `minLength` / `maxLength` / `maxBytes`）時以同一元件標示，不顯示後端原始訊息。
 
+### 2.9 輸入上限與格式錯誤（不截斷，2026-12-05 使用者決定）
+- **不截斷輸入**：文字欄位一律不在 `onChange` 截斷，也不用 `maxLength`。輸入超過上限（strip 後 code point 數，SD-GLOBAL-SPEC §2.7）或格式不符時，**欄位下方立即**顯示欄位錯誤（`.field-error`、`role="alert"`），同時停用該表單的送出鈕，不送出任何請求。字數計數器同樣以 strip 後長度計。
+- **必填留空**：依各 TS 列：有的直接停用送出（例如婉拒原因，TS-027 QR-02），有的允許按下後在欄位下方顯示必填錯誤、不送出（例如協商頁拒絕原因 MQ-17、款項爭議說明 PD-16）。
+- **共用實作**：`components/orders/common.tsx` 的 `CountedTextArea` 不截斷，超過 `max` 時顯示 `overLimitMessage`（預設「最多 {max} 字」），另可由呼叫方傳 `error` 顯示自訂欄位錯誤；呼叫方以 `utils/text.ts` 的 `isWithinLimit` / `isValidRequiredText` 停用送出。照護日誌照片 / 影片在**選檔當下**即做格式、大小、時長、額度檢查，不合格立即顯示錯誤並停用上傳（TS-022 CL-40、CL-60c）。
+- **適用（2026-12-05 起）**：協商頁拒絕原因（MQ-17）、檢核項名稱 1–50 字與 20 項上限（K-25、K-31）、報價調整原因（QM-06）、報價總額下限（Q-51）、款項爭議說明（PD-16）、婉拒 / 付款前取消原因「原因最多 200 字」（QR-02）、撤回原因「最多 200 字」（WD-09）、行程名稱 20 字（V-85）、照護日誌媒體（CL-40、CL-60c）。
+- **例外**：PRD / TS 明定以 code point 截斷的欄位（照護日誌文字 1000 字 TS-022 CL-05、媒體說明 100 字）維持截斷，待 TS 調整後再改。
+
 ## 3. 目錄與元件架構
 
 ```text
@@ -289,6 +296,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§2.7 照片重新編碼長邊一律上限 4096 px（`MAX_CANVAS_LONG_EDGE`，min(模組指定, 4096)），涵蓋付款 / 退款憑證、KYC、頭像、毛孩照片、照護媒體 | iOS Safari canvas 面積上限約 16.7M px，24MP 照片重繪空白或失敗；使用者同意 |
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§1.1 部署改 Firebase Hosting、移除表格內 HTML 標籤；§2.1 舊 localStorage refresh 規則作廢，新增 §2.1.1 refresh 改 `__session` httpOnly cookie、access token 只放記憶體、`authHint` 旗標、Web Locks 跨分頁換發與 CQ-3 寬限、跨分頁身分變更、E2E 直接呼叫 refresh / logout 須帶 `Origin`（U-12）；新增 §2.5 站內導頁擋 `//` 與 `/\`（SEC-WEB-5）、§2.6 Firebase Hosting 下發 CSP 與資安標頭、字型自行託管、Report-Only 上線方式（SEC-WEB-2、CQ-21 ~ 23）、§2.7 照片重新編碼移除 EXIF（CQ-19）、§2.8 密碼規則即時提示（SEC-AUTH-11）；§4.1 mock refresh 規則配合調整；§6.3 字型來源 | NFR-003 核准回寫，使用者 2026-11-22 同意 |

@@ -4,7 +4,7 @@ import BottomSheet from '../modals/BottomSheet';
 import { PAGE_PADDING } from '../layout/pageLayout';
 import { getApiError } from '../../api/apiError';
 import { errorMessage, type ErrorContext } from '../../api/errorMessages';
-import { codePointLength, truncateCodePoints } from '../../utils/text';
+import { codePointLength, stripText } from '../../utils/text';
 
 /** 頁面最外層容器（PAGE_PADDING，SD-FRONTEND-SPEC §2.4 N17） */
 export const PageContainer: React.FC<{ children: React.ReactNode; testId?: string }> = ({
@@ -73,7 +73,11 @@ export const ErrorText: React.FC<{
   );
 };
 
-/** 以 code point 計數、onChange 截斷的文字欄（SD-FULFILL §9.3，不使用 maxLength） */
+/**
+ * 以 code point 計數的文字欄（SD-FULFILL §9.3，不使用 maxLength）。
+ * 不截斷輸入（SD-FRONTEND-SPEC §2.9）：strip 後超過 max 時欄位下方立即顯示 `overLimitMessage`，
+ * 呼叫方以 `isWithinLimit` 停用送出；`error` 為呼叫方自訂的欄位錯誤（如必填）。計數以 strip 後長度。
+ */
 export const CountedTextArea: React.FC<{
   id: string;
   label: string;
@@ -86,6 +90,8 @@ export const CountedTextArea: React.FC<{
   rows?: number;
   disabled?: boolean;
   showRemaining?: boolean;
+  overLimitMessage?: string;
+  error?: string | null;
 }> = ({
   id,
   label,
@@ -97,9 +103,12 @@ export const CountedTextArea: React.FC<{
   placeholder,
   rows = 3,
   disabled,
-  showRemaining
+  showRemaining,
+  overLimitMessage,
+  error
 }) => {
-  const len = codePointLength(value);
+  const len = codePointLength(stripText(value));
+  const fieldError = len > max ? (overLimitMessage ?? `最多 ${max} 字`) : error;
   return (
     <div>
       <label className="field-label" htmlFor={id}>
@@ -112,16 +121,22 @@ export const CountedTextArea: React.FC<{
         value={value}
         placeholder={placeholder}
         disabled={disabled}
+        aria-invalid={fieldError ? true : undefined}
         data-testid={testId}
-        onChange={(e) => onChange(truncateCodePoints(e.target.value, max))}
+        onChange={(e) => onChange(e.target.value)}
       />
       <div
         className="muted"
         style={{ textAlign: 'right', fontSize: '0.75rem' }}
         data-testid={counterTestId}
       >
-        {showRemaining ? `${max - len}` : `${len} / ${max}`}
+        {showRemaining ? `${Math.max(max - len, 0)}` : `${len} / ${max}`}
       </div>
+      {fieldError && (
+        <p role="alert" className="field-error" data-testid={testId && `${testId}-error`}>
+          {fieldError}
+        </p>
+      )}
     </div>
   );
 };
