@@ -204,10 +204,7 @@ export interface Cancellation {
 
 export interface CompletionHint {
   code:
-    | 'MODIFICATION_IN_PROGRESS'
-    | 'VISITS_NOT_FINISHED'
-    | 'CARE_LOG_EXPIRED'
-    | 'CARE_LOG_PENDING';
+    'MODIFICATION_IN_PROGRESS' | 'VISITS_NOT_FINISHED' | 'CARE_LOG_EXPIRED' | 'CARE_LOG_PENDING';
   autoCompleteAt?: string;
 }
 
@@ -469,11 +466,7 @@ export interface ModificationContent {
 }
 
 export type ModificationAllowedAction =
-  | 'QUOTE'
-  | 'REJECT'
-  | 'WITHDRAW'
-  | 'ACCEPT'
-  | 'PAYMENT_DISPUTE';
+  'QUOTE' | 'REJECT' | 'WITHDRAW' | 'ACCEPT' | 'PAYMENT_DISPUTE';
 
 export interface ModificationPaymentRef {
   paymentId: string;
