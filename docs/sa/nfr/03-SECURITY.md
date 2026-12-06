@@ -184,7 +184,7 @@
 | G-15 | KYC 與頭像上傳沿用客戶端 `Content-Type` 與檔名副檔名設定物件 metadata 與物件鍵 | `GcsMediaStorageServiceImpl.java:66,81,99-101,131-133,140-142`；`KycServiceImpl.java:285`；`SitterPublicProfileServiceImpl.java:146` | SEC-FILE-3 | 中 |
 | G-16 | traceId 直接取 `X-Cloud-Trace-Context` 斜線前的字串，未驗證格式，可注入任意字元到 log 與錯誤回應 | `ApiErrors.java:82-86` | SEC-LOG-5 | 中 |
 | G-17 | GitHub Actions 只釘 tag（`@v4`、`@v2`），`deploy.yml` 具 WIF 部署權限 | `deploy.yml:25,31,39,45,59,141`；`security-scan.yml:21,22,39` | SEC-SCA-4 | 中 |
-| G-18 | Node.js 20（2026-04-30 已 EOL）用於前端建置與掃描；osv-scanner 釘在 v2.0.0；Spring Boot 4.0.10（4.0 開源支援至 2026-12-31，距今 39 天，90 天緩衝已無法以 4.0.x 達成） | `deploy.yml:47`；`security-scan.yml:24,43`；`backend/pom.xml:8` | SEC-SCA-3、SEC-SCA-1 | 高（上線前必須處理） |
+| G-18 | Node.js 20（2026-04-30 已 EOL）用於前端建置與掃描；osv-scanner 釘在 v2.0.0；Spring Boot 4.0.10（4.0 開源支援至 2026-12-31，距今 39 天，90 天緩衝已無法以 4.0.x 達成；2026-12-06 已升 4.1.3，此子項已處理） | `deploy.yml:47`；`security-scan.yml:24,43`；`backend/pom.xml:8` | SEC-SCA-3、SEC-SCA-1 | 高（上線前必須處理） |
 | G-19 | API 端 HSTS 推測未輸出（Cloud Run 終結 TLS，未設定 forwarded 標頭處理）；Referrer-Policy、API CSP 未設定（需 `curl -sI` 驗證） | `SecurityConfig.java`；`application.yml` 無 `server.forward-headers-strategy` | SEC-WEB-3 | 低 |
 | G-20 | prod 仍掛載 springdoc：任何登入者可讀 `/v3/api-docs` | `SecurityConfig.java:64-66,78`；`application-prod.yml` 無 springdoc 設定 | SEC-LOG-3 | 低 |
 | G-21 | 後端映像不含前端，`SecurityConfig` 仍 permitAll 靜態檔路徑（殘留） | `SecurityConfig.java:61`；`backend/Dockerfile` | SEC-AZ-2 | 低 |
@@ -321,3 +321,4 @@
 | 2026-11-22 | 依審查第 2 輪（N1–N9，0 阻擋、4 重要、5 建議）修正：SEC-AZ-2.2 改為 URL 層只放行匿名 auth 端點、需身分的 auth 端點走 `authenticated()`（匿名 401），併入 U-4（N1）；CQ-30 可信網段限實測的 Firebase 轉發出口、排除 GCP 客戶網段、最多退一項、IPv4 / IPv6 皆適用，SEC-INPUT-6.6 改為 XFF 樣本單元測試加部署後兩條路徑 MAN（N2）；CQ-3 同一顆舊 token 寬限內最多換發 3 次、兄弟 token 標 `SUPERSEDED`（N3）；CQ-11、CQ-12 改為 ADMIN 獨立無密碼帳號、註冊憑證由使用者本機產生只交雜湊，新增 CQ-44（密碼登入 ADMIN 回一般 401），CQ-10、CQ-24 補 RP ID 只用 `web.app`、`firebaseapp.com` 轉址或排除，SEC-AZ-4.4 同步（N4）；SEC-AUTH-4.4 限需登入端點、U-12 補 E2E 帶 `Origin`（N5）；SEC-AUTH-5.1 補計數列過期清除與共用正規化函式（N6）；CQ-44 補用，CQ-1 ~ CQ-52 連號共 52 條（N7）；SEC-AUTH-11 錯誤 payload 帶 `maxBytes=72`、前端同規則（N8）；SEC-INPUT-6.7 補登入後頁面超過 30 支 API 的門檻（N9）。要求仍 52 條，狀態維持 Draft | 審查第 2 輪 |
 | 2026-11-22 | 狀態改 Approved；CQ-1~52 全數採建議預設值 | 使用者核准 |
 | 2026-11-22 | 核准後小修（狀態維持 Approved）：SEC-LOG-4 限流 log 去重改「同一限流鍵每分鐘 1 筆」並明訂 IP 完整記錄，對齊 SD-GLOBAL-SPEC §2.8 / §2.9 | 使用者同意 |
+| 2026-12-06 | 依賴升級（狀態不變）：§11 G-18 註記 Spring Boot 已由 4.0.10 升至 4.1.3（Spring Boot 子項已處理，Node.js / osv-scanner 子項不變） | 後端升級 Boot 4.1.3 |

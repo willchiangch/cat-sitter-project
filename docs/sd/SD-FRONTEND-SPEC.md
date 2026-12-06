@@ -2,7 +2,7 @@
 
 ## 1. 架構定位與技術選型
 
-本前端為雙角色 (Sitter/Client) PWA，對應後端 Spring Boot 4.0.6 API。
+本前端為雙角色 (Sitter/Client) PWA，對應後端 Spring Boot 4.1.3 API。
 採取 Mobile-first 設計，並遵循 `SD-GLOBAL-SPEC` 容器化與資源控制標準。
 
 ### 1.1 核心技術棧
@@ -298,5 +298,6 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 |------|------|------|
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |
+| 2026-12-06 | 依賴升級（狀態不變）：§1 後端版本 Spring Boot 4.0.6 → 4.1.3 | 後端升級 Boot 4.1.3 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§2.7 照片重新編碼長邊一律上限 4096 px（`MAX_CANVAS_LONG_EDGE`，min(模組指定, 4096)），涵蓋付款 / 退款憑證、KYC、頭像、毛孩照片、照護媒體 | iOS Safari canvas 面積上限約 16.7M px，24MP 照片重繪空白或失敗；使用者同意 |
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§1.1 部署改 Firebase Hosting、移除表格內 HTML 標籤；§2.1 舊 localStorage refresh 規則作廢，新增 §2.1.1 refresh 改 `__session` httpOnly cookie、access token 只放記憶體、`authHint` 旗標、Web Locks 跨分頁換發與 CQ-3 寬限、跨分頁身分變更、E2E 直接呼叫 refresh / logout 須帶 `Origin`（U-12）；新增 §2.5 站內導頁擋 `//` 與 `/\`（SEC-WEB-5）、§2.6 Firebase Hosting 下發 CSP 與資安標頭、字型自行託管、Report-Only 上線方式（SEC-WEB-2、CQ-21 ~ 23）、§2.7 照片重新編碼移除 EXIF（CQ-19）、§2.8 密碼規則即時提示（SEC-AUTH-11）；§4.1 mock refresh 規則配合調整；§6.3 字型來源 | NFR-003 核准回寫，使用者 2026-11-22 同意 |
