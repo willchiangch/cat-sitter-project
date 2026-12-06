@@ -173,7 +173,7 @@ class KycControllerTest {
                 .file(selfieFile)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .with(user(sitter.getEmail()).roles("SITTER")))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("MSG_DATA_STATE_CONFLICT"));
     }
 
@@ -198,7 +198,7 @@ class KycControllerTest {
                 .file(selfieFile)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .with(user(sitter.getEmail()).roles("SITTER")))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("MSG_DATA_STATE_CONFLICT"));
     }
 

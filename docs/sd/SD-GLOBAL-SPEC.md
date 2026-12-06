@@ -9,9 +9,9 @@
 
 ## 1.2 容器化標準 (Containerization Standard)
 - **基底鏡像**：
-  - **Backend**: `eclipse-temurin:21-jre-jammy` (Java 21 LTS), **Spring Boot 4.0.x**。
+  - **Backend**: `eclipse-temurin:21-jre-jammy` (Java 21 LTS), **Spring Boot 4.1.x**（2026-12-06 起 4.1.3）。
   - **Frontend**（2026-11-22 依 NFR-003 U-1 改寫，原寫「打包進後端映像」與實際部署不符）：React + Vite，`npm run build` 產出的 `frontend/dist` 由 **Firebase Hosting** 提供；`firebase.json` 以 rewrite 把 `/api/**` 轉給 Cloud Run 服務 `cat-sitter-app`（asia-east1），其餘路徑回 `index.html`（SPA）。**後端映像不含前端靜態檔**，`SecurityConfig` 不得再對 `/`、`/index.html`、`/assets/**`、`/static/**`、`/*.js` 等靜態路徑 `permitAll`（現況殘留，NFR-003 G-21）。前端頁面的資安標頭由 Firebase Hosting 下發（SD-FRONTEND-SPEC §2.6），API 回應的資安標頭由 Spring 下發（§3.5）。
-  - **支援期**：Spring Boot、Java、建置用 Node.js 必須在官方開源支援期內，上線日距 EOL ≥ 90 天；Spring Boot 4.0.x 開源支援至 2026-12-31，上線前升到 4.1 以上當時最新 GA 版本列，Node.js 改用 24 LTS（NFR-003 SEC-SCA-3、CQ-37）。
+  - **支援期**：Spring Boot、Java、建置用 Node.js 必須在官方開源支援期內，上線日距 EOL ≥ 90 天；Spring Boot 4.0.x 開源支援至 2026-12-31，上線前升到 4.1 以上當時最新 GA 版本列（2026-12-06 已升 4.1.3），Node.js 改用 24 LTS（NFR-003 SEC-SCA-3、CQ-37）。
 - **多階段構建 (Multi-stage Build)**：強制採用多階段構建，確保 Production Image 不包含原始碼與編譯工具。
 - **環境變數**：嚴禁將 Secrets 寫死在 Dockerfile。統一透過 `ENTRYPOINT` 讀取系統環境變數，並由 GCP Secret Manager 注入。
 - **時區對齊**：容器內 OS 時區統一強制設定為 `UTC`，與資料庫規格對齊。
@@ -281,3 +281,4 @@
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§1.2 前端改由 Firebase Hosting 提供、後端映像不含前端、移除靜態檔 permitAll、支援期（U-1、SEC-SCA-3）；§2.6 traceId 限 `^[0-9a-f]{32}$` 否則重新產生（U-2）、`message` 不得帶框架 / JDK 例外原文、429 `RATE_LIMITED`；新增 §2.8 請求解析與濫用防護（非冪等 body 1 MB、Jackson 限制、`BigDecimal` 範圍、regex、分頁上限 100、限流與來源 IP 取法）、§2.9 日誌遮蔽與 CR / LF 注入；§3.4 身分只認 `Authorization`、新增 §3.4.1 匿名白名單逐條路由樣板與 URL 層規則、AU / IT（U-4）；新增 §3.5 API 資安標頭與 CORS 白名單、§3.6 SSRF、§3.7 內部端點雙邊 SHA-256 比對；§4.3 稽核同交易、外部 I/O 順序、append-only；§6.2 prod 停用 springdoc（U-3） | NFR-003 核准回寫，使用者 2026-11-22 同意 |
 | 2026-11-22 | §2.4 補空 body 視為 `{}`、64 KB 只限 JSON、認領前已完成回 409、錯誤欄位名；§2.6 補 traceId 來源、鎖 / 完整性對映只限重建模組；§2.7 空白定義加 U+00A0 | A 階段實作回饋，使用者 2026-11-22 核准 |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§2.8 非冪等 body 上限註明排除 local profile `PUT /local-storage/**` 直傳路徑 | code review（local 上傳 > 1 MB 被擋） |
+| 2026-12-06 | 依賴升級（狀態不變）：§1.2 Backend 改 Spring Boot 4.1.x（4.1.3；Flyway 12.4、Hibernate 7.4、Spring Security 7.1），支援期註記已升 4.1.3 | Boot 4.0 開源支援 2026-12-31 結束，使用者同意升級 |

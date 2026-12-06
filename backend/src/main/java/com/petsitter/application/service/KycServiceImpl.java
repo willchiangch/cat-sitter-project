@@ -56,7 +56,7 @@ public class KycServiceImpl implements KycService {
 
         String kycStatus = profile.getKycStatus();
         if ("PENDING_REVIEW".equals(kycStatus) || "VERIFIED".equals(kycStatus) || "SUSPENDED".equals(kycStatus)) {
-            throw new KycException(HttpStatus.UNPROCESSABLE_ENTITY, "MSG_DATA_STATE_CONFLICT", "資料審核中，請勿重複提交");
+            throw new KycException(HttpStatus.UNPROCESSABLE_CONTENT, "MSG_DATA_STATE_CONFLICT", "資料審核中，請勿重複提交");
         }
 
         // 2. 冪等性校驗
@@ -165,7 +165,7 @@ public class KycServiceImpl implements KycService {
                 .orElseThrow(() -> new KycException(HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到該 KYC 紀錄"));
 
         if (!"PENDING".equals(record.getStatus())) {
-            throw new KycException(HttpStatus.UNPROCESSABLE_ENTITY, "MSG_DATA_INVALID_STATUS", "該紀錄非待審核狀態，無法執行審核動作");
+            throw new KycException(HttpStatus.UNPROCESSABLE_CONTENT, "MSG_DATA_INVALID_STATUS", "該紀錄非待審核狀態，無法執行審核動作");
         }
 
         Profile profile = profileRepository.findByUserIdAndType(record.getSitterId(), "SITTER")
@@ -218,7 +218,7 @@ public class KycServiceImpl implements KycService {
                 .orElseThrow(() -> new KycException(HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到該保母資料"));
 
         if (!"VERIFIED".equals(profile.getKycStatus())) {
-            throw new KycException(HttpStatus.UNPROCESSABLE_ENTITY, "MSG_DATA_INVALID_STATUS", "該保母未處於已驗證接單狀態，無法停權");
+            throw new KycException(HttpStatus.UNPROCESSABLE_CONTENT, "MSG_DATA_INVALID_STATUS", "該保母未處於已驗證接單狀態，無法停權");
         }
 
         if (reason == null || reason.trim().isEmpty()) {
@@ -254,7 +254,7 @@ public class KycServiceImpl implements KycService {
                 .orElseThrow(() -> new KycException(HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到該保母資料"));
 
         if (!"SUSPENDED".equals(profile.getKycStatus())) {
-            throw new KycException(HttpStatus.UNPROCESSABLE_ENTITY, "MSG_DATA_INVALID_STATUS", "該保母未被停權，無法執行解除操作");
+            throw new KycException(HttpStatus.UNPROCESSABLE_CONTENT, "MSG_DATA_INVALID_STATUS", "該保母未被停權，無法執行解除操作");
         }
 
         profile.setKycStatus("VERIFIED");

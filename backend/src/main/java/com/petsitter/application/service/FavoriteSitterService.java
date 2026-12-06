@@ -75,7 +75,7 @@ public class FavoriteSitterService {
         }
 
         if (favoriteSitterRepository.countByOwnerIdAndIsDeletedFalse(ownerId) >= MAX_FAVORITES_PER_OWNER) {
-            throw new FavoriteSitterException(HttpStatus.UNPROCESSABLE_ENTITY, "FAVORITE_LIMIT_EXCEEDED",
+            throw new FavoriteSitterException(HttpStatus.UNPROCESSABLE_CONTENT, "FAVORITE_LIMIT_EXCEEDED",
                     "最多只能收藏 " + MAX_FAVORITES_PER_OWNER + " 位保母");
         }
 

@@ -52,7 +52,7 @@ public class SitterQuestionService {
 
         long currentCount = sitterQuestionRepository.countBySitterIdAndIsDeletedFalse(sitterId);
         if (currentCount >= MAX_QUESTIONS_PER_SITTER) {
-            throw new SitterQuestionException(HttpStatus.UNPROCESSABLE_ENTITY, "QUESTION_LIMIT_EXCEEDED",
+            throw new SitterQuestionException(HttpStatus.UNPROCESSABLE_CONTENT, "QUESTION_LIMIT_EXCEEDED",
                     "問卷題數已達上限 " + MAX_QUESTIONS_PER_SITTER + " 題");
         }
 
