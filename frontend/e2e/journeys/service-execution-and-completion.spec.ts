@@ -1981,14 +1981,18 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
       sitterPage,
       async () => {
         await sitterPage.goto('/sitter/visits');
+        // 先等待處理區 2 張卡片出現（載入完成的同步點），evaluateAll 是一次性讀取、不會重試；
+        // 「今日 0 張」在元素不存在時會立刻通過，不能當同步點
+        const cards = sitterPage
+          .getByTestId('sitter-dashboard-section-overdue')
+          .locator('[data-testid^="sitter-dashboard-visit-card-"]');
+        await expect(cards).toHaveCount(2);
+        await expect(sitterPage.getByTestId('sitter-dashboard-section-today')).toBeVisible();
         await expect(
           sitterPage
             .getByTestId('sitter-dashboard-section-today')
             .locator('[data-testid^="sitter-dashboard-visit-card-"]')
         ).toHaveCount(0);
-        const cards = sitterPage
-          .getByTestId('sitter-dashboard-section-overdue')
-          .locator('[data-testid^="sitter-dashboard-visit-card-"]');
         expect(
           await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
         ).toEqual([`sitter-dashboard-visit-card-${VD1}`, `sitter-dashboard-visit-card-${VD2}`]);
