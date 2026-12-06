@@ -222,6 +222,7 @@
 | 2026-10-23 | 舊版步驟 5（對應本版 J2-09） | 保母接單成功後回到列表仍顯示「待評估」：成功後直接導頁、未 invalidate 訂單查詢快取（`staleTime` 60 秒）。本版 J2-09 以不 reload 的列表斷言「待付款」迴歸 | 舊 TS 未記錄 commit |
 | 2026-10 | 舊版步驟 6–7（對應本版 J2-13） | 付款憑證為公開物件、永久公開網址；改私有物件 + 授權後簽名網址。本版 J2-13 以去 query 網址 403 迴歸 | 舊 TS 未記錄 commit |
 | 2026-10-26 | 舊版 BR-03b / BR-04（對應本版 J2-43、J2-44） | 保母婉拒後飼主沒有收到通知、詳情不顯示婉拒原因。本版 J2-43 以 inspect `BOOKING_DECLINED` 與通知內文含原因、J2-44 以 `owner-order-detail-cancel-result` 含原因迴歸 | 舊 TS 未記錄 commit |
+| 2026-12-06 | J2-05 | inspect `fulfill.visits[].serviceDate` 回 `2026-12-13T00:00:00.000Z` 而非 `2026-12-13`：`FulfillTestInspectionQuery` 用 `queryForList` 取 DATE 得到 `java.sql.Date`，Jackson 3 序列化成 ISO 時間戳（Asia/Taipei JVM 會再偏成前一天 16:00Z）。SQL 改 `to_char(service_date, 'YYYY-MM-DD')`，`FulfillTestDataIntegrationTest.inspect` 補格式斷言（deploy run 47603389459） | `fix: test-data inspect 行程日期改回 YYYY-MM-DD` |
 
 - 舊版記錄的 `PlanGatingAspect` 無訂閱列即 403（照護記事本步驟）屬 PRD-021，已不在本旅程範圍，移除。
 
