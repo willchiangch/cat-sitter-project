@@ -1667,7 +1667,9 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
 
     await apiStep('J3-36 admin F1、F13 VB1 → 200（F1 careLog 只含 submitted）', async () => {
       const f1 = unwrap(await fulfillApi.listVisits(request, admin, JB), 'F1');
-      for (const v of f1.visits) expect(Object.keys(v.careLog ?? {})).toEqual(['submitted']);
+      // SD-FULFILL F1：OWNER / ADMIN 的 careLog 只含 submitted 與 deadlineAt（使用者 2026-11-22 決定）
+      for (const v of f1.visits)
+        expect(Object.keys(v.careLog ?? {}).sort()).toEqual(['deadlineAt', 'submitted']);
       const f13 = unwrap(await fulfillApi.getCareLog(request, admin, JB, VB1), 'F13');
       return {
         f1: f1.visits.map((v) => ({ visitId: v.visitId, careLog: v.careLog })),
@@ -2366,7 +2368,8 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
         'CARE_LOG_SUBMITTED',
         'ORDER_COMPLETED'
       ]);
-      const since = Date.parse(logs[startIdx].createdAt);
+      // 通知與業務 log 同交易寫入但時間戳來源不同，可能早於 log 數微秒；容許 1 秒
+      const since = Date.parse(logs[startIdx].createdAt) - 1000;
       const later = ins.notifications
         .filter((n) => Date.parse(n.createdAt) >= since)
         .map((n) => n.type ?? '');
