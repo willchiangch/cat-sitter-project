@@ -17,6 +17,7 @@
     <properties>
         <java.version>21</java.version>
         <!-- Boot 4.0.10 BOM 帶 Tomcat 11.0.27；覆寫至 11.0.29 修補 CVE-2026-118028、CVE-2026-87022（下次升 Boot 若 BOM 已 >= 11.0.29 即移除） -->
+        <maven.build.timestamp.format>yyyyMMddHHmmss</maven.build.timestamp.format>
         <tomcat.version>11.0.29</tomcat.version>
         <!-- 2026-11-23 osv-scanner（CycloneDX SBOM）：覆寫 Boot BOM 的間接依賴修補 GHSA-hjcp-jmpx-g3qm、GHSA-hf6x-8p5f-cgmf、GHSA-v3jc-474w-2wm6（httpclient5 / httpcore5，經 webauthn-server-core）
              與 GHSA-ccrj-gw8r-854m、GHSA-rcgg-9c38-7xpx（opentelemetry-api，經 google-cloud-storage）；升 Boot 後若 BOM 已達此版本即移除 -->
@@ -183,6 +184,8 @@
                     <systemPropertyVariables>
                         <com.github.dockerjava.api.version>1.44</com.github.dockerjava.api.version>
                         <testcontainers.ryuk.disabled>true</testcontainers.ryuk.disabled>
+                        <!-- 每次建置用獨立的本機媒體目錄（同一 JVM 內各 bean 取同值），避免前次執行殘留檔案影響 C10 等計數斷言 -->
+                        <app.storage.local.dir>${project.build.directory}/test-media-${maven.build.timestamp}</app.storage.local.dir>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
