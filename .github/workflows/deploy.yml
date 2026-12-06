@@ -19,7 +19,7 @@ env:
 jobs:
   deploy:
     name: Build, Test and Deploy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # 2026-12-06：ubuntu-latest 已指向 26.04，Playwright chromium 尚未支援
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
