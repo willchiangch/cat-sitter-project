@@ -711,6 +711,14 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
         await sitterPage.getByTestId('sitter-care-log-input-caption').fill('睡午覺');
         await expect(sitterPage.getByTestId('sitter-care-log-btn-upload')).toBeEnabled();
         await sitterPage.getByTestId('sitter-care-log-btn-upload').click();
+        // F16 → F17 → GCS PUT → F18 → F13 重抓串接，正式站實測點擊到列表出現約 11–12 秒，
+        // 先等 F18 回 201 這個完成條件，再斷言列表（F13 重抓約 2 秒）
+        await expect
+          .poll(() => f18Calls.filter((c) => c.status === 201).length, {
+            message: 'F18 應回 201',
+            timeout: 15_000
+          })
+          .toBe(1);
         const item = sitterPage.locator('[data-testid^="sitter-care-log-media-item-"]');
         await expect(item).toHaveCount(1);
         await expect(item).toContainText('睡午覺');
