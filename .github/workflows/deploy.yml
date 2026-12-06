@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04 # 2026-12-06：ubuntu-latest 已指向 26.04，Playwright chromium 尚未支援
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # 1. 登入 Google Cloud (透過 WIF OIDC)
       # 請在 GitHub Secrets 中設定 GCP_PROJECT_NUMBER
       - name: Authenticate to Google Cloud
