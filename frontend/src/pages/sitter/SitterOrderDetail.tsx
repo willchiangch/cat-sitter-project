@@ -30,10 +30,11 @@ import {
 import { useIdempotentAction } from '../../hooks/useIdempotentAction';
 import { declineOrder, quoteOrder, sitterCancelOrder } from '../../api/orderApi';
 import type { Evaluation, OrderDetail } from '../../api/orderApi';
-import { getApiError, payloadNumber } from '../../api/apiError';
+import { getApiError, payloadNumber, payloadString } from '../../api/apiError';
+import { errorMessage } from '../../api/errorMessages';
 import { formatDateTime, isPast } from '../../utils/datetime';
 import { formatMoney } from '../../utils/money';
-import { isValidRequiredText, stripText } from '../../utils/text';
+import { codePointLength, isValidRequiredText, stripText } from '../../utils/text';
 import { useQueryClient } from '@tanstack/react-query';
 
 const QUICK_REASONS = ['檔期已滿', '超出服務範圍', '無法照顧此類毛孩', '其他'];
@@ -97,6 +98,7 @@ const ReasonDialog: React.FC<{
               value={reason}
               onChange={setReason}
               max={200}
+              overLimitMessage="原因最多 200 字"
               testId={`${p}-input-reason`}
             />
             <ErrorText error={error} context="decline" />
@@ -188,6 +190,13 @@ const EvaluationBlock: React.FC<{
   };
 
   const err = action.error ? getApiError(action.error) : null;
+  // 欄位錯誤（SD-FRONTEND-SPEC §2.9）：有加減金額但原因留空 → 立即標示並停用送出；後端回 field=pricingNotes 也標在欄位下方
+  const notesError =
+    hasAdj && codePointLength(stripText(notes)) === 0
+      ? '有調整金額時請填寫調整原因'
+      : err?.code === 'VALIDATION_FAILED' && payloadString(err, 'field') === 'pricingNotes'
+        ? errorMessage(err, 'quote')
+        : null;
 
   return (
     <SectionCard title="評估與報價">
@@ -313,10 +322,11 @@ const EvaluationBlock: React.FC<{
           </div>
           <CountedTextArea
             id="eval-notes"
-            label="調整原因"
+            label="調整原因（飼主會看到）"
             value={notes}
             onChange={setNotes}
             max={200}
+            error={notesError}
             testId="sitter-order-eval-input-pricing-notes"
           />
           <KV label="報價總額">{formatMoney(total)}</KV>
@@ -499,14 +509,30 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
           )}
         </div>
       )}
+      {/* 整句為連結，點擊捲到核對 / 駁回按鈕所在的付款區塊（TS-027 QR-45） */}
       {cancelBlocked && (
         <p role="status" className="muted" data-testid="sitter-order-cancel-blocked-message">
-          飼主已上傳付款憑證，請先核對或駁回
+          <a
+            href="#payment-review"
+            onClick={(e) => {
+              e.preventDefault();
+              document
+                .getElementById('payment-review')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+            style={{ color: 'var(--color-primary)' }}
+            title="前往核對區塊"
+            data-testid="sitter-order-cancel-blocked-link"
+          >
+            飼主已上傳付款憑證，請先核對或駁回
+          </a>
         </p>
       )}
 
       {(detail.payments?.length ?? 0) > 0 && (
-        <PaymentSection orderId={orderId} serverTime={detail.serverTime} />
+        <div id="payment-review">
+          <PaymentSection orderId={orderId} serverTime={detail.serverTime} />
+        </div>
       )}
 
       {(actions.includes('REQUEST_MODIFICATION') || detail.openModification) && (
@@ -530,7 +556,7 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
               }
               data-testid="sitter-order-detail-btn-open-modification"
             >
-              查看進行中的變更
+              查看進行中變更
             </Button>
           )}
         </div>

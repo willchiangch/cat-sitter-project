@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
+import type { FavoriteSitter } from '../src/api/favoriteApi';
 import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
+import { mockBookingContext } from './support/mockApi';
+import { buildBookingContext, buildBookingPlan } from './support/orderFixtures';
 
 const sitterId = '3d498178-14c0-4376-b81e-7fb02e615dda';
 
@@ -10,25 +13,28 @@ test.describe('PRD-019 我的最愛保母', () => {
   test.setTimeout(60000);
 
   test('可搜尋保母並加入收藏，切換休息中狀態後清單同步顯示，移除後消失', async ({ page }) => {
-    let favorites: any[] = [];
+    let favorites: FavoriteSitter[] = [];
     // 假 token 打真後端的 header API 會 401 → refresh 失敗清 token → 換頁被 RequireAuth 導去 /login，
     // 共用 mock 先攔通知 / KYC 狀態；頁面 API 仍由本檔 route（後註冊者優先）
     await mockDemoSession(page, 'sitter');
 
-    await page.route(url => url.pathname.includes('/api/auth/login'), async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          accessToken: 'fake-token',
-          refreshToken: 'fake-refresh',
-          userId: '1031efbc-583a-4062-9a35-15706a3384c6',
-          email: 'owner@test.com',
-          fullName: '愛貓飼主',
-          role: 'CLIENT'
-        })
-      });
-    });
+    await page.route(
+      (url) => url.pathname.includes('/api/auth/login'),
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            accessToken: 'fake-token',
+            refreshToken: 'fake-refresh',
+            userId: '1031efbc-583a-4062-9a35-15706a3384c6',
+            email: 'owner@test.com',
+            fullName: '愛貓飼主',
+            role: 'CLIENT'
+          })
+        });
+      }
+    );
 
     await page.route('**/api/owner/favorites/search**', async (route) => {
       const url = new URL(route.request().url());
@@ -43,20 +49,40 @@ test.describe('PRD-019 我的最愛保母', () => {
         await route.fulfill({
           status: 404,
           contentType: 'application/json',
-          body: JSON.stringify({ error: 'SITTER_NOT_FOUND', message: '查無此保母，請確認 ID 是否正確' })
+          body: JSON.stringify({
+            error: 'SITTER_NOT_FOUND',
+            message: '查無此保母，請確認 ID 是否正確'
+          })
         });
       }
     });
 
     await page.route(`**/api/owner/favorites/${sitterId}`, async (route) => {
       if (route.request().method() === 'POST') {
-        favorites = [{ sitterId, displayName: '測試保母', avatarUrl: '', tags: ['細心'], removed: false, hidden: false }];
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已加入我的最愛' }) });
+        favorites = [
+          {
+            sitterId,
+            displayName: '測試保母',
+            avatarUrl: '',
+            tags: ['細心'],
+            removed: false,
+            hidden: false
+          }
+        ];
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'SUCCESS', message: '已加入我的最愛' })
+        });
         return;
       }
       if (route.request().method() === 'DELETE') {
         favorites = [];
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已移除收藏' }) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'SUCCESS', message: '已移除收藏' })
+        });
         return;
       }
       return route.fallback();
@@ -64,7 +90,11 @@ test.describe('PRD-019 我的最愛保母', () => {
 
     await page.route('**/api/owner/favorites', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(favorites) });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(favorites)
+      });
     });
 
     await page.goto('/demo');
@@ -101,84 +131,103 @@ test.describe('PRD-019 我的最愛保母', () => {
     // 共用 mock 先攔通知 / KYC 狀態；頁面 API 仍由本檔 route（後註冊者優先）
     await mockDemoSession(page, 'sitter');
 
-    await page.route(url => url.pathname.includes('/api/auth/login'), async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          accessToken: 'fake-token',
-          refreshToken: 'fake-refresh',
-          userId: '1031efbc-583a-4062-9a35-15706a3384c6',
-          email: 'owner@test.com',
-          fullName: '愛貓飼主',
-          role: 'CLIENT'
-        })
-      });
-    });
+    await page.route(
+      (url) => url.pathname.includes('/api/auth/login'),
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            accessToken: 'fake-token',
+            refreshToken: 'fake-refresh',
+            userId: '1031efbc-583a-4062-9a35-15706a3384c6',
+            email: 'owner@test.com',
+            fullName: '愛貓飼主',
+            role: 'CLIENT'
+          })
+        });
+      }
+    );
 
-    await page.route(url => url.pathname === '/api/pets', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: 'OK', data: [] }) });
-    });
+    await page.route(
+      (url) => url.pathname === '/api/pets',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 200, message: 'OK', data: [] })
+        });
+      }
+    );
 
-    await page.route(url => url.pathname === `/api/sitter/profile/${sitterId}`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          gated: false, sitterId, displayName: '測試保母', avatarUrl: '', bio: '', tags: [],
-          serviceAreas: [], isOpen: true, kycStatus: 'VERIFIED', version: 1, isVisible: true
-        })
-      });
-    });
+    await page.route(
+      (url) => url.pathname === `/api/sitter/profile/${sitterId}`,
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            gated: false,
+            sitterId,
+            displayName: '測試保母',
+            avatarUrl: '',
+            bio: '',
+            tags: [],
+            serviceAreas: [],
+            isOpen: true,
+            kycStatus: 'VERIFIED',
+            version: 1,
+            isVisible: true
+          })
+        });
+      }
+    );
 
-    await page.route(url => url.pathname.includes('/api/sitters/') && url.pathname.endsWith('/plans'), async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 200,
-          message: 'OK',
-          data: [
-            {
-              id: 'p1023000-0000-0000-0000-000000000001',
-              sitterId,
-              name: '基礎照顧',
-              price: 500,
-              defaultTasks: [],
-              applicablePetTypes: ['CAT', 'DOG'],
-              description: '基礎陪伴照顧',
-              startDate: '2026-01-01',
-              endDate: '2026-12-31',
-              isRestricted: false,
-              sortOrder: 0
-            }
-          ]
-        })
-      });
-    });
-
-    await page.route(url => url.pathname === `/api/sitters/${sitterId}/questions`, async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
-    });
+    // 預約頁改由 E31 booking-context 一次取得可預約狀態、方案與問卷（SD-ORDER §6.3 E31），
+    // 舊 /api/sitters/{id}/plans、/questions 已不再呼叫；頁首卡片（含愛心）在 E31 載入後才渲染
+    await mockBookingContext(
+      page,
+      buildBookingContext({
+        sitterId,
+        plans: [
+          buildBookingPlan({
+            planId: 'p1023000-0000-0000-0000-000000000001',
+            title: '基礎照顧',
+            unitPrice: 500,
+            petTypes: ['CAT', 'DOG']
+          })
+        ]
+      })
+    );
 
     await page.route('**/api/owner/favorites', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(isFavorited ? [{ sitterId, displayName: '測試保母', removed: false, hidden: false }] : [])
+        body: JSON.stringify(
+          isFavorited ? [{ sitterId, displayName: '測試保母', removed: false, hidden: false }] : []
+        )
       });
     });
 
     await page.route(`**/api/owner/favorites/${sitterId}`, async (route) => {
       if (route.request().method() === 'POST') {
         isFavorited = true;
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已加入我的最愛' }) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'SUCCESS', message: '已加入我的最愛' })
+        });
         return;
       }
       if (route.request().method() === 'DELETE') {
         isFavorited = false;
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已移除收藏' }) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'SUCCESS', message: '已移除收藏' })
+        });
         return;
       }
       return route.fallback();
@@ -196,10 +245,14 @@ test.describe('PRD-019 我的最愛保母', () => {
     const heartBtn = page.getByTestId('client-booking-favorite-toggle');
     await expect(heartBtn).toBeVisible();
 
+    await expect(heartBtn).toHaveAttribute('aria-pressed', 'false');
+
     await heartBtn.click();
     await expect.poll(() => isFavorited).toBe(true);
+    await expect(heartBtn).toHaveAttribute('aria-pressed', 'true');
 
     await heartBtn.click();
     await expect.poll(() => isFavorited).toBe(false);
+    await expect(heartBtn).toHaveAttribute('aria-pressed', 'false');
   });
 });

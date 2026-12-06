@@ -724,7 +724,7 @@ Response 200：`{ "orderId", "orderStatus", "visits": [ VisitRow ] }`（**物件
 
 **F2 `GET /api/orders/{orderId}/visits/{visitId}`**（服務面板）
 
-Response 200：`VisitRow` 全部欄位 ＋ `{ "owner": { "userId", "displayName" }, "pets": [ { "petId", "name" } ], "allowedActions": [ "START", "COMPLETE", "RENAME", "EDIT_CHECKLIST", "CHECK_ITEM", "EDIT_CARE_LOG", "SUBMIT_CARE_LOG" ], "dateReached", "zombieDeadlinePassed" }`。`allowedActions` 以注入 `Clock` 與鎖外資料計算，只供畫面啟用 / 停用（PRD-008 §4.1 步驟 2「畫面狀態只是提示」）；OWNER / ADMIN 一律空陣列。錯誤：G4（行程不存在或不屬路徑訂單）→ G4a → G5。
+Response 200：`VisitRow` 全部欄位 ＋ `{ "defaultName", "owner": { "userId", "displayName" }, "pets": [ { "petId", "name" } ], "allowedActions": [ "START", "COMPLETE", "RENAME", "EDIT_CHECKLIST", "CHECK_ITEM", "EDIT_CARE_LOG", "SUBMIT_CARE_LOG" ], "dateReached", "zombieDeadlinePassed" }`。`allowedActions` 以注入 `Clock` 與鎖外資料計算，只供畫面啟用 / 停用（PRD-008 §4.1 步驟 2「畫面狀態只是提示」）；OWNER / ADMIN 一律空陣列。`defaultName` = §4.3 不含 `custom_name` 的系統預設名稱（O2 快照方案名稱 → 報價前 `booking_plan_title`，`slots_in_day > 1` 加「 第 n 次」），已自訂名稱時仍回傳，供命名輸入框 placeholder（PRD-008 §4.7-2、TS-008 V-79）；F1 不輸出。錯誤：G4（行程不存在或不屬路徑訂單）→ G4a → G5。
 
 **F3 `POST …/start`**（T1）
 
@@ -1169,7 +1169,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 | `VisitIdempotencyIntegrationTest` | PRD-008 AC-1.7 | 回放不重複 log；409 被記錄回放；同 key 換行程 422；鎖定帳號 200；同 key 第一個請求處理中 → 409 `IDEMPOTENCY_IN_PROGRESS`（F3、F4；PRD-008 EX-16）。PRD-008 EX-18（Resend 失敗）歸 SD-NOTIFY C11 測試，本 SD 不測 |
 | `VisitConcurrencyIntegrationTest` | PRD-008 AC-1.8、AC-2.4 情境 2–3、AC-2.5；PRD-028 AC-2.2 情境 3 | 兩條執行緒真打：開始 vs E23 同意、開始 vs E29、開始 vs C7、結束 vs FC1、打勾 vs FC1（斷言 409 `VISIT_STATE_CONFLICT` 而非 `ORDER_BUSY`，驗證鎖前只用投影）；`ORDER_BUSY` + `Retry-After`；新增檢核項 vs E23 同意變更取消目標行程（PRD-028 EX-9，2026-11-22 修訂：同意先 → 新增 409 `VISIT_STATE_CONFLICT` `CANCELLED`；新增先 → 201、之後同意照常；打勾 vs 同意取消不會發生：只有 `PENDING` 行程可被取消，打勾須 `IN_PROGRESS`） |
 | `CloseZombieVisitsIntegrationTest` | PRD-008 AC-2.1、AC-2.2、AC-2.6 | 經 C7 端點：O9 另寫 SYSTEM 列、基準重算、計數；雙方各 1 則合併通知、Email 投遞欄位依偏好（非測試網域收件者；測試網域收件者為 `SUPPRESSED_TEST`）；`PENDING_PAYMENT` 不處理；本批為空不通知 |
-| `InProgressTimeoutCronIntegrationTest` | PRD-008 AC-2.3、AC-2.4、AC-2.6 | `started_at + 24h` 邊界；`DISPUTED` 照常；重驗略過；失敗隔離；重跑；403；`orderId` 參數只處理該訂單、非測試帳號訂單帶 `orderId` → 400；無 `orderId` 時跳過 `@e2e-journey.test` 訂單（C7 / FC2 同規則，分別在 `CloseZombieVisitsIntegrationTest`、`ServiceReportUploadOrphanCronIntegrationTest` 驗） |
+| `InProgressTimeoutCronIntegrationTest` | PRD-008 AC-2.3、AC-2.4、AC-2.6 | `started_at + 24h` 邊界；`DISPUTED` 照常；重驗略過；失敗隔離；重跑；403；`orderId` 參數只處理該訂單、非測試帳號訂單帶 `orderId` → 404（與 §6.3、SD-ORDER C1–C10 一致）；無 `orderId` 時跳過 `@e2e-journey.test` 訂單（C7 / FC2 同規則，分別在 `CloseZombieVisitsIntegrationTest`、`ServiceReportUploadOrphanCronIntegrationTest` 驗） |
 | `VisitDashboardIntegrationTest` | PRD-008 AC-3.1、AC-3.2、AC-3.4 | 分區、排序、預設名稱「第 n 次」、排除 `PENDING_PAYMENT` / `CANCELLED`、`zombieAt` |
 | `OrderVisitListIntegrationTest` | PRD-008 AC-3.3、AC-3.5；PRD-009 AC-1.2、AC-1.8、AC-2.2（行程端資料） | 物件結構、含 `CANCELLED`、`PENDING` 訂單用 `booking_plan_title`；G4a；ADMIN 可讀範圍；OWNER 只見 `submitted`；`deadlineAt` |
 | `VisitRenameIntegrationTest` | PRD-008 AC-3.6、AC-3.7 | 清除回預設、方案改名後仍用 O2 快照、報價前用 `booking_plan_title`、`receivedAt` 邊界、組合錯誤順序 |
@@ -1258,6 +1258,8 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§6.3 F2 回應新增 `defaultName`（系統預設名稱，已自訂名稱時仍回傳），服務面板命名輸入框 placeholder 改用此欄（TS-008 V-79：已自訂時 placeholder 仍須為「貓咪到府 第 2 次」，原 F2 無此資料） | 使用者 2026-12-05 同意（V-79 SD 缺口） |
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§10.1 排程 `orderId` 指向非測試帳號訂單改為 404 | 使用者 2026-12-05 同意 |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§2.3.1 新增 `VisitQueryService.effectiveServiceDateRanges` 批次查詢（SD-ORDER E3 / E4 / E30 列表不 N+1） | code review（E3 / E4 N+1） |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§9.3 日誌照片壓縮補「瀏覽器無法編碼 WebP 時改以 JPEG 同品質階梯壓縮」，F16 宣告 `contentType` 取實際輸出格式 | Safari canvas 不支援 WebP 編碼會靜默回 PNG 並忽略品質，導致照片一律「照片需小於 1MB」 |
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§6.3 F13 非當事人與不在可讀範圍的 ADMIN 改為不論日誌是否送出一律 404 `NOT_FOUND`（取代 403 `FORBIDDEN`），移除以 403 / 404 推知日誌是否送出的存在性預言；判斷順序改為歸屬（404）→ G4a → OWNER / ADMIN 讀非 `SUBMITTED`（404），原「保母以 OWNER token 讀自己草稿得 404」已知邊界消失、改回 `ROLE_MISMATCH`；§6.1 混合角色 GET、§9.1 飼主日誌頁、§10.3 `VisitCareLogAuthorizationIntegrationTest` 同步。PRD-022 AC-3.3 情境 2（讀取部分）/ 情境 3、AC-3.4 情境 2 與 TS-022 待同步 | `docs/reviews/IMPL-ORDER-FULFILL.review.md` #13；使用者 2026-11-22 決定 |

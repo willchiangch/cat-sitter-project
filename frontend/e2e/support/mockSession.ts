@@ -54,8 +54,21 @@ export async function mockSessionApis(page: Page): Promise<MockSession> {
       return route.fulfill({
         status: UNMOCKED_STATUS,
         contentType: 'application/json',
-        body: JSON.stringify({ error: 'E2E_UNMOCKED_API', message: `mock spec 未 mock：${what}` })
+        // 新錯誤格式（SD-GLOBAL-SPEC §2.6）：前端 getApiError 讀 code
+        body: JSON.stringify({ code: 'E2E_UNMOCKED_API', message: `mock spec 未 mock：${what}` })
       });
+    }
+  );
+  // 簽名網址（憑證 E13、日誌媒體 F13 GET、直傳 F17 PUT）指向 storage.googleapis.com，不在 /api 範圍內：
+  // 沒被 page.route（serveFixtureImage / mockProofUrl / mockCareLogUpload）接手的一律 404 並記錄，不打真 GCS
+  await page.context().route(
+    (url) => url.hostname === 'storage.googleapis.com',
+    (route) => {
+      const req = route.request();
+      unmockedApi.push(
+        `${req.method()} ${new URL(req.url()).origin}${new URL(req.url()).pathname}`
+      );
+      return route.fulfill({ status: 404, body: '' });
     }
   );
   await page.route('**/api/auth/refresh', (route) => {
@@ -64,7 +77,7 @@ export async function mockSessionApis(page: Page): Promise<MockSession> {
       status: 401,
       contentType: 'application/json',
       body: JSON.stringify({
-        error: 'E2E_MOCK_REFRESH',
+        code: 'E2E_MOCK_REFRESH',
         message: 'mock spec 走到 refresh：有 API 回了 401，請檢查 mock'
       })
     });
@@ -92,7 +105,10 @@ export async function mockSessionApis(page: Page): Promise<MockSession> {
   const session: MockSession = {
     unmockedApi,
     assertNoUnmockedApi: () =>
-      expect(unmockedApi, '以下 /api 請求沒有被 mock（catch-all 回 501）').toEqual([])
+      expect(
+        unmockedApi,
+        '以下 /api 或 GCS 簽名網址請求沒有被 mock（catch-all 回 501 / 404）'
+      ).toEqual([])
   };
   sessions.set(page, session);
   return session;
@@ -122,64 +138,12 @@ export async function mockDemoSession(
   return mockSessionApis(page);
 }
 
-export interface MockVisit {
-  id: string;
-  status: string;
-  scheduledAt?: string;
-  /** 日誌已正式送出（fix-batch12 U5：飼主端只在 true 時顯示「查看日誌」） */
-  reportSubmitted?: boolean;
-}
-
-/**
- * 飼主訂單詳情頁（/owner/orders/{id}）的最小 mock：訂單本體 + 行程清單。
- * 導頁到詳情的 spec（預約送出、通知連結）都要接，否則 catch-all 501、截圖停在錯誤畫面（驗收 R1）。
- * totalAmount 請傳實際預約的方案金額（驗收 R6：過去寫死 600，預約 $500 方案的截圖卻顯示 $600）。
- * visits 是 GET /visits 的行程清單：確認結案鈕只在全部 DONE / CLOSED_BY_SYSTEM 時出現（驗收 N10）。
+/*
+ * 訂單 / 行程頁面的 mock（舊 mockOwnerOrderDetail / mockOwnerOrderList 依舊契約，已移除）：
+ * 回應樣板見 ./orderFixtures.ts（buildOrderDetail、buildVisitList…），路由見 ./mockApi.ts
+ * （mockOrderDetail、mockOrderList、mockVisits、mockCareLogUpload…）。導頁後的落地頁一樣要 mock，
+ * 並在截圖前斷言業務內容（例如 order-status-badge）已渲染（SD-FRONTEND-SPEC §4.1）。
  */
-export async function mockOwnerOrderDetail(
-  page: Page,
-  orderId: string,
-  status = 'PENDING',
-  totalAmount = 600,
-  visits: MockVisit[] = [{ id: 'v-1', status: 'PENDING' }]
-) {
-  await page.route(`**/api/orders/${orderId}`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        id: orderId,
-        ownerId: 'o-1',
-        sitterId: 's-1',
-        status,
-        totalAmount,
-        amountDue: totalAmount,
-        adjustmentAmount: 0,
-        disclaimerAgreed: true,
-        hasPaymentProof: false,
-        paymentProofLastFive: null,
-        items: [],
-        sitterPaymentInfo: null
-      })
-    })
-  );
-  await page.route(`**/api/orders/${orderId}/visits`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(visits.map((v) => ({ scheduledAt: '2026-12-01T00:00:00Z', ...v })))
-    })
-  );
-}
-
-/** 飼主訂單列表（/owner/orders）mock，預設空清單 */
-export async function mockOwnerOrderList(page: Page, orders: object[] = []) {
-  await page.route(
-    (url) => url.pathname === '/api/orders/owner',
-    (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(orders) })
-  );
-}
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '../journeys/fixtures');
 

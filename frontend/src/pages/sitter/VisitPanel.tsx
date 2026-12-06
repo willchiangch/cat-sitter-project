@@ -22,7 +22,9 @@ import { useInvalidateVisit, useVisitQuery } from '../../hooks/useVisits';
 import { useIdempotentAction } from '../../hooks/useIdempotentAction';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { formatDateTime } from '../../utils/datetime';
-import { stripText, truncateCodePoints } from '../../utils/text';
+import { isWithinLimit, stripText } from '../../utils/text';
+
+const NAME_MAX = 20;
 
 const VisitHeader: React.FC<{ visit: VisitDetail; onChanged: () => void }> = ({
   visit,
@@ -38,6 +40,8 @@ const VisitHeader: React.FC<{ visit: VisitDetail; onChanged: () => void }> = ({
   const [renaming, setRenaming] = useState(false);
   const unchecked = (visit.checklist?.total ?? 0) - (visit.checklist?.completed ?? 0);
   const pending = visit.status === 'PENDING';
+  // 不截斷輸入（SD-FRONTEND-SPEC §2.9）：超過 20 字立即顯示欄位錯誤並停用儲存，不送 F5
+  const nameTooLong = !isWithinLimit(name, NAME_MAX);
 
   const saveName = async () => {
     setRenameError(null);
@@ -87,23 +91,34 @@ const VisitHeader: React.FC<{ visit: VisitDetail; onChanged: () => void }> = ({
               <input
                 className="form-input"
                 aria-label="行程名稱"
-                placeholder="留空則使用預設名稱"
+                // 預設名稱（PRD-008 §4.7-2）：F2 defaultName 已自訂時仍回傳
+                placeholder={visit.defaultName}
                 value={name}
-                onChange={(e) => setName(truncateCodePoints(e.target.value, 20))}
+                aria-invalid={nameTooLong || undefined}
+                onChange={(e) => setName(e.target.value)}
                 style={{ flex: 1, minWidth: 0 }}
                 data-testid="sitter-visit-panel-input-name"
               />
               <Button
                 className="btn-primary"
                 style={{ whiteSpace: 'nowrap', flexShrink: 0, padding: '0.5rem 1rem' }}
-                disabled={renaming}
+                disabled={renaming || nameTooLong}
                 onClick={saveName}
                 data-testid="sitter-visit-panel-btn-save-name"
               >
                 儲存
               </Button>
             </div>
-            {renameError && (
+            {nameTooLong && (
+              <p
+                role="alert"
+                className="field-error"
+                data-testid="sitter-visit-panel-input-name-error"
+              >
+                名稱最多 {NAME_MAX} 字
+              </p>
+            )}
+            {!nameTooLong && renameError && (
               <p role="alert" className="field-error">
                 {renameError}
               </p>

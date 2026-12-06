@@ -1,14 +1,19 @@
 import fs from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
 import {
   provisionAndLogin,
   switchRole,
   apiAuthed,
-  loginAsSeedAdmin,
-  bootstrapConfirmedOrder,
+  bootstrapParties,
+  bootstrapOrder,
+  serverDate,
+  shiftVisitTime,
+  fulfillApi,
+  pollUntil,
+  unwrap,
+  newIdempotencyKey,
   awaitOrderStatus,
   trackLoginRequests,
   expectStillAnonymous
@@ -32,7 +37,7 @@ test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
       account = await switchRole(request, account, 'SITTER');
 
       const kycRes = await request.post('/api/sitter/kyc', {
-        headers: { ...apiAuthed(account), 'Idempotency-Key': randomUUID() },
+        headers: { ...apiAuthed(account), 'Idempotency-Key': newIdempotencyKey() },
         multipart: {
           idCardFront: {
             name: 'front.jpg',
@@ -115,10 +120,41 @@ test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
     request,
     browser
   }) => {
+    // 2026-12 共用層改寫：舊 bootstrapConfirmedOrder（舊 /api/orders/booking 流程）已移除，改用
+    // bootstrapParties + bootstrapOrder（SD-ORDER E1→E6→E11→E14）；首日建在 D+1 再以 FT2 平移到今天，行程才能開始
     const { sitter, owner, orderId } = await apiStep(
       '前置：兜出一筆 CONFIRMED 訂單（此時保母仍為正常 VERIFIED 狀態）',
       async () => {
-        return bootstrapConfirmedOrder(request, 'e2', 'Journey方案E2');
+        const parties = await bootstrapParties(request, {
+          sitterAlias: 'journey-e2-sitter',
+          ownerAlias: 'journey-e2-owner',
+          sitterName: 'Journey保母E2',
+          ownerName: 'Journey飼主E2'
+        });
+        const order = await bootstrapOrder(request, parties, {
+          until: 'CONFIRMED',
+          groups: [
+            {
+              planId: parties.plans.p1,
+              dates: [serverDate(parties, 1)],
+              dailyCount: 1,
+              petIds: Object.values(parties.pets)
+            }
+          ]
+        });
+        const visits = unwrap(
+          await fulfillApi.listVisits(request, parties.sitter, order.orderId),
+          'F1'
+        ).visits;
+        unwrap(
+          await shiftVisitTime(request, visits[0].visitId, { target: 'SERVICE_DATE', days: -1 }),
+          'FT2 SERVICE_DATE'
+        );
+        await pollUntil(
+          () => fulfillApi.getVisit(request, parties.sitter, order.orderId, visits[0].visitId),
+          (r) => r.ok && r.body.dateReached
+        );
+        return { sitter: parties.sitter, owner: parties.owner, orderId: order.orderId };
       }
     );
 
@@ -131,9 +167,14 @@ test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
       const isOpenBefore = (await openBeforeRes.json()).data.isOpen;
       expect(isOpenBefore).toBe(true);
 
-      const admin = await loginAsSeedAdmin(request);
+      // 種子帳號 admin@test.com（loginAsSeedAdmin，已 deprecated）改為 provision 的 @e2e-journey.test ADMIN
+      const admin = await provisionAndLogin(request, {
+        alias: 'journey-e2-admin',
+        roles: ['ADMIN'],
+        displayName: 'Journey管理員E2'
+      });
       const suspendRes = await request.post(`/api/admin/sitters/${sitter.userId}/suspend`, {
-        headers: { ...apiAuthed(admin), 'Idempotency-Key': randomUUID() },
+        headers: { ...apiAuthed(admin), 'Idempotency-Key': newIdempotencyKey() },
         data: { reason: 'Journey E 邊界測試 - 停權' }
       });
       if (!suspendRes.ok()) {
@@ -188,24 +229,17 @@ test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
     await apiStep(
       '停權前已存在的 CONFIRMED 訂單，Check-in 仍應正常成功（邊界：停權不影響進行中訂單）',
       async () => {
-        const visitsRes = await request.get(`/api/orders/${orderId}/visits`, {
-          headers: apiAuthed(sitter)
-        });
-        if (!visitsRes.ok()) {
-          throw new Error(`get visits failed (${visitsRes.status()}): ${await visitsRes.text()}`);
-        }
-        const visits = await visitsRes.json();
-        const visitId = visits[0].id;
+        // 舊 /api/visits/{visitId}/start 已移除，改用 SD-FULFILL F1 / F3
+        const visits = unwrap(await fulfillApi.listVisits(request, sitter, orderId), 'F1').visits;
+        const visitId = visits[0].visitId;
 
-        const startRes = await request.post(`/api/visits/${visitId}/start`, {
-          headers: { ...apiAuthed(sitter), 'Idempotency-Key': randomUUID() }
-        });
+        const start = await fulfillApi.startVisit(request, sitter, orderId, visitId);
         // 這裡刻意用「明確斷言 200」把這個目前程式碼的真實行為釘進測試——
-        // 如果之後有人不小心把停權邏輯擴大成連 Check-in 都擋，這支測試會直接紅燈提醒
-        expect(startRes.ok()).toBeTruthy();
+        // 如果之後有人不小心把停權邏輯擴大成連開始行程都擋，這支測試會直接紅燈提醒
+        expect(start.status, JSON.stringify(start.error ?? {})).toBe(200);
 
         const order = await awaitOrderStatus(request, owner, orderId, ['IN_PROGRESS']);
-        return { checkIn: await startRes.json(), order };
+        return { checkIn: start.body, order };
       }
     );
   });

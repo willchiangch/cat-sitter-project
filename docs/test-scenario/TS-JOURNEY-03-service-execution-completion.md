@@ -6,7 +6,7 @@
 | 對應 PRD | PRD-008（行程生命週期）、PRD-028（單日 SOP 檢核項）、PRD-022（照護日誌與媒體）、PRD-009（結案、服務爭議、自動結案），皆 Approved 2026-11-22；PRD-005 / 006 / 007（建單、報價、付款）只用於造 `CONFIRMED` 訂單，不在本 TS 驗收 |
 | 對應 SD | SD-FULFILL（F1–F4、F6–F8、F12–F16、F17、F18、FC1、FT2、§6.5 錯誤碼、§7.1 `order_logs`、§7.2 通知、§9.1 / §9.2 路由與 testid、§9.3 直傳三段式、§10.2 inspect `fulfill` 區塊）；SD-ORDER（E1、E2 `serverTime` / `completionHint` / `disputeWindowEndsAt`、E3、E6、E11、E14、E25、E26、E28、C7、C8（`?orderId=`）、§10.4 provision-account / sitter-setup / owner-setup / inspect / shift-time / cleanup） |
 | 類型 | 旅程（打真後端、正式站、真 GCS 直傳） |
-| 自動化路徑 | `frontend/e2e/journeys/service-execution-completion.spec.ts` |
+| 自動化路徑 | `frontend/e2e/journeys/service-execution-and-completion.spec.ts` |
 | 自動化狀態 | ⬜ 未自動化 |
 
 > TS 只依 PRD-008 / 028 / 022 / 009、SD-FULFILL、SD-ORDER、SD-FRONTEND-SPEC、DOMAIN-BASELINE 撰寫，未參考程式碼。
@@ -74,7 +74,7 @@
 | `UPLOAD-UI(V, fixture, caption)` | 服務面板 `sitter-care-log-input-file` 選檔、`sitter-care-log-input-caption` 填說明、點 `sitter-care-log-btn-upload`；頁面依 SD-FULFILL §9.3 自動走 F16 → F17 → PUT（`storage.googleapis.com`）→ F18 |
 | 跨日防護 | 台北時間 23:50–00:10 之間不開始任何 test（避免 `D0` 跨日） |
 
-測試檔案：`jpg500`（約 500 KB 的 JPEG），沿用 TS-022 §1.3 fixture（`frontend/e2e/fixtures/care-log/`）。
+測試檔案：`jpg500` 由 spec 以 `pngUpload` 即時產生約 500 KB 的圖檔（前端上傳前重新編碼，SD-FRONTEND-SPEC §2.7），不放靜態 fixture。
 
 ### 1.5 各段訂單
 
@@ -105,7 +105,7 @@
 | J3-06 | 028 AC-2.1-1；BR-11、BR-14 | K-37 | sitter | V1 面板依序點 `sitter-visit-panel-checklist-check-{I1}`、`-{I2}` | I1、I2 已勾，`sitter-visit-panel-checklist-item-{I1}` / `-{I2}` 內出現 `sitter-visit-panel-checklist-checked-at-*` = TPE(checkedAt)；I3 無打勾時間 | 頁面送出 F12 兩次、皆不帶 `Idempotency-Key`、body `checked=true`；200 `isCompleted=true`、`checkedAt` 介於 `[t0, t1]`；[INS] `checklistItems` I1、I2 `updatedBy = sitter.userId`；log +0、通知 +0 | 截圖 + API JSON |
 | J3-07 | 022 AC-1.1-4、AC-1.2-1、AC-1.4-1（畫面）；BR-19 | CL-02、CL-06、CL-15 | sitter | 日誌區塊：確認標頭為「到府餵食 第 1 次」；`sitter-care-log-input-text` 輸入「乾乾吃完半碗」，點 `sitter-care-log-btn-save` | `sitter-care-log-text-counter`「6 / 1000」；`sitter-care-log-btn-submit` 仍停用 | F14 200 `{ careLogId, status: "DRAFT", text: "乾乾吃完半碗" }`（記 `careLogId`）；[INS] `careLogs` V1 恰 1 筆 `DRAFT`；log +0、通知 +0（暫存不寫 log、不通知） | 截圖 + API JSON |
 | J3-08 | 008 AC-1.5-1（確認框）；028 AC-2.1-2；BR-5 | V-10、K-39 | sitter | 點 `sitter-visit-panel-btn-complete` | 出現 `sitter-visit-panel-complete-dialog`，含「結束後無法再開始此行程。請於結束後 24 小時內送出照護日誌，逾時日誌將無法送出。」與「尚有 1 項未打勾（不影響結束）」 | F2 `checklist.total=3`、`checklist.completed=2`；`careLog.status=DRAFT` | 截圖 |
-| J3-09 | 008 AC-1.5-1；T2 | V-11、K-40 | sitter | 點 `sitter-visit-panel-btn-complete-confirm` | `sitter-visit-panel-status`「已完工」；顯示「結束時間 TPE(completedAt)」與「日誌可送出至 TPE(completedAt + 24h)」；`-btn-complete` 消失 | 頁面送出 F4 恰 1 次、帶 `Idempotency-Key`；200 `status=DONE`、`completionSource=SITTER`、`completedAt` 介於 `[t0, t1]`、`careLogDeadlineAt = completedAt + 24h`；E2 仍 `IN_PROGRESS`；[INS] log +1 `VISIT_COMPLETED`（`visitId=V1`、`operatorRole=SITTER`）；`completionBasisAt` 為 null（V2 未結束）；通知 +0 | 截圖 + API JSON |
+| J3-09 | 008 AC-1.5-1；T2 | V-11、K-40 | sitter | 點 `sitter-visit-panel-btn-complete-confirm` | `sitter-visit-panel-status`「已完工」；顯示「結束時間 TPE(completedAt)」與「請於 TPE(completedAt + 24h) 前送出」；`-btn-complete` 消失 | 頁面送出 F4 恰 1 次、帶 `Idempotency-Key`；200 `status=DONE`、`completionSource=SITTER`、`completedAt` 介於 `[t0, t1]`、`careLogDeadlineAt = completedAt + 24h`；E2 仍 `IN_PROGRESS`；[INS] log +1 `VISIT_COMPLETED`（`visitId=V1`、`operatorRole=SITTER`）；`completionBasisAt` 為 null（V2 未結束）；通知 +0 | 截圖 + API JSON |
 | J3-10 | 028 AC-2.1-3；022 AC-1.4-2（前段）；BR-5（PRD-022） | K-41、CL-16 | sitter | 檢視 V1 面板；以 API 送 F12（I3，`checked=true`） | 檢核項唯讀（勾選框皆不可操作），I1、I2 仍顯示已勾與打勾時間，I3 未勾；`sitter-care-log-btn-submit` 啟用，`sitter-care-log-deadline`「請於 TPE(completedAt + 24h) 前送出」 | F12 409 `VISIT_STATE_CONFLICT`、`currentVisitStatus=DONE`、`completionSource=SITTER`；F8 I3 仍 `isCompleted=false`；F13 V1 `deadlineAt = completedAt + 24h`、`editable=true`、`submittable=true` | 截圖 + API JSON |
 | J3-11 | 022 AC-2.5-1、AC-1.3-3；BR-8、BR-28 | CL-09、CL-10 | sitter | 輸入框改為「乾乾吃完一碗，已換貓砂」（**不暫存**）；`UPLOAD-UI(V1, jpg500, "睡午覺")` | 出現 1 個 `sitter-care-log-media-item-{mediaId}`（說明「睡午覺」）；`sitter-care-log-quota`「照片 1 / 10　影片 0 / 2」；`sitter-care-log-input-text` 仍為「乾乾吃完一碗，已換貓砂」 | 頁面依序送出：F16 恰 1 次（帶 `Idempotency-Key`；`file.mediaType=IMAGE`、`file.contentType=image/webp`、`file.sizeBytes < 1048576`、`file.sha256` 為 64 個小寫十六進位、`caption="睡午覺"`）→ 201 `{ uploadId, receivedAt, expiresAt }`；F17 200 `alreadyCompleted=false`、`method=PUT`、`headers.x-goog-content-length-range = {sizeBytes},{sizeBytes}`；PUT 到 `uploadUrl`（host `storage.googleapis.com`）2xx；F18 201 `mediaType=IMAGE`、`caption="睡午覺"`、`careLogId` = J3-07 值、`quota.imageUsed=1`、`imageLimit=10`；[INS] `uploads` 該槽位 `COMPLETED`、`media` V1 1 筆；log +1 `MEDIA_UPLOADED`（`visitId=V1`、`uploadId`、`mediaId`、`objectKey`、`mediaType=IMAGE`、`sizeBytes`、`careLogCreated=false`）；F13 V1 `text` 仍為「乾乾吃完半碗」（未暫存文字不被覆蓋，伺服器也未改） | 截圖 + API JSON |
 | J3-12 | 022 AC-3.2-2、AC-3.1-3；BR-16 | CL-28、CL-76、CL-22 | owner | 重新整理 `/owner/orders/{J}`；以 OWNER token 呼叫 F13 V1 | `owner-order-detail-visit-row-{V1}` 內無 `owner-order-detail-btn-view-log-{V1}` | F13 404 `NOT_FOUND`（草稿不給飼主）；[INS] 無 `CARE_LOG_SUBMITTED` 通知（暫存、上傳皆不通知） | 截圖 + API JSON |
@@ -213,6 +213,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：自動化路徑檔名更正；J3-09 日誌期限文案改「請於 … 前送出」（決定 B）；`jpg500` 改由 spec 產生 | 使用者 2026-12-05 決定 |
 | 2026-11-22 | 核准後小修（狀態維持 Approved），使用者 2026-11-22 決定：F13 非當事人與不在可讀範圍的 ADMIN 不論日誌是否送出一律 404 `NOT_FOUND`；J3-E2 `ownerB` F13 改 404（E25 仍 403），J3-E5 `admin` F13 改 404（F1、E27 仍 403） | 使用者 2026-11-22 決定；PRD-022 AC-3.3 / AC-3.4、SD-FULFILL §6.3 F13 同步 |
 | 2026-11-22 | 子流程狀態文字依 SD-FRONTEND-SPEC §6.4 定稿；狀態改 Approved | 使用者核准 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意），狀態維持 Draft：`[EMAIL]` 收斂為 `SUPPRESSED_TEST`（影響 J3-13、J3-23、J3-32、J3-46、J3-52）；J3-18 改用 `sitter-order-visit-label-{visitId}` / `-status-{visitId}` / `-date-{visitId}`；J3-50 VD1 改斷言 `sitter-dashboard-visit-deadline-passed-{VD1}` 與 F6 `zombieDeadlinePassed`；J3-52 補 inspect `fulfill.visits[].serviceDate`；J3-24 補報價明細三段（無變更時不顯示 `order-detail-quote-modification-*`）與無「查看進行中變更」按鈕；J3-E5 依 ADMIN 唯讀範圍放寬（`DISPUTED` 或曾有任何待辦）改寫前提並加 E27；§5 #1、#3、#4、#5 標已解決 | 協調者 TS 更新第 2 批；SD-ORDER §6.3 / §10.4、SD-FULFILL §7.2 / §9.1 / §10.2 |

@@ -63,6 +63,8 @@ export type VisitAllowedAction =
 export interface VisitDetail extends VisitRow {
   orderId: string;
   orderStatus: string;
+  /** 系統預設名稱（已自訂時仍回傳，供命名輸入框 placeholder） */
+  defaultName: string;
   owner?: { userId: string; displayName: string };
   pets?: { petId: string; name: string }[];
   allowedActions: VisitAllowedAction[];

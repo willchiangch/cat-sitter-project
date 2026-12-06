@@ -29,7 +29,10 @@ const SitterLedger: React.FC = () => {
   return (
     <PageContainer>
       <h2 style={{ margin: 0, color: 'var(--color-on-surface)' }}>收款</h2>
-      <div className="btn-row" style={{ alignItems: 'flex-end', gap: '0.75rem' }}>
+      <div
+        className="btn-row"
+        style={{ alignItems: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}
+      >
         <Button
           variant="secondary"
           onClick={() => setMonth(shiftMonth(month, -1))}
@@ -38,7 +41,7 @@ const SitterLedger: React.FC = () => {
         >
           ← 上個月
         </Button>
-        <div style={{ flex: '1 1 8rem', minWidth: 0 }}>
+        <div style={{ flex: '1 1 0', minWidth: 0 }}>
           <label className="field-label" htmlFor="ledger-month">
             月份
           </label>

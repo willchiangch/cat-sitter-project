@@ -26,7 +26,7 @@ import { useIdempotentAction } from '../../hooks/useIdempotentAction';
 import { completeOrder, openServiceDispute, withdrawOrder } from '../../api/orderApi';
 import type { OrderDetail } from '../../api/orderApi';
 import { formatDateTime, isPast } from '../../utils/datetime';
-import { codePointLength, stripText } from '../../utils/text';
+import { codePointLength, isWithinLimit, stripText } from '../../utils/text';
 
 /** 飼主取消結果標題（PRD-027 §9、PRD-026） */
 const ownerCancelTitle = (reasonCode?: string): string => {
@@ -116,6 +116,7 @@ const WithdrawBlock: React.FC<{ detail: OrderDetail; onDone: () => void }> = ({
         }
         confirmText="確認撤回"
         pending={action.pending}
+        confirmDisabled={!isWithinLimit(reason, 200)}
         onConfirm={submit}
         onCancel={() => setOpen(false)}
         confirmTestId="owner-order-withdraw-btn-confirm"
@@ -196,7 +197,11 @@ const CompletionBlock: React.FC<{ detail: OrderDetail; onDone: () => void }> = (
             </Button>
             <Button
               variant="danger-outline"
-              disabled={dispute.pending || codePointLength(stripText(description)) === 0}
+              disabled={
+                dispute.pending ||
+                codePointLength(stripText(description)) === 0 ||
+                !isWithinLimit(description, 500)
+              }
               onClick={async () => {
                 const res = await dispute.run((key) =>
                   openServiceDispute(detail.orderId, stripText(description), key)
@@ -330,12 +335,13 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
         </p>
       )}
 
-      {(detail.payments?.length ?? 0) > 0 && (
+      {/* 已結案不顯示付款元件（PRD-009 AC-1.7、TS-JOURNEY-03 J3-24） */}
+      {detail.status !== 'COMPLETED' && (detail.payments?.length ?? 0) > 0 && (
         <PaymentSection
           orderId={orderId}
           serverTime={detail.serverTime}
           refundDisputeHref={
-            detail.openModification
+            detail.openModification && detail.status !== 'DISPUTED'
               ? `/orders/${orderId}/modifications/${detail.openModification.modificationId}`
               : undefined
           }
@@ -363,7 +369,7 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
               }
               data-testid="owner-order-detail-btn-open-modification"
             >
-              查看進行中的變更
+              查看進行中變更
             </Button>
           )}
         </div>

@@ -3,6 +3,7 @@ import {
   CARE_LOG_PHOTO_OPTIONS,
   ImageDecodeError,
   ImageTooLargeError,
+  MAX_CANVAS_LONG_EDGE,
   extensionOf,
   reencodeImage,
   reencodeImageFile,
@@ -173,6 +174,41 @@ describe('reencodeImage', () => {
     expect([mock.canvas!.width, mock.canvas!.height]).toEqual([800, 600]);
   });
 
+  it('未指定長邊：24MP 橫拍 5712×4284 一律縮到長邊 4096（iOS Safari canvas 上限），維持比例', async () => {
+    expect(MAX_CANVAS_LONG_EDGE).toBe(4096);
+    const bm = bitmap(5712, 4284);
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bm));
+    await reencodeImage(new Blob([JPEG_WITH_EXIF], { type: 'image/jpeg' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([4096, 3072]);
+    expect(mock.drawImage).toHaveBeenCalledWith(bm, 0, 0, 4096, 3072);
+  });
+
+  it('直拍（方向已由 createImageBitmap 套用）4284×5712 → 3072×4096；PNG 一樣縮', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(4284, 5712)));
+    await reencodeImage(new Blob([new Uint8Array(4)], { type: 'image/png' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([3072, 4096]);
+    expect(mock.toBlobCalls).toEqual([{ type: 'image/png', quality: undefined }]);
+  });
+
+  it('剛好 4096 不縮；指定長邊大於 4096 仍以 4096 為上限；指定 0 視同未指定', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(4096, 2000)));
+    await reencodeImage(new Blob([JPEG_WITH_EXIF], { type: 'image/jpeg' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([4096, 2000]);
+
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(8000, 6000)));
+    await reencodeImage(new Blob([JPEG_WITH_EXIF], { type: 'image/jpeg' }), { maxLongEdge: 8000 });
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([4096, 3072]);
+
+    await reencodeImage(new Blob([JPEG_WITH_EXIF], { type: 'image/jpeg' }), { maxLongEdge: 0 });
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([4096, 3072]);
+  });
+
+  it('日誌照片指定 2048 小於上限 → 取 2048（min(指定, 4096)）', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(5712, 4284)));
+    await reencodeImage(new Blob([JPEG_WITH_EXIF], { type: 'image/jpeg' }), CARE_LOG_PHOTO_OPTIONS);
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([2048, 1536]);
+  });
+
   it('所有品質都 ≥ 上限 → ImageTooLargeError', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(100, 100)));
     setupCanvas([2_000_000]);
@@ -214,6 +250,12 @@ describe('reencodeImageFile', () => {
     expect(out.name).toBe('IMG_0001.jpg');
     expect(out.type).toBe('image/jpeg');
     expect(hasExifApp1(new Uint8Array(await out.arrayBuffer()))).toBe(false);
+  });
+
+  it('一般照片（KYC / 頭像等）24MP 原圖 → 長邊縮到 4096', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(4284, 5712)));
+    await reencodeImageFile(new File([JPEG_WITH_EXIF], 'IMG_0002.jpg', { type: 'image/jpeg' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([3072, 4096]);
   });
 
   it('WebP 原檔在無法編碼 WebP 的瀏覽器 → 輸出 JPEG，File 型別與副檔名跟著實際格式', async () => {

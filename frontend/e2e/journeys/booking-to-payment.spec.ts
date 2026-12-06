@@ -1,650 +1,1780 @@
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { CreateOrderRequest, OrderDetail } from '../../src/api/orderApi';
+import { step, apiStep } from '../support/evidence';
+import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
 import {
-  provisionAndLogin,
-  setBrowserAuth,
-  bootstrapVerifiedSitter,
-  bootstrapPendingOrder,
-  setSitterPlanTier,
-  awaitOrderStatus,
-  awaitNotification,
-  pollUntil,
+  type ApiResult,
+  type OrderInspection,
+  type TestAccount,
+  type TrackedCall,
+  DEFAULT_PAYOUT_ACCOUNT,
   apiAuthed,
+  awaitEmailSuppressed,
+  awaitInspect,
+  awaitNotification,
+  awaitOrderStatus,
+  businessLogs,
+  countLogs,
+  countNotifications,
+  countTransitions,
+  expectApiError,
+  expectLoginRedirectToBooking,
   expectSignedPaymentProof,
-  trackOrderActionCalls,
-  expectSingleTokenOnlyCall,
-  trackBookingCalls,
-  expectSingleTokenOnlyBooking
+  expectSingleCall,
+  guardTaipeiMidnight,
+  inspectOrder,
+  money,
+  newIdempotencyKey,
+  newRunId,
+  openBrowserAs,
+  orderApi,
+  ownerSetup,
+  pngUpload,
+  pollUntil,
+  provisionAndLogin,
+  sitterSetup,
+  submitLoginForm,
+  taipeiMidnightMs,
+  tpe,
+  trackApiCalls,
+  trackDocumentNavigations,
+  unwrap
 } from './helpers';
-import { step, apiStep, snap, trackDialogs, expectDialog } from '../support/evidence';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-/** 比照既有 client-booking.spec.ts 的日曆操作邏輯（真後端版本不需要跨月，簡化成單一日期） */
-async function selectFirstAvailableDate(page: Page, planIdx: number, scheduleIdx: number) {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const dateStr = tomorrow.toISOString().split('T')[0];
-  const selector = `[data-testid="client-booking-date-${planIdx}-${scheduleIdx}-${dateStr}"]`;
-  await page.waitForSelector(selector);
-  await page.click(selector);
-  await page.click(`[data-testid="client-booking-btn-confirm-date-${planIdx}-${scheduleIdx}"]`);
-}
 
 /**
- * TS-JOURNEY-02：飼主下單到付款全流程。
- * 打真後端 + 真資料庫（正式站），驗證「未登入點立即預約 -> redirect 登入 -> 建寵物 -> 下單 ->
- * 保母接單 -> 飼主付款 -> 保母核對入帳 -> 記事本互動」這條跨模組交易鏈路真的打得通。
+ * TS-JOURNEY-02：預約到付款成立（Approved 2026-11-22）。打真後端（CI = 正式站），帳號一律 `@e2e-journey.test`。
+ * §2.1 主線一個 test（含 §3 插入的 J2-E1–E6）；§2.2–§2.5 各一個 test，各自 provision、各自建單。
+ * 步驟標籤以 TS 步驟 ID 開頭（J2-xx / J2-Ex）。
  */
-test.describe('Journey B: 飼主下單到付款全流程 (TS-JOURNEY-02)', () => {
-  test.setTimeout(120000);
 
-  test('飼主從公開頁下單到保母確認入帳，全流程可正常運作', async ({ page, request, browser }) => {
-    const sitter = await apiStep('前置：兜出一個 VERIFIED+isOpen+有方案的保母', async () => {
-      return bootstrapVerifiedSitter(request, 'b', 'Journey方案B');
+const Q1_TEXT = '貓咪每天吃幾餐？';
+const Q1_ANSWER = '早晚各一餐';
+
+interface SitterCtx {
+  account: TestAccount;
+  planId: string;
+  questionId: string;
+}
+
+interface J2Parties {
+  sitter: SitterCtx;
+  owner: TestAccount;
+  cat1: string;
+  sitterB?: SitterCtx;
+  owner2?: TestAccount;
+  sitterNoPay?: SitterCtx;
+  serverTime: string;
+  /** F = serverTime 台北今天 + 7 天 */
+  F: string;
+}
+
+/** §1.1 sitter-setup（sitter / sitterB / sitterNoPay 共用；sitterNoPay 不設收款帳號） */
+async function provisionSitter(
+  request: APIRequestContext,
+  runId: string,
+  alias: string,
+  displayName: string,
+  withPayout = true
+): Promise<SitterCtx> {
+  const account = await provisionAndLogin(request, {
+    alias,
+    roles: ['SITTER'],
+    displayName,
+    runId
+  });
+  const setup = await sitterSetup(request, {
+    userId: account.userId,
+    tier: 'PRO',
+    kycStatus: 'VERIFIED',
+    profileVisible: true,
+    subscriptionExpiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
+    suspended: false,
+    ...(withPayout ? { payoutAccount: DEFAULT_PAYOUT_ACCOUNT } : { clearPayoutAccount: true }),
+    plans: [{ key: 'p1', title: '到府貓咪照護', unitPrice: 600, petTypes: ['CAT'], active: true }],
+    questions: [{ key: 'q1', type: 'INPUT', text: Q1_TEXT, required: true, active: true }],
+    emailPreferences: { ORDER_AFFAIR: true }
+  });
+  return { account, planId: setup.plans.p1, questionId: setup.questions.q1 };
+}
+
+async function setupParties(
+  request: APIRequestContext,
+  opts: { sitterB?: boolean; owner2?: boolean; sitterNoPay?: boolean } = {}
+): Promise<J2Parties> {
+  const runId = newRunId();
+  const sitter = await provisionSitter(request, runId, 'sitter', '旅程保母');
+  const owner = await provisionAndLogin(request, {
+    alias: 'owner',
+    roles: ['OWNER'],
+    displayName: '旅程飼主',
+    runId
+  });
+  const ownerSet = await ownerSetup(request, {
+    userId: owner.userId,
+    pets: [{ key: 'cat1', name: '小橘', type: 'CAT' }],
+    favoriteSitterIds: [],
+    emailPreferences: { ORDER_AFFAIR: true }
+  });
+  const parties: J2Parties = {
+    sitter,
+    owner,
+    cat1: ownerSet.pets.cat1,
+    serverTime: '',
+    F: ''
+  };
+  if (opts.sitterB) parties.sitterB = await provisionSitter(request, runId, 'sitterb', '他人保母');
+  if (opts.sitterNoPay) {
+    parties.sitterNoPay = await provisionSitter(request, runId, 'sitternopay', '新手保母', false);
+  }
+  if (opts.owner2) {
+    const owner2 = await provisionAndLogin(request, {
+      alias: 'owner2',
+      roles: ['OWNER'],
+      displayName: '他人飼主',
+      runId
     });
+    await ownerSetup(request, {
+      userId: owner2.userId,
+      pets: [{ key: 'cat1', name: '小黑', type: 'CAT' }],
+      favoriteSitterIds: [],
+      emailPreferences: { ORDER_AFFAIR: true }
+    });
+    parties.owner2 = owner2;
+  }
+  const ctx = unwrap(await orderApi.getBookingContext(request, sitter.account.userId), 'E31');
+  parties.serverTime = ctx.serverTime;
+  parties.F = addDaysYmd(taipeiDate(ctx.serverTime), 7);
+  return parties;
+}
 
+const datesOf = (F: string) => [F, addDaysYmd(F, 1), addDaysYmd(F, 2)];
+
+const createBody = (p: J2Parties, s: SitterCtx): CreateOrderRequest => ({
+  sitterId: s.account.userId,
+  groups: [{ planId: s.planId, dates: datesOf(p.F), dailyCount: 1, petIds: [p.cat1] }],
+  answers: [{ questionId: s.questionId, value: Q1_ANSWER }],
+  expectedAmount: 1800
+});
+
+/** §1.2 apiPending(s) */
+async function apiPending(request: APIRequestContext, p: J2Parties, s: SitterCtx) {
+  const created = unwrap(await orderApi.createOrder(request, p.owner, createBody(p, s)), 'E1');
+  expect(created.status).toBe('PENDING');
+  expect(created.baseAmount).toBe(1800);
+  await awaitOrderStatus(request, s.account, created.orderId, ['PENDING']);
+  return { orderId: created.orderId };
+}
+
+/** §1.2 apiQuoted(s)：原價報價 */
+async function apiQuoted(request: APIRequestContext, p: J2Parties, s: SitterCtx) {
+  const { orderId } = await apiPending(request, p, s);
+  const quoted = unwrap(
+    await orderApi.quoteOrder(request, s.account, orderId, { expectedAmount: 1800 }),
+    'E6'
+  );
+  expect(quoted.payment?.amount).toBe(1800);
+  await awaitOrderStatus(request, p.owner, orderId, ['PENDING_PAYMENT']);
+  return { orderId, paymentId: quoted.payment?.paymentId ?? '' };
+}
+
+/** §1.2 apiSubmitted(s, lastFive)：E11 multipart（spec 產生約 200 KB PNG） */
+async function apiSubmitted(
+  request: APIRequestContext,
+  p: J2Parties,
+  s: SitterCtx,
+  lastFive: string
+) {
+  const q = await apiQuoted(request, p, s);
+  const sub = unwrap(
+    await orderApi.submitPaymentProof(request, p.owner, q.orderId, q.paymentId, {
+      lastFive,
+      file: pngUpload()
+    }),
+    'E11'
+  );
+  return { ...q, submissionId: sub.submissionId };
+}
+
+/** 頁面請求的回應 JSON 是非同步填入的：先等到有值 */
+async function callBody<T>(call: TrackedCall): Promise<T> {
+  await expect.poll(() => call.responseBody !== undefined).toBe(true);
+  return call.responseBody as T;
+}
+
+/** 群組 i 的月曆翻到 ymd 所在月份（必要時往後翻） */
+async function showDate(page: Page, i: number, ymd: string) {
+  const btn = page.getByTestId(`public-booking-group-${i}-date-${ymd}`);
+  for (let n = 0; n < 14 && (await btn.count()) === 0; n++) {
+    await page
+      .getByTestId(`public-booking-group-${i}`)
+      .getByRole('button', { name: '下個月' })
+      .click();
+  }
+  return btn;
+}
+
+async function pickDate(page: Page, i: number, ymd: string) {
+  const btn = await showDate(page, i, ymd);
+  await btn.click();
+  await expect(btn).toHaveAttribute('aria-pressed', 'true');
+}
+
+const isoEq = (actual: string | undefined, expectedMs: number) =>
+  expect(actual ? new Date(actual).toISOString() : actual).toBe(new Date(expectedMs).toISOString());
+
+const statusAndCode = (r: ApiResult) => ({ status: r.status, code: r.error?.code });
+
+test.describe('TS-JOURNEY-02 預約到付款成立', () => {
+  test.setTimeout(300_000);
+
+  test('§2.1 主線：匿名瀏覽 → 登入送單 → PRO 調價報價 → 上傳憑證 → 核對成立', async ({
+    request,
+    browser
+  }) => {
+    const p = await apiStep('前置：provision sitter / sitterB / owner / owner2（§1.1）', () =>
+      setupParties(request, { sitterB: true, owner2: true })
+    );
+    guardTaipeiMidnight(p.serverTime);
+    const sitter = p.sitter;
+    const sitterB = p.sitterB!;
+    const owner = p.owner;
+    const owner2 = p.owner2!;
+    const sitterId = sitter.account.userId;
+    const F = p.F;
+    const dates = datesOf(F);
+
+    await apiStep(
+      'J2-E1 不帶 Authorization 打 E1 → 401 UNAUTHENTICATED，保母評估中 0 筆',
+      async () => {
+        const res = await request.post('/api/orders', {
+          headers: { 'Idempotency-Key': newIdempotencyKey() },
+          data: createBody(p, sitter)
+        });
+        expect(res.status()).toBe(401);
+        const body = (await res.json()) as { code?: string };
+        expect(body.code).toBe('UNAUTHENTICATED');
+        const list = unwrap(
+          await orderApi.listOrders(request, sitter.account, { tab: 'EVALUATING' }),
+          'E4'
+        );
+        expect(list.totalElements).toBe(0);
+        return { status: res.status(), body, sitterEvaluating: list.totalElements };
+      }
+    );
+
+    // ---- J2-01 匿名 ----
     const ownerContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    const ownerDialogs = trackDialogs(ownerPage);
-    const bookingPath = `/booking/${sitter.userId}`;
+    const page = await ownerContext.newPage();
+    const e31Calls = trackApiCalls(page, 'GET', `/api/sitters/${sitterId}/booking-context`);
+    const e1Calls = trackApiCalls(page, 'POST', '/api/orders');
 
     await step(
-      'B-01 未登入訪客在公開頁點立即預約，導向註冊頁並帶 redirect',
+      'J2-01 匿名開 /booking/{sitter}：1 張方案卡、選 F–F+2 每日 1 次、試算 $ 1,800、無毛孩與問卷',
+      page,
+      async () => {
+        await page.goto(`/booking/${sitterId}`);
+        await expect(page.getByTestId(`public-booking-plan-card-${sitter.planId}`)).toBeVisible();
+        await expect(
+          page.locator('[data-testid^="public-booking-plan-card-"][data-testid$="-btn-add"]')
+        ).toHaveCount(1);
+        await page.getByTestId(`public-booking-plan-card-${sitter.planId}-btn-add`).click();
+        await expect(page.getByTestId('public-booking-group-0')).toBeVisible();
+        for (const d of dates) await pickDate(page, 0, d);
+        await page.getByTestId('public-booking-group-0-daily-count').selectOption('1');
+        await expect(page.getByTestId('public-booking-estimate-amount')).toHaveText(money(1800));
+        await expect(page.getByText('最終總額由保母評估後確認')).toBeVisible();
+        await expect(
+          page.locator('[data-testid^="public-booking-group-0-pet-checkbox-"]')
+        ).toHaveCount(0);
+        await expect(page.locator('[data-testid^="public-booking-question-"]')).toHaveCount(0);
+        await expect(page.getByTestId('public-booking-unavailable-message')).toHaveCount(0);
+        return { e31Authorization: e31Calls.map((c) => c.hasAuthorization) };
+      }
+    );
+
+    await apiStep('J2-01 E31（無 token）：BOOKABLE、1 個方案 600、無 questionnaire', async () => {
+      const ctx = unwrap(await orderApi.getBookingContext(request, sitterId), 'E31');
+      expect(ctx.bookability).toBe('BOOKABLE');
+      expect(ctx.plans).toHaveLength(1);
+      expect(ctx.plans?.[0].unitPrice).toBe(600);
+      expect(ctx).not.toHaveProperty('questionnaire');
+      expect(ctx.serverTime).toBeTruthy();
+      expect(e31Calls.length).toBeGreaterThan(0);
+      expect(e31Calls.every((c) => !c.hasAuthorization)).toBe(true);
+      return { ctx, F };
+    });
+
+    // ---- J2-02 送出 → 登入 → 回預約頁 ----
+    await step('J2-02 匿名點送出：導向登入頁並帶 redirect', page, async () => {
+      await page.getByTestId('public-booking-btn-submit').click();
+      await expectLoginRedirectToBooking(page, sitterId);
+      expect(e1Calls).toHaveLength(0);
+    });
+
+    await step(
+      'J2-02 以 owner 登入：回到預約頁，群組與 F–F+2 保留、試算 $ 1,800、cat1 已勾、q1 必填、送出停用',
+      page,
+      async () => {
+        await submitLoginForm(page, owner.email, owner.password);
+        await expect(page).toHaveURL((u) => u.pathname === `/booking/${sitterId}`);
+        await expect(page.getByTestId('public-booking-group-0')).toBeVisible();
+        await expect(page.getByTestId('public-booking-group-0-plan')).toHaveValue(sitter.planId);
+        for (const d of dates) {
+          await expect(await showDate(page, 0, d)).toHaveAttribute('aria-pressed', 'true');
+        }
+        await expect(page.getByTestId('public-booking-estimate-amount')).toHaveText(money(1800));
+        await expect(
+          page.getByTestId(`public-booking-group-0-pet-checkbox-${p.cat1}`)
+        ).toBeChecked();
+        const q1 = page.getByTestId(`public-booking-question-${sitter.questionId}`);
+        await expect(q1).toContainText(Q1_TEXT);
+        await expect(q1).toContainText('必填');
+        await expect(page.getByTestId('public-booking-btn-submit')).toBeDisabled();
+        expect(e1Calls).toHaveLength(0);
+      }
+    );
+
+    await apiStep(
+      'J2-02 E31（owner token）：questionnaire.required=true、含 q1；E1 請求數 0',
+      async () => {
+        const ctx = unwrap(await orderApi.getBookingContext(request, sitterId, owner), 'E31');
+        expect(ctx.questionnaire?.required).toBe(true);
+        expect((ctx.questionnaire?.questions ?? []).map((q) => q.questionId)).toContain(
+          sitter.questionId
+        );
+        expect(e1Calls).toHaveLength(0);
+        return { questionnaire: ctx.questionnaire, e1Requests: e1Calls.length };
+      }
+    );
+
+    await step(
+      'J2-03 填 q1「早晚各一餐」：回覆期限 F 00:00、無緊急提示、送出可按',
+      page,
+      async () => {
+        await page
+          .getByTestId(`public-booking-question-${sitter.questionId}`)
+          .getByRole('textbox')
+          .fill(Q1_ANSWER);
+        await expect(page.getByTestId('public-booking-review-expires-at')).toHaveText(
+          `保母需於 ${F.replace(/-/g, '/')} 00:00 前回覆，逾時將自動取消`
+        );
+        await expect(page.getByTestId('public-booking-urgent-hint')).toHaveCount(0);
+        await expect(page.getByTestId('public-booking-btn-submit')).toBeEnabled();
+      }
+    );
+
+    let orderId = '';
+    await step(
+      'J2-04 點送出：導向 /owner/orders/{O}、待評估、無付款區塊、可撤回',
+      page,
+      async () => {
+        await page.getByTestId('public-booking-btn-submit').click();
+        await expect(page).toHaveURL(/\/owner\/orders\/[^/]+$/);
+        orderId = page.url().split('/').pop() ?? '';
+        await expect(page.getByTestId('order-status-badge')).toHaveText('待評估');
+        await expect(page.getByTestId('payment-amount')).toHaveCount(0);
+        await expect(page.getByTestId('proof-submit-btn')).toHaveCount(0);
+        await expect(page.getByTestId('owner-order-detail-btn-withdraw')).toBeVisible();
+        return { orderId };
+      }
+    );
+
+    const e1 = await apiStep(
+      'J2-04 頁面發出的 E1 恰 1 次（key、body、201 回應）；E2 / E10',
+      async () => {
+        const call = await expectSingleCall(e1Calls, 'E1', 201);
+        expect(call.idempotencyKey).toBeTruthy();
+        expect(call.requestBody).toEqual(createBody(p, sitter));
+        expect(call.requestBody).not.toHaveProperty('ownerId');
+        const res = await callBody<Record<string, unknown>>(call);
+        expect(res).toMatchObject({
+          orderId,
+          status: 'PENDING',
+          baseAmount: 1800,
+          questionnaireStatus: 'COMPLETED'
+        });
+        isoEq(res.reviewExpiresAt as string, taipeiMidnightMs(F));
+        const detail = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(detail.status).toBe('PENDING');
+        expect(detail.payments ?? []).toEqual([]);
+        expect(detail).not.toHaveProperty('quote');
+        expect(detail.allowedActions).toContain('WITHDRAW');
+        const payments = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(payments).toEqual([]);
+        return {
+          key: call.idempotencyKey as string,
+          body: call.requestBody as CreateOrderRequest,
+          evidence: { request: call.requestBody, response: res, e2: detail, e10: payments }
+        };
+      }
+    );
+
+    await apiStep(
+      'J2-05 inspect：ORDER_CREATED、NEW_BOOKING_REQUEST（Email 應寄）、3 個 PENDING 行程；通知、我的最愛、列表',
+      async () => {
+        const ins = await awaitEmailSuppressed(request, orderId, ['NEW_BOOKING_REQUEST']);
+        const created = ins.orderLogs.filter((l) => l.actionType === 'ORDER_CREATED');
+        expect(created).toHaveLength(1);
+        expect(created[0]).toMatchObject({ operatorRole: 'OWNER', operatorUserId: owner.userId });
+        expect(created[0].payload).toMatchObject({
+          baseAmount: 1800,
+          groupCount: 1,
+          visitCount: 3,
+          questionnaireStatus: 'COMPLETED'
+        });
+        expect(created[0].payload).not.toHaveProperty('questionnaireExemptReason');
+        const nbr = ins.notifications.filter((n) => n.type === 'NEW_BOOKING_REQUEST');
+        expect(nbr).toHaveLength(1);
+        expect(nbr[0]).toMatchObject({
+          recipientUserId: sitterId,
+          recipientRole: 'SITTER',
+          mandatory: false,
+          emailStatus: 'SUPPRESSED_TEST'
+        });
+        const visits = [...ins.fulfill.visits].sort((a, b) =>
+          a.serviceDate.localeCompare(b.serviceDate)
+        );
+        expect(visits.map((v) => v.serviceDate)).toEqual(dates);
+        expect(visits.every((v) => v.planId === sitter.planId && v.status === 'PENDING')).toBe(
+          true
+        );
+        const noti = await awaitNotification(request, sitter.account, {
+          type: 'NEW_BOOKING_REQUEST',
+          role: 'SITTER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(noti.title).toBe('新預約申請');
+        expect(noti.linkUrl).toBe(`/sitter/orders/${orderId}`);
+        const favRes = await request.get('/api/owner/favorites', { headers: apiAuthed(owner) });
+        expect(favRes.ok()).toBe(true);
+        const favJson = (await favRes.json()) as unknown;
+        const favorites = (
+          Array.isArray(favJson) ? favJson : ((favJson as { data?: unknown[] }).data ?? [])
+        ) as { sitterId: string }[];
+        expect(favorites.filter((f) => f.sitterId === sitterId)).toHaveLength(1);
+        const e3 = await pollUntil(
+          () => orderApi.listOrders(request, owner, { tab: 'EVALUATING' }),
+          (r) => r.ok && r.body.totalElements === 1
+        );
+        const e4 = await pollUntil(
+          () => orderApi.listOrders(request, sitter.account, { tab: 'EVALUATING' }),
+          (r) => r.ok && r.body.totalElements === 1
+        );
+        return {
+          orderLogs: ins.orderLogs,
+          notifications: ins.notifications,
+          visits,
+          sitterNotification: noti,
+          favorites,
+          e3Total: e3.body.totalElements,
+          e4Total: e4.body.totalElements
+        };
+      }
+    );
+
+    await apiStep('J2-E2 同 key + 同 body 重送 E1 → 201 同 orderId，不建第二張', async () => {
+      const replay = await orderApi.createOrder(request, owner, e1.body, e1.key);
+      expect(replay.status).toBe(201);
+      expect(replay.body.orderId).toBe(orderId);
+      const e3 = unwrap(await orderApi.listOrders(request, owner, { tab: 'EVALUATING' }), 'E3');
+      expect(e3.totalElements).toBe(1);
+      const ins = await inspectOrder(request, orderId);
+      expect(countLogs(ins, 'ORDER_CREATED')).toBe(1);
+      expect(countNotifications(ins, 'NEW_BOOKING_REQUEST')).toBe(1);
+      return { replay: replay.body, e3Total: e3.totalElements };
+    });
+
+    await apiStep('J2-E3 sitterB 呼叫 E5、E6 → 皆 403 FORBIDDEN，訂單不變', async () => {
+      const e5 = await orderApi.getEvaluation(request, sitterB.account, orderId);
+      expectApiError(e5, 403, 'FORBIDDEN');
+      const e6 = await orderApi.quoteOrder(request, sitterB.account, orderId, {
+        expectedAmount: 1800
+      });
+      expectApiError(e6, 403, 'FORBIDDEN');
+      const detail = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+      expect(detail.status).toBe('PENDING');
+      expect(unwrap(await orderApi.listPayments(request, owner, orderId), 'E10')).toEqual([]);
+      expect(countLogs(await inspectOrder(request, orderId), 'ORDER_QUOTED')).toBe(0);
+      return { e5: statusAndCode(e5), e6: statusAndCode(e6), status: detail.status };
+    });
+
+    // ---- J2-06 保母評估 ----
+    const sitterPage = await openBrowserAs(browser, sitter.account);
+    const sitterNav = trackDocumentNavigations(sitterPage);
+    await step(
+      'J2-06 保母從評估中分頁點進訂單：行程、方案、單價、問卷答案、可報價 / 婉拒',
+      sitterPage,
+      async () => {
+        await sitterPage.goto('/sitter/orders');
+        await sitterPage.getByTestId('sitter-orders-tab-evaluating').click();
+        await sitterPage.getByTestId(`sitter-order-card-${orderId}`).click();
+        await expect(sitterPage).toHaveURL((u) => u.pathname === `/sitter/orders/${orderId}`);
+        const detail = sitterPage.getByTestId('sitter-order-detail');
+        for (const d of dates) await expect(detail).toContainText(d);
+        await expect(detail).toContainText('每日 1 次');
+        await expect(detail).toContainText('到府貓咪照護');
+        await expect(detail).toContainText(money(600));
+        await expect(detail).toContainText(money(1800));
+        await expect(detail).toContainText('旅程飼主');
+        await expect(sitterPage.getByTestId(`sitter-order-eval-pet-${p.cat1}`)).toBeVisible();
+        await expect(sitterPage.getByTestId('sitter-order-eval-review-expires-at')).toContainText(
+          `${F} 00:00`
+        );
+        const answers = sitterPage.getByTestId('sitter-order-eval-questionnaire-answers');
+        await expect(answers).toContainText(Q1_TEXT);
+        await expect(answers).toContainText(Q1_ANSWER);
+        await expect(answers.locator('button, input, textarea, select')).toHaveCount(0);
+        await expect(sitterPage.getByTestId('sitter-order-eval-regular-badge')).toHaveCount(0);
+        await expect(sitterPage.getByTestId('sitter-order-eval-precheck-banner')).toHaveCount(0);
+        for (const id of [
+          'sitter-order-eval-btn-quote-original',
+          'sitter-order-eval-btn-quote-adjust',
+          'sitter-order-eval-btn-decline'
+        ]) {
+          await expect(sitterPage.getByTestId(id)).toBeEnabled();
+        }
+        await expect(sitterPage.getByTestId(/checklist/)).toHaveCount(0);
+      }
+    );
+
+    await apiStep('J2-06 E4 評估中含 {O}；E5 200（問卷、precheck 全 false、可調價）', async () => {
+      const e4 = unwrap(
+        await orderApi.listOrders(request, sitter.account, { tab: 'EVALUATING' }),
+        'E4'
+      );
+      expect(e4.content.map((c) => c.orderId)).toContain(orderId);
+      const ev = unwrap(await orderApi.getEvaluation(request, sitter.account, orderId), 'E5');
+      expect(ev).toMatchObject({
+        status: 'PENDING',
+        baseAmount: 1800,
+        owner: { displayName: '旅程飼主' },
+        isRegularOwner: false,
+        questionnaire: { status: 'COMPLETED' },
+        precheck: {
+          subscriptionLocked: false,
+          quotaReached: false,
+          payoutAccountMissing: false,
+          reviewExpired: false,
+          planAllowsAdjustment: true
+        }
+      });
+      expect(ev.groups?.[0].unitPrice).toBe(600);
+      expect(ev.groups?.[0].pets[0].petId).toBe(p.cat1);
+      expect(ev.questionnaire?.answers).toHaveLength(1);
+      expect(ev.questionnaire?.answers?.[0]).toMatchObject({
+        questionText: Q1_TEXT,
+        answer: Q1_ANSWER
+      });
+      return ev;
+    });
+
+    // ---- J2-07 PRO 調價報價 ----
+    const e6Calls = trackApiCalls(sitterPage, 'POST', `/api/orders/${orderId}/quote`);
+    const navBeforeQuote = sitterNav.count;
+    await step(
+      'J2-07 調價：加價 300、折扣 100、原因；送出後原頁就地渲染為待付款、報價鈕消失、不 reload',
+      sitterPage,
+      async () => {
+        await sitterPage.getByTestId('sitter-order-eval-btn-quote-adjust').click();
+        await sitterPage.getByTestId('sitter-order-eval-input-surcharge').fill('300');
+        await sitterPage.getByTestId('sitter-order-eval-input-discount').fill('100');
+        await sitterPage
+          .getByTestId('sitter-order-eval-input-pricing-notes')
+          .fill('車馬費；首次優惠');
+        await expect(sitterPage.getByText(/飼主會看到/)).toBeVisible();
+        await sitterPage.getByTestId('sitter-order-eval-btn-quote-submit').click();
+        await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('待付款');
+        for (const id of [
+          'sitter-order-eval-btn-quote-original',
+          'sitter-order-eval-btn-quote-adjust',
+          'sitter-order-eval-btn-quote-submit',
+          'sitter-order-eval-input-surcharge',
+          'sitter-order-eval-input-discount'
+        ]) {
+          await expect(sitterPage.getByTestId(id)).toHaveCount(0);
+        }
+        await expect(sitterPage).toHaveURL((u) => u.pathname === `/sitter/orders/${orderId}`);
+        expect(sitterNav.count - navBeforeQuote).toBe(0);
+        return { documentNavigations: sitterNav.count - navBeforeQuote };
+      }
+    );
+
+    const quote = await apiStep(
+      'J2-07 頁面發出的 E6 恰 1 次（key、body）；回應 2000、dueAt / escalateAt 依 baseline §5',
+      async () => {
+        const call = await expectSingleCall(e6Calls, 'E6', 200);
+        expect(call.idempotencyKey).toBeTruthy();
+        expect(call.requestBody).toEqual({
+          expectedAmount: 1800,
+          surchargeAmount: 300,
+          discountAmount: 100,
+          pricingNotes: '車馬費；首次優惠'
+        });
+        expect(call.requestBody).not.toHaveProperty('sitterId');
+        const res = await callBody<{
+          status: string;
+          totalAmount: number;
+          quotedAt: string;
+          payment: { paymentId: string; amount: number; dueAt: string; escalateAt: string };
+        }>(call);
+        expect(res).toMatchObject({
+          status: 'PENDING_PAYMENT',
+          baseAmount: 1800,
+          surchargeAmount: 300,
+          discountAmount: 100,
+          totalAmount: 2000,
+          payment: { amount: 2000 }
+        });
+        expect(res.quotedAt).toBeTruthy();
+        const f0 = taipeiMidnightMs(F);
+        const due = Math.max(f0 - 24 * 3600_000, Date.parse(res.quotedAt) + 2 * 3600_000);
+        const esc = Math.max(f0, due) + 2 * 3600_000;
+        isoEq(res.payment.dueAt, due);
+        isoEq(res.payment.escalateAt, esc);
+        isoEq(res.payment.dueAt, Date.parse(`${addDaysYmd(F, -2)}T16:00:00Z`));
+        isoEq(res.payment.escalateAt, Date.parse(`${addDaysYmd(F, -1)}T18:00:00Z`));
+        return {
+          paymentId: res.payment.paymentId,
+          dueAt: res.payment.dueAt,
+          evidence: { request: call.requestBody, response: res }
+        };
+      }
+    );
+    const P = quote.paymentId;
+
+    await apiStep(
+      'J2-08 inspect：ORDER_QUOTED、QUOTE_SENT（Email 應寄）、INITIAL UNPAID；飼主通知內文',
+      async () => {
+        const ins = await awaitEmailSuppressed(request, orderId, ['QUOTE_SENT']);
+        const quoted = ins.orderLogs.filter((l) => l.actionType === 'ORDER_QUOTED');
+        expect(quoted).toHaveLength(1);
+        expect(quoted[0]).toMatchObject({ operatorRole: 'SITTER', operatorUserId: sitterId });
+        expect(quoted[0].payload).toMatchObject({
+          baseAmount: 1800,
+          surchargeAmount: 300,
+          discountAmount: 100,
+          totalAmount: 2000,
+          pricingNotes: '車馬費；首次優惠',
+          paymentId: P,
+          reminderMerged: false
+        });
+        expect(countNotifications(ins, 'QUOTE_SENT')).toBe(1);
+        expect(countNotifications(ins, 'QUOTE_SENT_WITH_PAYMENT_REMINDER')).toBe(0);
+        expect(ins.notifications.find((n) => n.type === 'QUOTE_SENT')).toMatchObject({
+          recipientUserId: owner.userId,
+          mandatory: false,
+          emailStatus: 'SUPPRESSED_TEST'
+        });
+        expect(ins.payments).toHaveLength(1);
+        expect(ins.payments[0]).toMatchObject({
+          paymentId: P,
+          direction: 'CHARGE',
+          purpose: 'INITIAL',
+          amount: 2000,
+          status: 'UNPAID'
+        });
+        expect(ins.payments[0].remindAt).toBeTruthy();
+        expect(ins.payments[0]).not.toHaveProperty('remindedAt');
+        expect(ins.totalAmount).toBe(2000);
+        const noti = await awaitNotification(request, owner, {
+          type: 'QUOTE_SENT',
+          role: 'OWNER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(noti.content).toBe(`保母已報價 $ 2,000，請於 ${tpe(quote.dueAt)} 前完成付款`);
+        expect(noti.linkUrl).toBe(`/owner/orders/${orderId}`);
+        return { orderLogs: quoted, payments: ins.payments, ownerNotification: noti };
+      }
+    );
+
+    await step(
+      'J2-09 goBack 回列表（不 reload）：卡片已為待付款、仍在評估中分頁；再點進訂單無報價元件，報價明細 $ 2,000',
+      sitterPage,
+      async () => {
+        const before = sitterNav.count;
+        await sitterPage.goBack();
+        await expect(sitterPage).toHaveURL((u) => u.pathname === '/sitter/orders');
+        await expect(sitterPage.getByTestId('sitter-orders-tab-evaluating')).toHaveAttribute(
+          'aria-selected',
+          'true'
+        );
+        const card = sitterPage.getByTestId(`sitter-order-card-${orderId}`);
+        await expect(card.getByTestId('order-status-badge')).toHaveText('待付款');
+        expect(sitterNav.count - before).toBe(0);
+        await card.click();
+        await expect(sitterPage).toHaveURL((u) => u.pathname === `/sitter/orders/${orderId}`);
+        await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('待付款');
+        for (const id of [
+          'sitter-order-eval-btn-quote-original',
+          'sitter-order-eval-btn-quote-adjust',
+          'sitter-order-eval-btn-quote-submit',
+          'sitter-order-eval-input-surcharge',
+          'sitter-order-eval-input-discount',
+          'sitter-order-eval-input-pricing-notes'
+        ]) {
+          await expect(sitterPage.getByTestId(id)).toHaveCount(0);
+        }
+        const breakdown = sitterPage.getByTestId('owner-order-detail-quote-breakdown');
+        await expect(breakdown.getByTestId('order-detail-quote-original-total')).toContainText(
+          money(2000)
+        );
+        await expect(breakdown.getByTestId('order-detail-quote-current-total')).toHaveText(
+          money(2000)
+        );
+        await expect(
+          sitterPage.locator('[data-testid^="order-detail-quote-modification-"]')
+        ).toHaveCount(0);
+        return { documentNavigationsOnGoBack: sitterNav.count - before };
+      }
+    );
+
+    await apiStep(
+      'J2-09 sitter E2 報價明細與 SITTER 專屬欄位；新 key E6 → 409；E10 / ORDER_QUOTED 不變',
+      async () => {
+        const d = unwrap(await orderApi.getOrderDetail(request, sitter.account, orderId), 'E2');
+        expect(d.quote?.original.totalAmount).toBe(2000);
+        expect(d.quote?.adjustments ?? []).toEqual([]);
+        expect(d.quote?.totalAmount).toBe(2000);
+        expect(d.sitterTier).toBe('PRO');
+        expect(d.modificationPricingMode).toBe('CUSTOM_ALLOWED');
+        expect(d.groups?.[0]).not.toHaveProperty('bookableFrom');
+        expect(d.groups?.[0]).not.toHaveProperty('bookableTo');
+        const e6 = await orderApi.quoteOrder(request, sitter.account, orderId, {
+          expectedAmount: 1800
+        });
+        expectApiError(e6, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'PENDING_PAYMENT' });
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays).toHaveLength(1);
+        expect(pays[0]).toMatchObject({ paymentId: P, amount: 2000 });
+        expect(countLogs(await inspectOrder(request, orderId), 'ORDER_QUOTED')).toBe(1);
+        return { quote: d.quote, sitterTier: d.sitterTier, e6: e6.error, e10: pays };
+      }
+    );
+
+    // ---- J2-10 飼主看付款區塊 ----
+    await step(
+      'J2-10 飼主訂單頁：報價明細三段、付款區塊 $ 2,000 待付款、帳號快照、期限、尚未上傳憑證',
+      page,
+      async () => {
+        await page.goto(`/owner/orders/${orderId}`);
+        const breakdown = page.getByTestId('owner-order-detail-quote-breakdown');
+        await expect(breakdown).toContainText(money(1800));
+        await expect(breakdown).toContainText(money(300));
+        await expect(breakdown).toContainText(money(100));
+        await expect(breakdown).toContainText('原因：車馬費；首次優惠');
+        await expect(breakdown.getByTestId('order-detail-quote-original-total')).toContainText(
+          money(2000)
+        );
+        await expect(page.locator('[data-testid^="order-detail-quote-modification-"]')).toHaveCount(
+          0
+        );
+        await expect(breakdown.getByTestId('order-detail-quote-current-total')).toHaveText(
+          money(2000)
+        );
+        const block = page.getByTestId(`payment-block-${P}`);
+        await expect(block.getByTestId('payment-amount')).toHaveText(money(2000));
+        await expect(block.getByTestId('payment-status')).toHaveText('待付款');
+        const snap = block.getByTestId('payment-account-snapshot');
+        for (const v of ['812', '台北分行', '12345678901', '王小明']) {
+          await expect(snap).toContainText(v);
+        }
+        await expect(block.getByTestId('payment-due-at')).toContainText(tpe(quote.dueAt));
+        await expect(block.getByTestId('submission-history')).toContainText('尚未上傳憑證');
+        await expect(block).not.toContainText('總額');
+        await expect(page.getByTestId('order-total-amount')).toHaveCount(0);
+        await expect(page.getByTestId('owner-order-detail-btn-withdraw')).toBeVisible();
+      }
+    );
+
+    await apiStep(
+      'J2-10 owner E2 quote.original / 無 SITTER 欄位 / 可撤回；E10 INITIAL UNPAID 快照、只能 UPLOAD',
+      async () => {
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('PENDING_PAYMENT');
+        expect(d.baseAmount).toBe(1800);
+        expect(d.quote?.original).toEqual({
+          baseAmount: 1800,
+          surchargeAmount: 300,
+          discountAmount: 100,
+          pricingNotes: '車馬費；首次優惠',
+          totalAmount: 2000,
+          quotedAt: expect.any(String)
+        });
+        expect(d.quote?.adjustments ?? []).toEqual([]);
+        expect(d.quote?.totalAmount).toBe(2000);
+        expect(d).not.toHaveProperty('sitterTier');
+        expect(d).not.toHaveProperty('modificationPricingMode');
+        expect(d.groups?.[0]).not.toHaveProperty('bookableFrom');
+        expect(d.groups?.[0]).not.toHaveProperty('bookableTo');
+        expect(d.allowedActions).toContain('WITHDRAW');
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays).toHaveLength(1);
+        expect(pays[0]).toMatchObject({
+          direction: 'CHARGE',
+          purpose: 'INITIAL',
+          method: 'OFFLINE_TRANSFER',
+          amount: 2000,
+          status: 'UNPAID',
+          accountSnapshot: DEFAULT_PAYOUT_ACCOUNT,
+          allowedActions: ['UPLOAD']
+        });
+        expect(pays[0]).not.toHaveProperty('currentSubmissionId');
+        return { e2: d, e10: pays };
+      }
+    );
+
+    // ---- J2-E4 owner2 越權 ----
+    await apiStep('J2-E4 owner2 呼叫 E2、E10、E11 → 皆 403 FORBIDDEN', async () => {
+      const e2 = await orderApi.getOrderDetail(request, owner2, orderId);
+      expectApiError(e2, 403, 'FORBIDDEN');
+      const e10 = await orderApi.listPayments(request, owner2, orderId);
+      expectApiError(e10, 403, 'FORBIDDEN');
+      const e11 = await orderApi.submitPaymentProof(request, owner2, orderId, P, {
+        lastFive: '99999',
+        file: pngUpload()
+      });
+      expectApiError(e11, 403, 'FORBIDDEN');
+      return { e2: statusAndCode(e2), e10: statusAndCode(e10), e11: statusAndCode(e11) };
+    });
+    const owner2Page = await openBrowserAs(browser, owner2);
+    await step(
+      'J2-E4 owner2 以 UI 開啟 /owner/orders/{O}：顯示「無權限操作此訂單」',
+      owner2Page,
+      async () => {
+        await owner2Page.goto(`/owner/orders/${orderId}`);
+        await expect(owner2Page.getByText('無權限操作此訂單')).toBeVisible();
+      }
+    );
+    await apiStep('J2-E4 越權後資料不變：owner E10 仍 UNPAID、E12 []', async () => {
+      const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+      expect(pays[0].status).toBe('UNPAID');
+      const subs = unwrap(await orderApi.listSubmissions(request, owner, orderId, P), 'E12');
+      expect(subs).toEqual([]);
+      return { e10: pays, e12: subs };
+    });
+    await owner2Page.context().close();
+
+    // ---- J2-11 飼主上傳憑證 ----
+    const e11Calls = trackApiCalls(
+      page,
+      'POST',
+      `/api/orders/${orderId}/payments/${P}/submissions`
+    );
+    let X = '';
+    await step(
+      'J2-11 飼主上傳憑證（後五碼 12345、約 200 KB PNG）：待核對、憑證列出現、訂單仍待付款',
+      page,
+      async () => {
+        const block = page.getByTestId(`payment-block-${P}`);
+        await block.getByTestId('proof-disclaimer-checkbox').check();
+        await block.getByTestId('proof-last5-input').fill('12345');
+        await block.getByTestId('proof-file-input').setInputFiles(pngUpload());
+        await block.getByTestId('proof-submit-btn').click();
+        await expect(block.getByTestId('proof-submit-btn')).toHaveCount(0);
+        await expect(block.getByTestId('payment-status')).toHaveText('待核對');
+        await expect.poll(() => e11Calls.length).toBe(1);
+        X = (await callBody<{ submissionId: string }>(e11Calls[0])).submissionId;
+        const item = block.getByTestId(`submission-history-item-${X}`);
+        await expect(item).toContainText('12345');
+        await expect(item).toContainText('待核對');
+        await expect(page.getByTestId('order-status-badge')).toHaveText('待付款');
+        return { submissionId: X };
+      }
+    );
+    await step('J2-11 reload 後撤回鈕消失、顯示無法撤回說明', page, async () => {
+      await page.reload();
+      await expect(page.getByTestId('order-status-badge')).toHaveText('待付款');
+      await expect(page.getByTestId('owner-order-detail-btn-withdraw')).toHaveCount(0);
+      await expect(page.getByTestId('owner-order-detail-withdraw-blocked-message')).toHaveText(
+        '已上傳付款憑證，無法撤回；如需取消請與保母聯繫'
+      );
+    });
+    await apiStep(
+      'J2-11 頁面發出的 E11 恰 1 次（multipart、key）；E10 SUBMITTED、E12 1 筆、E2 不可撤回',
+      async () => {
+        const call = await expectSingleCall(e11Calls, 'E11', 201);
+        expect(call.idempotencyKey).toBeTruthy();
+        const res = await callBody<Record<string, unknown>>(call);
+        expect(res).toMatchObject({ submissionId: X, paymentId: P, paymentStatus: 'SUBMITTED' });
+        expect(res.submittedAt).toBeTruthy();
+        expect(res).not.toHaveProperty('url');
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays[0]).toMatchObject({ status: 'SUBMITTED', currentSubmissionId: X });
+        const subs = unwrap(await orderApi.listSubmissions(request, owner, orderId, P), 'E12');
+        expect(subs).toHaveLength(1);
+        expect(subs[0]).toMatchObject({ status: 'SUBMITTED', lastFive: '12345' });
+        expect(subs[0].disclaimerAgreedAt).toBeTruthy();
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('PENDING_PAYMENT');
+        expect(d.allowedActions ?? []).not.toContain('WITHDRAW');
+        return { response: res, e10: pays, e12: subs, allowedActions: d.allowedActions };
+      }
+    );
+
+    await apiStep(
+      'J2-12 inspect：PAYMENT_PROOF_SUBMITTED log 與通知（Email 應寄）；保母通知連結',
+      async () => {
+        const ins = await awaitEmailSuppressed(request, orderId, ['PAYMENT_PROOF_SUBMITTED']);
+        const logs = ins.orderLogs.filter((l) => l.actionType === 'PAYMENT_PROOF_SUBMITTED');
+        expect(logs).toHaveLength(1);
+        expect(logs[0].operatorRole).toBe('OWNER');
+        expect(logs[0].payload).toMatchObject({
+          paymentId: P,
+          purpose: 'INITIAL',
+          submissionId: X,
+          lastFive: '12345'
+        });
+        const n = ins.notifications.filter((x) => x.type === 'PAYMENT_PROOF_SUBMITTED');
+        expect(n).toHaveLength(1);
+        expect(n[0]).toMatchObject({
+          recipientUserId: sitterId,
+          recipientRole: 'SITTER',
+          mandatory: false,
+          emailStatus: 'SUPPRESSED_TEST'
+        });
+        const noti = await awaitNotification(request, sitter.account, {
+          type: 'PAYMENT_PROOF_SUBMITTED',
+          role: 'SITTER',
+          predicate: (x) => x.linkUrl.includes(orderId)
+        });
+        expect(noti.linkUrl).toBe(`/sitter/orders/${orderId}`);
+        return { logs, notifications: n, sitterNotification: noti };
+      }
+    );
+
+    await apiStep(
+      'J2-E5 已上傳後 owner E8、sitter E9 → 409 PAYMENT_ALREADY_SUBMITTED，資料不變',
+      async () => {
+        const e8 = await orderApi.withdrawOrder(request, owner, orderId, {
+          expectedStatus: 'PENDING_PAYMENT'
+        });
+        expectApiError(e8, 409, 'PAYMENT_ALREADY_SUBMITTED');
+        const e9 = await orderApi.sitterCancelOrder(request, sitter.account, orderId, '臨時有事');
+        expectApiError(e9, 409, 'PAYMENT_ALREADY_SUBMITTED');
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('PENDING_PAYMENT');
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays[0].status).toBe('SUBMITTED');
+        const ins = await inspectOrder(request, orderId);
+        expect(ins.fulfill.visits.every((v) => v.status === 'PENDING')).toBe(true);
+        for (const t of ['ORDER_WITHDRAWN', 'ORDER_CANCELLED_BY_SITTER']) {
+          expect(countLogs(ins, t)).toBe(0);
+        }
+        expect(
+          ins.notifications.filter((n) =>
+            /^(BOOKING_WITHDRAWN|SITTER_CANCELLED)/.test(n.type ?? '')
+          )
+        ).toHaveLength(0);
+        return { e8: statusAndCode(e8), e9: statusAndCode(e9) };
+      }
+    );
+
+    await apiStep('J2-E6 owner E14、sitterB E14 → 皆 403 FORBIDDEN，仍 SUBMITTED', async () => {
+      const a = await orderApi.verifyPayment(request, owner, orderId, P, X);
+      expectApiError(a, 403, 'FORBIDDEN');
+      const b = await orderApi.verifyPayment(request, sitterB.account, orderId, P, X);
+      expectApiError(b, 403, 'FORBIDDEN');
+      const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+      expect(pays[0].status).toBe('SUBMITTED');
+      expect(countLogs(await inspectOrder(request, orderId), 'PAYMENT_VERIFIED')).toBe(0);
+      return { owner: statusAndCode(a), sitterB: statusAndCode(b) };
+    });
+
+    // ---- J2-13 保母檢視憑證 ----
+    await step(
+      'J2-13 保母訂單頁：付款 $ 2,000、憑證圖載入、可確認 / 駁回、取消鈕不出現並提示先核對',
+      sitterPage,
+      async () => {
+        await sitterPage.goto(`/sitter/orders/${orderId}`);
+        const block = sitterPage.getByTestId(`payment-block-${P}`);
+        await expect(block.getByTestId('payment-amount')).toHaveText(money(2000));
+        await expect(block.getByTestId(`submission-history-item-${X}`)).toContainText('12345');
+        await block
+          .getByTestId(`submission-history-image-${X}`)
+          .getByRole('button', { name: '檢視憑證' })
+          .click();
+        await expect(
+          block.getByTestId(`submission-history-image-${X}`).locator('img')
+        ).toBeVisible();
+        await expect(block.getByTestId('btn-verify-payment')).toBeEnabled();
+        await expect(block.getByTestId('btn-reject-payment')).toBeEnabled();
+        await expect(sitterPage.getByTestId('sitter-order-detail-btn-cancel')).toHaveCount(0);
+        await expect(sitterPage.getByTestId('sitter-order-cancel-blocked-message')).toHaveText(
+          '飼主已上傳付款憑證，請先核對或駁回'
+        );
+        await expect(sitterPage.getByTestId('sitter-order-cancel-blocked-link')).toBeVisible();
+      }
+    );
+    await expectSignedPaymentProof(
+      sitterPage.getByTestId(`payment-block-${P}`),
+      X,
+      'J2-13 憑證 <img> 為私有物件簽名網址、naturalWidth > 0、去 query 403'
+    );
+    await apiStep(
+      'J2-13 E13 簽名網址（storage.googleapis.com、payment-proofs/、X-Goog-Expires=300）；去 query 403；E10 / E2 動作',
+      async () => {
+        const r = unwrap(await orderApi.getProofUrl(request, sitter.account, orderId, P, X), 'E13');
+        const url = new URL(r.url);
+        expect(url.host).toBe('storage.googleapis.com');
+        expect(url.pathname).toContain('payment-proofs/');
+        expect(url.searchParams.get('X-Goog-Expires')).toBe('300');
+        expect(r.expiresAt).toBeTruthy();
+        const unsigned = await request.get(`${url.origin}${url.pathname}`);
+        expect(unsigned.status()).toBe(403);
+        const pays = unwrap(await orderApi.listPayments(request, sitter.account, orderId), 'E10');
+        expect(pays[0].allowedActions).toEqual(expect.arrayContaining(['VERIFY', 'REJECT']));
+        const d = unwrap(await orderApi.getOrderDetail(request, sitter.account, orderId), 'E2');
+        expect(d.allowedActions ?? []).not.toContain('SITTER_CANCEL');
+        return {
+          proofUrl: {
+            host: url.host,
+            path: url.pathname,
+            expires: url.searchParams.get('X-Goog-Expires')
+          },
+          expiresAt: r.expiresAt,
+          unsignedStatus: unsigned.status(),
+          paymentActions: pays[0].allowedActions,
+          orderActions: d.allowedActions
+        };
+      }
+    );
+
+    // ---- J2-14 保母確認 ----
+    const e14Calls = trackApiCalls(
+      sitterPage,
+      'POST',
+      `/api/orders/${orderId}/payments/${P}/verify`
+    );
+    const navBeforeVerify = sitterNav.count;
+    await step(
+      'J2-14 點確認收款：付款 / 憑證已確認、訂單已確認、按鈕消失、不 reload',
+      sitterPage,
+      async () => {
+        const block = sitterPage.getByTestId(`payment-block-${P}`);
+        await block.getByTestId('btn-verify-payment').click();
+        await expect(block.getByTestId('payment-status')).toHaveText('已確認');
+        await expect(block.getByTestId(`submission-history-item-${X}`)).toContainText('已確認');
+        await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已確認');
+        await expect(block.getByTestId('btn-verify-payment')).toHaveCount(0);
+        await expect(block.getByTestId('btn-reject-payment')).toHaveCount(0);
+        expect(sitterNav.count - navBeforeVerify).toBe(0);
+      }
+    );
+    await apiStep(
+      'J2-14 頁面發出的 E14 恰 1 次（key、body）；E10 VERIFIED、E12 ACCEPTED',
+      async () => {
+        const call = await expectSingleCall(e14Calls, 'E14', 200);
+        expect(call.idempotencyKey).toBeTruthy();
+        expect(call.requestBody).toEqual({ submissionId: X });
+        const res = await callBody<Record<string, unknown>>(call);
+        expect(res).toEqual({ paymentId: P, paymentStatus: 'VERIFIED', orderStatus: 'CONFIRMED' });
+        const pays = unwrap(await orderApi.listPayments(request, sitter.account, orderId), 'E10');
+        expect(pays[0].status).toBe('VERIFIED');
+        expect(pays[0].verifiedAt).toBeTruthy();
+        const subs = unwrap(
+          await orderApi.listSubmissions(request, sitter.account, orderId, P),
+          'E12'
+        );
+        expect(subs[0].status).toBe('ACCEPTED');
+        expect(subs[0].verifiedAt).toBe(subs[0].reviewedAt);
+        return { response: res, e10: pays, e12: subs };
+      }
+    );
+
+    await apiStep(
+      'J2-15 inspect：PAYMENT_VERIFIED（transitions）、ORDER_ACTIVATED ×2（Email 應寄）；雙方通知；列表分頁',
+      async () => {
+        const ins = await awaitEmailSuppressed(request, orderId, ['ORDER_ACTIVATED']);
+        const v = ins.orderLogs.filter((l) => l.actionType === 'PAYMENT_VERIFIED');
+        expect(v).toHaveLength(1);
+        expect(v[0].operatorRole).toBe('SITTER');
+        expect(v[0].payload).toMatchObject({ purpose: 'INITIAL', submissionId: X, amount: 2000 });
+        expect(v[0].payload?.confirmedAt).toBeTruthy();
+        expect(countTransitions(v[0], 'PAYMENT', 'SUBMITTED', 'VERIFIED')).toBe(1);
+        expect(countTransitions(v[0], 'SUBMISSION', 'SUBMITTED', 'ACCEPTED')).toBe(1);
+        expect(countTransitions(v[0], 'ORDER', 'PENDING_PAYMENT', 'CONFIRMED')).toBe(1);
+        const act = ins.notifications.filter((n) => n.type === 'ORDER_ACTIVATED');
+        expect(act).toHaveLength(2);
+        expect(act.map((n) => n.recipientUserId).sort()).toEqual([owner.userId, sitterId].sort());
+        expect(act.every((n) => !n.mandatory && n.emailStatus === 'SUPPRESSED_TEST')).toBe(true);
+        expect(ins.payments[0].status).toBe('VERIFIED');
+        expect(ins.payments[0].verifiedAt).toBeTruthy();
+        const no = await awaitNotification(request, owner, {
+          type: 'ORDER_ACTIVATED',
+          role: 'OWNER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        const ns = await awaitNotification(request, sitter.account, {
+          type: 'ORDER_ACTIVATED',
+          role: 'SITTER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(`${no.title}${no.content}`).toContain('訂單啟動成功');
+        expect(`${ns.title}${ns.content}`).toContain('訂單啟動成功');
+        for (const acc of [owner, sitter.account]) {
+          const active = unwrap(
+            await orderApi.listOrders(request, acc, { tab: 'ACTIVE' }),
+            'E3/E4'
+          );
+          expect(active.content.map((c) => c.orderId)).toContain(orderId);
+          const ev = unwrap(
+            await orderApi.listOrders(request, acc, { tab: 'EVALUATING' }),
+            'E3/E4'
+          );
+          expect(ev.content.map((c) => c.orderId)).not.toContain(orderId);
+        }
+        return { paymentVerified: v[0], orderActivated: act, ownerNoti: no, sitterNoti: ns };
+      }
+    );
+
+    await step(
+      'J2-16 飼主頁：已確認、無撤回 / 上傳、有申請變更、無查看進行中變更',
+      page,
+      async () => {
+        await page.goto(`/owner/orders/${orderId}`);
+        await expect(page.getByTestId('order-status-badge')).toHaveText('已確認');
+        await expect(page.getByTestId('owner-order-detail-btn-withdraw')).toHaveCount(0);
+        await expect(page.getByTestId('owner-order-detail-withdraw-blocked-message')).toHaveCount(
+          0
+        );
+        await expect(page.getByTestId('proof-submit-btn')).toHaveCount(0);
+        await expect(page.getByTestId('owner-order-detail-btn-modify')).toBeVisible();
+        await expect(page.getByTestId('owner-order-detail-btn-open-modification')).toHaveCount(0);
+      }
+    );
+    await apiStep(
+      'J2-16 owner E8、sitter E9 → 409 ORDER_STATE_CONFLICT（CONFIRMED）；E2 可申請變更',
+      async () => {
+        const e8 = await orderApi.withdrawOrder(request, owner, orderId, {
+          expectedStatus: 'CONFIRMED'
+        });
+        expectApiError(e8, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'CONFIRMED' });
+        const e9 = await orderApi.sitterCancelOrder(request, sitter.account, orderId, '臨時有事');
+        expectApiError(e9, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'CONFIRMED' });
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('CONFIRMED');
+        expect(d.allowedActions).toContain('REQUEST_MODIFICATION');
+        expect(d.allowedActions ?? []).not.toContain('WITHDRAW');
+        return { e8: e8.error, e9: e9.error, allowedActions: d.allowedActions };
+      }
+    );
+    await step('J2-16 保母頁：取消鈕不出現', sitterPage, async () => {
+      await sitterPage.goto(`/sitter/orders/${orderId}`);
+      await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已確認');
+      await expect(sitterPage.getByTestId('sitter-order-detail-btn-cancel')).toHaveCount(0);
+    });
+
+    await apiStep(
+      'J2-17 旅程總斷言：4 筆業務 log、通知計數、CONFIRMED 2000、3 個 PENDING 行程',
+      async () => {
+        const ins = await inspectOrder(request, orderId);
+        const logs = businessLogs(ins);
+        expect(logs.map((l) => l.actionType)).toEqual([
+          'ORDER_CREATED',
+          'ORDER_QUOTED',
+          'PAYMENT_PROOF_SUBMITTED',
+          'PAYMENT_VERIFIED'
+        ]);
+        expect(logs.map((l) => l.operatorRole)).toEqual(['OWNER', 'SITTER', 'OWNER', 'SITTER']);
+        const counts = Object.fromEntries(
+          [...new Set(ins.notifications.map((n) => n.type ?? ''))].map((t) => [
+            t,
+            countNotifications(ins, t)
+          ])
+        );
+        expect(counts).toEqual({
+          NEW_BOOKING_REQUEST: 1,
+          QUOTE_SENT: 1,
+          PAYMENT_PROOF_SUBMITTED: 1,
+          ORDER_ACTIVATED: 2
+        });
+        expect(ins.status).toBe('CONFIRMED');
+        expect(ins.totalAmount).toBe(2000);
+        expect(ins.fulfill.visits).toHaveLength(3);
+        expect(ins.fulfill.visits.every((v) => v.status === 'PENDING')).toBe(true);
+        return { logs, notificationCounts: counts };
+      }
+    );
+
+    await sitterPage.context().close();
+    await ownerContext.close();
+  });
+
+  test('§2.2 分支 R：保母駁回 → 飼主重新上傳 → 保母確認', async ({ request, browser }) => {
+    const p = await apiStep('前置：provision sitter / owner', () => setupParties(request));
+    guardTaipeiMidnight(p.serverTime);
+    const { sitter, owner } = p;
+    const {
+      orderId,
+      paymentId: P,
+      submissionId: X
+    } = await apiStep('前置：apiSubmitted(sitter, "11111")', () =>
+      apiSubmitted(request, p, sitter, '11111')
+    );
+
+    const sitterPage = await openBrowserAs(browser, sitter.account);
+    const e15Calls = trackApiCalls(
+      sitterPage,
+      'POST',
+      `/api/orders/${orderId}/payments/${P}/reject`
+    );
+    await step(
+      'J2-21 保母駁回「金額不符」：無逾期確認框、憑證顯示已駁回、付款回到待付款',
+      sitterPage,
+      async () => {
+        await sitterPage.goto(`/sitter/orders/${orderId}`);
+        const block = sitterPage.getByTestId(`payment-block-${P}`);
+        await block.getByTestId('btn-reject-payment').click();
+        await expect(sitterPage.getByTestId('reject-overdue-dialog')).toHaveCount(0);
+        await block.getByTestId('reject-reason-input').fill('金額不符');
+        await block.getByTestId('reject-submit-btn').click();
+        await expect(block.getByTestId(`submission-history-item-${X}`)).toContainText(
+          '已駁回：金額不符'
+        );
+        await expect(block.getByTestId('payment-status')).toHaveText('待付款');
+      }
+    );
+    await step('J2-21 reload 後出現取消鈕、無「請先核對」提示', sitterPage, async () => {
+      await sitterPage.reload();
+      await expect(sitterPage.getByTestId('sitter-order-detail-btn-cancel')).toBeVisible();
+      await expect(sitterPage.getByTestId('sitter-order-cancel-blocked-message')).toHaveCount(0);
+    });
+    await apiStep(
+      'J2-21 頁面發出的 E15 恰 1 次（key、body）；E12 駁回紀錄；E2 可 SITTER_CANCEL',
+      async () => {
+        const call = await expectSingleCall(e15Calls, 'E15', 200);
+        expect(call.idempotencyKey).toBeTruthy();
+        expect(call.requestBody).toEqual({ submissionId: X, reason: '金額不符' });
+        const res = await callBody<Record<string, unknown>>(call);
+        expect(res).toEqual({
+          paymentId: P,
+          paymentStatus: 'UNPAID',
+          submissionId: X,
+          submissionStatus: 'REJECTED'
+        });
+        const subs = unwrap(
+          await orderApi.listSubmissions(request, sitter.account, orderId, P),
+          'E12'
+        );
+        const x = subs.find((s) => s.submissionId === X);
+        expect(x?.rejectReason).toBe('金額不符');
+        expect(x?.reviewedAt).toBeTruthy();
+        expect(x).not.toHaveProperty('verifiedAt');
+        const d = unwrap(await orderApi.getOrderDetail(request, sitter.account, orderId), 'E2');
+        expect(d.status).toBe('PENDING_PAYMENT');
+        expect(d.allowedActions).toContain('SITTER_CANCEL');
+        return { response: res, e12: subs, allowedActions: d.allowedActions };
+      }
+    );
+
+    await apiStep(
+      'J2-22 inspect：PAYMENT_REJECTED log 與通知（mandatory、Email 應寄）；飼主通知含原因',
+      async () => {
+        const ins = await awaitEmailSuppressed(request, orderId, ['PAYMENT_REJECTED']);
+        const logs = ins.orderLogs.filter((l) => l.actionType === 'PAYMENT_REJECTED');
+        expect(logs).toHaveLength(1);
+        expect(logs[0].operatorRole).toBe('SITTER');
+        expect(logs[0].payload).toMatchObject({
+          submissionId: X,
+          reason: '金額不符',
+          afterDueAt: false
+        });
+        const n = ins.notifications.filter((x) => x.type === 'PAYMENT_REJECTED');
+        expect(n).toHaveLength(1);
+        expect(n[0]).toMatchObject({
+          recipientUserId: owner.userId,
+          mandatory: true,
+          emailStatus: 'SUPPRESSED_TEST'
+        });
+        const noti = await awaitNotification(request, owner, {
+          type: 'PAYMENT_REJECTED',
+          role: 'OWNER',
+          predicate: (x) => x.linkUrl.includes(orderId)
+        });
+        expect(noti.content).toContain('金額不符');
+        return { logs, notifications: n, ownerNotification: noti };
+      }
+    );
+
+    const ownerPage = await openBrowserAs(browser, owner);
+    const e11Calls = trackApiCalls(
+      ownerPage,
+      'POST',
+      `/api/orders/${orderId}/payments/${P}/submissions`
+    );
+    let Y = '';
+    await step('J2-23 送出前：上傳表單重新出現、X 顯示已駁回', ownerPage, async () => {
+      await ownerPage.goto(`/owner/orders/${orderId}`);
+      const block = ownerPage.getByTestId(`payment-block-${P}`);
+      await expect(block.getByTestId('proof-submit-btn')).toBeVisible();
+      await expect(block.getByTestId(`submission-history-item-${X}`)).toContainText(
+        '已駁回：金額不符'
+      );
+    });
+    await step(
+      'J2-23 重新上傳（67890）：憑證列由新到舊 Y（待核對）、X（已駁回）',
       ownerPage,
       async () => {
-        await ownerPage.goto(`/sitter/${sitter.userId}/profile`);
-        await expect(ownerPage.getByTestId('public-profile-book-now-btn')).toBeVisible();
-        await snap(ownerPage, 'B-01 保母公開頁');
-        await ownerPage.getByTestId('public-profile-book-now-btn').click();
-        await expect(ownerPage).toHaveURL(
-          new RegExp(
-            `/register\\?redirect=${encodeURIComponent(bookingPath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
-          )
+        const block = ownerPage.getByTestId(`payment-block-${P}`);
+        await block.getByTestId('proof-disclaimer-checkbox').check();
+        await block.getByTestId('proof-last5-input').fill('67890');
+        await block.getByTestId('proof-file-input').setInputFiles(pngUpload());
+        await block.getByTestId('proof-submit-btn').click();
+        await expect(block.getByTestId('payment-status')).toHaveText('待核對');
+        await expect.poll(() => e11Calls.length).toBe(1);
+        Y = (await callBody<{ submissionId: string }>(e11Calls[0])).submissionId;
+        await expect(block.getByTestId(`submission-history-item-${Y}`)).toContainText('待核對');
+        const items = block.locator('[data-testid^="submission-history-item-"]');
+        await expect(items).toHaveCount(2);
+        const order = await items.evaluateAll((els) =>
+          els.map((e) => e.getAttribute('data-testid'))
         );
+        expect(order).toEqual([`submission-history-item-${Y}`, `submission-history-item-${X}`]);
+        return { submissionIds: [Y, X] };
       }
     );
-
-    const owner = await apiStep('API 建立飼主帳號（略過 OTP）', () =>
-      provisionAndLogin(request, 'b', 'OWNER', 'Journey飼主B')
-    );
-
-    await step('B-02 改走登入並驗證 redirect 導回下單頁', ownerPage, async () => {
-      await ownerPage.getByRole('link', { name: '已經有帳號了？返回登入' }).click();
-      await expect(ownerPage).toHaveURL(new RegExp(`/login\\?redirect=`));
-      await ownerPage.getByTestId('login-email-input').fill(owner.email);
-      await ownerPage.getByTestId('login-password-input').fill(owner.password);
-      await snap(ownerPage, 'B-02 登入表單填寫完成');
-      await ownerPage.getByTestId('login-submit-btn').click();
-      await expect(ownerPage).toHaveURL(
-        new RegExp(bookingPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-        { timeout: 15000 }
-      );
-      await expect(ownerPage.getByRole('heading', { name: '選擇服務方案' })).toBeVisible();
-    });
-
-    await step('B-03 飼主建立寵物資料並上傳頭像', ownerPage, async () => {
-      await ownerPage.goto('/pets');
-      await ownerPage.getByTestId('btn-add-pet').click();
-      await ownerPage.getByTestId('input-pet-name').fill('Journey測試貓B');
-      await ownerPage
-        .getByTestId('avatar-file-input')
-        .setInputFiles(path.join(__dirname, 'fixtures/pet-avatar.jpg'));
-      await snap(ownerPage, 'B-03 寵物表單填寫完成');
-      await ownerPage.getByTestId('btn-save-pet').click();
-      // 存檔後 PetManager 會自動切到該寵物的編輯面板，畫面上同時有「寵物卡片」與
-      // 「編輯 XXX 的基本資料」兩處都含寵物名稱文字，用寬鬆的 getByText 會撞 strict mode
-      await expect(
-        ownerPage.getByTestId('pet-card').getByRole('heading', { name: 'Journey測試貓B' })
-      ).toBeVisible({ timeout: 10000 });
-      // 頭像是建檔後才另外 POST /api/pets/{id}/avatar，舊版只等到寵物卡片出現就截圖，
-      // 截到的還是「J」佔位字，下一步 goto 又把上傳 request abort 掉。要等卡片真的換成圖片且已載入
-      const avatarImg = ownerPage
-        .getByTestId('pet-card')
-        .filter({ has: ownerPage.getByRole('heading', { name: 'Journey測試貓B' }) })
-        .getByRole('img', { name: 'Journey測試貓B' });
-      await expect(avatarImg).toBeVisible({ timeout: 15000 });
-      await expect
-        .poll(() => avatarImg.evaluate((img) => (img as HTMLImageElement).naturalWidth), {
-          timeout: 10000
-        })
-        .toBeGreaterThan(0);
-    });
-
-    // fix-batch13 K3：第 11 批 I2 把下單的飼主身分改取自 token，記錄頁面實際送出的 body
-    const bookingCalls = trackBookingCalls(ownerPage);
-
-    await step('B-04 飼主完成預約送單', ownerPage, async () => {
-      await ownerPage.goto(bookingPath);
-      await expect(ownerPage.getByRole('heading', { name: '選擇服務方案' })).toBeVisible();
-      await ownerPage.click('[data-testid="client-booking-plan-card-0"]');
-      await expect(ownerPage.getByRole('heading', { name: '排程配置' })).toBeVisible();
-      await snap(ownerPage, 'B-04 選擇方案後排程配置');
-      await selectFirstAvailableDate(ownerPage, 0, 0);
-      await snap(ownerPage, 'B-04 選擇日期完成');
-      await ownerPage.click('[data-testid="client-booking-btn-step1-next"]');
-      await expect(ownerPage.getByRole('heading', { name: '預約摘要' })).toBeVisible();
-      await snap(ownerPage, 'B-04 預約摘要');
-      await ownerPage.click('[data-testid="client-booking-btn-submit"]');
-      // 送出成功後 PublicBookingPage 會 navigate 到 /owner/orders/{orderId}，用這個導航
-      // 當作「真的送出成功」的訊號，不能只 await click() 就當作完成——click() 只保證事件
-      // 有派發，不保證背後的非同步送單/導航已經跑完
-      await expect(ownerPage).toHaveURL(/\/owner\/orders\/[0-9a-f-]+/, { timeout: 15000 });
-    });
-
-    const orderId = ownerPage.url().match(/\/owner\/orders\/([0-9a-f-]+)/)?.[1];
-    if (!orderId) throw new Error(`無法從網址解析 orderId: ${ownerPage.url()}`);
-
     await apiStep(
-      'B-04b 下單請求：POST /api/orders/booking 恰好一次、201、body 不帶 ownerId（身分取自 token）',
+      'J2-23 頁面 E11 恰 1 次 → 201；E12 倒序 [Y, X]；E10 SUBMITTED、current=Y',
       async () => {
-        expectSingleTokenOnlyBooking(bookingCalls, sitter.userId);
-        return { bookingCalls };
+        const call = await expectSingleCall(e11Calls, 'E11', 201);
+        expect(call.idempotencyKey).toBeTruthy();
+        const subs = unwrap(await orderApi.listSubmissions(request, owner, orderId, P), 'E12');
+        expect(subs.map((s) => s.submissionId)).toEqual([Y, X]);
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays[0]).toMatchObject({ status: 'SUBMITTED', currentSubmissionId: Y });
+        return { e12: subs, e10: pays };
       }
     );
 
-    // 實測發現：正式站極短時間內（約 1 秒內）用不同身份查詢剛寫入的訂單有機率撲空
-    // （見 awaitOrderStatus 註解），下單後不能立刻切換身份查列表頁，要先 poll 確認資料已可讀
-    await apiStep('確認訂單已可被查詢到 (PENDING)', async () => {
-      return awaitOrderStatus(request, owner, orderId, ['PENDING']);
-    });
-
-    await setBrowserAuth(page, sitter, 'sitter');
-    const sitterDialogs = trackDialogs(page);
-    const confirmCalls = trackOrderActionCalls(page, orderId, 'confirm');
-
-    await step('B-05 保母原價直接接受訂單', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('btn-go-order-eval').click();
-      await expect(page.getByTestId('sitter-order-eval-btn-accept-original')).toBeVisible();
-      await snap(page, 'B-05 訂單評估頁');
-      await page.getByTestId('sitter-order-eval-btn-accept-original').click();
-      await expectDialog(sitterDialogs, /已成功接單/);
-      await expect(page).toHaveURL(/\/sitter\/orders/, { timeout: 15000 });
-      await awaitOrderStatus(request, sitter, orderId, ['PENDING_PAYMENT']);
-      // X1 迴歸：不 reload，直接在導回的列表切到進行中，要看到「待付款」。
-      // 過去 OrderEvalView 接單後沒 invalidate 訂單快取，列表 60 秒內仍顯示「評估中 / 待評估」
-      await expect(page.getByTestId('btn-go-order-eval')).toHaveCount(0);
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByText('待付款', { exact: true })).toBeVisible();
-    });
-
-    await apiStep(
-      'B-05b 接單請求：POST /api/orders/{id}/confirm 恰好一次、2xx、query 不帶 sitterId / ownerId',
-      async () => {
-        expectSingleTokenOnlyCall(confirmCalls, 'confirm');
-        return { confirmCalls };
-      }
+    const e14Calls = trackApiCalls(
+      sitterPage,
+      'POST',
+      `/api/orders/${orderId}/payments/${P}/verify`
     );
-
-    await step('B-06 飼主上傳線下付款憑證', ownerPage, async () => {
-      await ownerPage.goto(`/owner/orders/${orderId}`);
-      await ownerPage.getByTestId('input-payment-last-five').fill('12345');
-      await ownerPage
-        .getByTestId('input-payment-file')
-        .setInputFiles(path.join(__dirname, 'fixtures/kyc-selfie.jpg'));
-      await ownerPage.getByTestId('checkbox-disclaimer-agreed').check();
-      await snap(ownerPage, 'B-06 付款表單填寫完成');
-      await ownerPage.getByTestId('btn-submit-payment-proof').click();
-      await expectDialog(ownerDialogs, /付款憑證提交成功/);
-      await awaitOrderStatus(request, owner, orderId, ['PAID']);
-      // 舊版 API poll 到 PAID 就直接截圖，畫面可能還停在付款表單；reload 後斷言 PAID 畫面再截
-      await ownerPage.reload();
-      await expect(ownerPage.getByTestId('btn-submit-payment-proof')).toHaveCount(0, {
-        timeout: 10000
-      });
-      // B1 迴歸：飼主看自己的憑證也要走簽名網址
-      await expectSignedPaymentProof(ownerPage, '飼主端付款憑證預覽為簽名網址，不帶簽名 403');
-    });
-
-    await step('B-07 保母核對入帳', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByTestId('btn-verify-payment')).toBeVisible({ timeout: 10000 });
-      // B1 迴歸：保母核對面板的憑證預覽必須顯示，且是簽名網址而非公開路徑
-      await expect(page.getByTestId('verify-last-five')).toHaveText('12345');
-      await expectSignedPaymentProof(
-        page.getByTestId('payment-verification-panel'),
-        '保母核對面板付款憑證預覽為簽名網址，不帶簽名 403'
-      );
-      // U8（驗收 N3）：駁回鈕不得再是金色漸層底配灰棕字（對比度驗算見 payment-reject-button-contrast.spec.ts）
-      await expect(page.getByTestId('btn-reject-payment')).toHaveCSS('background-image', 'none');
-      await expect(page.getByTestId('btn-reject-payment')).toHaveCSS('color', 'rgb(176, 37, 0)');
-      await snap(page, 'B-07 核對入帳前');
-      await page.getByTestId('btn-verify-payment').click();
-      await expectDialog(sitterDialogs, /入帳核對確認成功/);
-      await awaitOrderStatus(request, sitter, orderId, ['CONFIRMED']);
-      // API 已 CONFIRMED 不代表列表已重抓（正式站有讀寫延遲），reload 後再斷言核對按鈕消失
-      await page.reload();
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByTestId('btn-verify-payment')).toHaveCount(0, { timeout: 10000 });
-    });
-
-    await step('B-08 雙方在照護記事本互動', ownerPage, async () => {
-      const careNoteContent = `Journey B 記事本測試內容-${Date.now()}`;
-      await page.goto(`/care-notes/manage/${sitter.userId}/${owner.userId}`);
-      await page.getByTestId('sitter-carenote-add-item-OTHER').click();
-      await page.getByTestId('sitter-carenote-item-title').fill('注意事項');
-      await page.getByTestId('sitter-carenote-item-content').fill(careNoteContent);
-      await page.getByTestId('sitter-carenote-save-btn').click();
-      // 舊版 click 完直接截圖，儲存成功與否完全看不出來（成功/失敗都是 alert）
-      await expectDialog(sitterDialogs, /記事本儲存成功/);
-      // 新增的條目要真的在畫面上（截圖靠 evidence.ts 的 fullPage 解除 AppShell 裁切才拍得到）
+    await step('J2-24 保母檢視 Y 憑證後確認：訂單已確認', sitterPage, async () => {
+      await sitterPage.goto(`/sitter/orders/${orderId}`);
+      const block = sitterPage.getByTestId(`payment-block-${P}`);
+      await block
+        .getByTestId(`submission-history-image-${Y}`)
+        .getByRole('button', { name: '檢視憑證' })
+        .click();
       await expect
         .poll(() =>
-          page
-            .getByTestId('sitter-carenote-item-content')
-            .evaluateAll((els) => els.map((el) => (el as HTMLTextAreaElement).value))
+          block
+            .getByTestId(`submission-history-image-${Y}`)
+            .locator('img')
+            .evaluate(
+              (el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0
+            )
         )
-        .toContain(careNoteContent);
-      await snap(page, 'B-08 保母寫入記事本');
-
-      // 同 awaitOrderStatus 的教訓：保母存檔後，飼主緊接著查詢有機率撲空（見 pollUntil 註解），
-      // 先用 API poll 確認資料真的可讀了，再切去 UI 驗證顯示
-      await pollUntil(
-        async () => {
-          const res = await request.get(`/api/care-notes/${sitter.userId}/${owner.userId}`, {
-            headers: apiAuthed(owner)
-          });
-          return res.ok() ? res.json() : null;
-        },
-        (body) => JSON.stringify(body).includes(careNoteContent)
-      );
-
-      await ownerPage.goto(`/care-notes/view/${sitter.userId}/${owner.userId}`);
-      await expect(ownerPage.getByText(careNoteContent)).toBeVisible({ timeout: 10000 });
+        .toBe(true);
+      await block.getByTestId('btn-verify-payment').click();
+      await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已確認');
     });
+    await apiStep(
+      'J2-24 E14 body Y → CONFIRMED；E12 Y ACCEPTED、X 仍 REJECTED；log 序列與 ORDER_ACTIVATED ×2',
+      async () => {
+        const call = await expectSingleCall(e14Calls, 'E14', 200);
+        expect(call.requestBody).toEqual({ submissionId: Y });
+        const res = await callBody<{ orderStatus: string }>(call);
+        expect(res.orderStatus).toBe('CONFIRMED');
+        const subs = unwrap(await orderApi.listSubmissions(request, owner, orderId, P), 'E12');
+        expect(subs.find((s) => s.submissionId === Y)?.status).toBe('ACCEPTED');
+        expect(subs.find((s) => s.submissionId === X)).toMatchObject({
+          status: 'REJECTED',
+          rejectReason: '金額不符'
+        });
+        const ins = await awaitInspect(
+          request,
+          orderId,
+          (i) => countNotifications(i, 'ORDER_ACTIVATED') >= 2
+        );
+        const logs = businessLogs(ins);
+        expect(logs.map((l) => l.actionType)).toEqual([
+          'ORDER_CREATED',
+          'ORDER_QUOTED',
+          'PAYMENT_PROOF_SUBMITTED',
+          'PAYMENT_REJECTED',
+          'PAYMENT_PROOF_SUBMITTED',
+          'PAYMENT_VERIFIED'
+        ]);
+        expect(logs[logs.length - 1].payload).toMatchObject({ submissionId: Y });
+        expect(countNotifications(ins, 'ORDER_ACTIVATED')).toBe(2);
+        return { response: res, e12: subs, logs: logs.map((l) => l.actionType) };
+      }
+    );
 
-    await ownerContext.close();
+    await sitterPage.context().close();
+    await ownerPage.context().close();
   });
 
-  /**
-   * 議價分支（驗收 R7）：保母不走原價快速通道，改在評估頁「報價微調」加價 + 折扣並填原因，
-   * 走 EvaluationService.sendQuote（第 7 批加了 FOR UPDATE 列鎖，過去只有 JUnit 覆蓋）。
-   * 前段（上架、下單）主流程已驗過 UI，這裡用 API 兜出 PENDING 訂單，從報價開始走 UI。
-   */
-  test('保母調整報價（加價 + 折扣 + 原因）後飼主依調整後金額付款，保母核對入帳成立', async ({
-    page,
-    request,
-    browser
-  }) => {
-    const ADD_FEE = 300;
-    const DISCOUNT = 100;
-    const ORIGINAL_TOTAL = 600;
-    const QUOTED_TOTAL = ORIGINAL_TOTAL + ADD_FEE - DISCOUNT;
-    const reason = `Journey B 議價：距離較遠加收車馬費、老客戶折扣-${Date.now()}`;
-
-    const { sitter, owner, orderId } = await apiStep(
-      '前置：API 兜出 VERIFIED 保母 + 飼主 + PENDING 訂單（$600）',
-      async () => {
-        const ctx = await bootstrapPendingOrder(request, 'bq', 'Journey議價方案');
-        const order = await awaitOrderStatus(request, ctx.owner, ctx.orderId, ['PENDING']);
-        expect(order.totalAmount).toBe(ORIGINAL_TOTAL);
-        return { ...ctx, status: order.status, totalAmount: order.totalAmount };
-      }
+  test('§2.3 分支 W：報價後付款前飼主撤回（O6）', async ({ request, browser }) => {
+    const p = await apiStep('前置：provision sitter / owner / owner2', () =>
+      setupParties(request, { owner2: true })
     );
-
-    await apiStep('前置：管理員把保母訂閱設為 PRO（調價需要專業方案以上）', async () => {
-      const sub = await setSitterPlanTier(request, sitter.userId, 'PRO');
-      expect(sub.planTier).toBe('PRO');
-      return { sitterId: sitter.userId, ...sub };
-    });
-
-    await setBrowserAuth(page, sitter, 'sitter');
-    const sitterDialogs = trackDialogs(page);
-    const quoteCalls = trackOrderActionCalls(page, orderId, 'quote');
-
-    await step('B2-01 保母開啟訂單評估頁：原始下單金額 $600', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('btn-go-order-eval').click();
-      await expect(page).toHaveURL(new RegExp(`/sitter/eval/${orderId}$`));
-      await expect(page.getByTestId('sitter-order-eval-total')).toHaveText('$ 600');
-      await expect(page.getByTestId('sitter-order-eval-btn-accept-original')).toBeVisible();
-      await expect(page.getByTestId('sitter-order-eval-btn-confirm')).toHaveCount(0);
-    });
-
-    await step('B2-02 加價 300、折扣 100、填寫調整原因：報價總計 $800', page, async () => {
-      await page.getByTestId('sitter-order-eval-input-add-fee').fill(String(ADD_FEE));
-      await page.getByTestId('sitter-order-eval-input-discount').fill(String(DISCOUNT));
-      await expect(page.getByTestId('sitter-order-eval-input-reason')).toBeVisible();
-      await page.getByTestId('sitter-order-eval-input-reason').fill(reason);
-      await expect(page.getByTestId('sitter-order-eval-total')).toHaveText('$ 800');
-      // 有調整金額時原價快速通道消失，只剩「發送調整後報價」
-      await expect(page.getByTestId('sitter-order-eval-btn-accept-original')).toHaveCount(0);
-      await expect(page.getByTestId('sitter-order-eval-btn-confirm')).toHaveText('發送調整後報價');
-      await page.getByTestId('sitter-order-eval-btn-confirm').scrollIntoViewIfNeeded();
-      await expect(page.getByTestId('sitter-order-eval-total')).toBeInViewport();
-    });
-
-    await step('B2-03 送出報價：導回列表，「進行中」顯示待付款 $800', page, async () => {
-      await page.getByTestId('sitter-order-eval-btn-confirm').click();
-      await expectDialog(sitterDialogs, /報價已成功送出/);
-      await expect(page).toHaveURL(/\/sitter\/orders$/, { timeout: 15000 });
-      await awaitOrderStatus(request, sitter, orderId, ['PENDING_PAYMENT']);
-      // 不 reload：OrderEvalView 送報價後 invalidate 訂單快取，列表要直接反映新狀態與金額
-      await expect(page.getByTestId('btn-go-order-eval')).toHaveCount(0);
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByText('待付款', { exact: true })).toBeVisible();
-      await expect(page.getByTestId(`sitter-order-total-${orderId}`)).toHaveText('$ 800');
-    });
-
-    await apiStep(
-      'B2-03b 報價請求：POST /api/orders/{id}/quote 恰好一次、2xx、query 不帶 sitterId / ownerId',
-      async () => {
-        expectSingleTokenOnlyCall(quoteCalls, 'quote');
-        return { quoteCalls };
-      }
+    guardTaipeiMidnight(p.serverTime);
+    const { sitter, owner } = p;
+    const owner2 = p.owner2!;
+    const { orderId, paymentId: P } = await apiStep('前置：apiQuoted(sitter)', () =>
+      apiQuoted(request, p, sitter)
     );
 
     await apiStep(
-      '報價後訂單：PENDING_PAYMENT、totalAmount 800、adjustmentAmount 200、原因與應付金額一致',
+      'J2-E7 owner2 E8 → 403 FORBIDDEN；sitter（SITTER）E8 → 403 ROLE_MISMATCH；資料不變',
       async () => {
-        const order = await awaitOrderStatus(request, owner, orderId, ['PENDING_PAYMENT']);
-        expect(order.totalAmount).toBe(QUOTED_TOTAL);
-        expect(order.adjustmentAmount).toBe(ADD_FEE - DISCOUNT);
-        expect(order.adjustmentReason).toBe(reason);
-        expect(order.amountDue).toBe(QUOTED_TOTAL);
-        return {
-          status: order.status,
-          totalAmount: order.totalAmount,
-          adjustmentAmount: order.adjustmentAmount,
-          adjustmentReason: order.adjustmentReason,
-          amountDue: order.amountDue,
-          version: order.version
-        };
+        const a = await orderApi.withdrawOrder(request, owner2, orderId, {
+          expectedStatus: 'PENDING_PAYMENT'
+        });
+        expectApiError(a, 403, 'FORBIDDEN');
+        const b = await orderApi.withdrawOrder(request, sitter.account, orderId, {
+          expectedStatus: 'PENDING_PAYMENT'
+        });
+        expectApiError(b, 403, 'ROLE_MISMATCH');
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('PENDING_PAYMENT');
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays[0].status).toBe('UNPAID');
+        return { owner2: statusAndCode(a), sitter: statusAndCode(b) };
       }
     );
 
-    const ownerContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    const ownerDialogs = trackDialogs(ownerPage);
-    await setBrowserAuth(ownerPage, owner, 'client');
-
+    const ownerPage = await openBrowserAs(browser, owner);
+    const e8Calls = trackApiCalls(ownerPage, 'POST', `/api/orders/${orderId}/withdraw`);
+    await step('J2-31 撤回前可見報價明細與付款區塊', ownerPage, async () => {
+      await ownerPage.goto(`/owner/orders/${orderId}`);
+      await expect(ownerPage.getByTestId('owner-order-detail-quote-breakdown')).toBeVisible();
+      await expect(ownerPage.getByTestId(`payment-block-${P}`)).toBeVisible();
+    });
     await step(
-      'B2-04 飼主付款頁顯示調整後金額 $800（非補款差額）與調整原因',
+      'J2-31 撤回「改日期重下」：已取消、付款已作廢、撤回與上傳消失',
       ownerPage,
       async () => {
-        await ownerPage.goto(`/owner/orders/${orderId}`);
-        await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('待付款');
-        await expect(ownerPage.getByTestId('order-total-amount')).toHaveText('$ 800');
-        await expect(ownerPage.getByTestId('payment-top-up-notice')).toHaveCount(0);
-        // fix-batch12 U6（第 9 批另外發現 #4）：保母填的調整原因過去飼主端看不到
-        await expect(ownerPage.getByTestId('order-adjustment-amount')).toHaveText('加價 $ 200');
-        await expect(ownerPage.getByTestId('order-adjustment-reason')).toHaveText(
-          `調整原因：${reason}`
-        );
-        await expect(ownerPage.getByTestId('btn-submit-payment-proof')).toBeVisible();
+        await ownerPage.getByTestId('owner-order-detail-btn-withdraw').click();
+        await ownerPage.getByTestId('owner-order-withdraw-input-reason').fill('改日期重下');
+        await ownerPage.getByTestId('owner-order-withdraw-btn-confirm').click();
+        await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('已取消');
+        await expect(
+          ownerPage.getByTestId(`payment-block-${P}`).getByTestId('payment-status')
+        ).toHaveText('已作廢');
+        await expect(ownerPage.getByTestId('owner-order-detail-btn-withdraw')).toHaveCount(0);
+        await expect(ownerPage.getByTestId('proof-submit-btn')).toHaveCount(0);
       }
     );
-
-    await step('B2-05 飼主上傳付款憑證：已付款', ownerPage, async () => {
-      await ownerPage.getByTestId('input-payment-last-five').fill('24680');
-      await ownerPage
-        .getByTestId('input-payment-file')
-        .setInputFiles(path.join(__dirname, 'fixtures/kyc-selfie.jpg'));
-      await ownerPage.getByTestId('checkbox-disclaimer-agreed').check();
-      await expect(ownerPage.getByTestId('checkbox-disclaimer-agreed')).toBeChecked();
-      await snap(ownerPage, 'B2-05 付款表單填寫完成（$800）');
-      await ownerPage.getByTestId('btn-submit-payment-proof').click();
-      await expectDialog(ownerDialogs, /付款憑證提交成功/);
-      await awaitOrderStatus(request, owner, orderId, ['PAID']);
-      await ownerPage.reload();
-      await expect(ownerPage.getByTestId('btn-submit-payment-proof')).toHaveCount(0, {
-        timeout: 10000
-      });
-      await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('已付款');
-      await expect(ownerPage.getByTestId('order-total-amount')).toHaveText('$ 800');
-    });
-
-    await step('B2-06 保母核對入帳：金額 $800、後五碼 24680，確認後成立', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByTestId('btn-verify-payment')).toBeVisible({ timeout: 10000 });
-      await expect(page.getByTestId('verify-last-five')).toHaveText('24680');
-      await expect(page.getByTestId(`sitter-order-total-${orderId}`)).toHaveText('$ 800');
-      // 首次付款：應收 = 報價後總額，不顯示「補款差額」列
-      await expect(page.getByTestId('verify-amount-due')).toHaveCount(0);
-      await snap(page, 'B2-06 核對入帳前（$800）');
-      await page.getByTestId('btn-verify-payment').click();
-      await expectDialog(sitterDialogs, /入帳核對確認成功/);
-      await awaitOrderStatus(request, sitter, orderId, ['CONFIRMED']);
-      await page.reload();
-      await page.getByTestId('sitter-orders-tab-ongoing').click();
-      await expect(page.getByTestId('btn-verify-payment')).toHaveCount(0, { timeout: 10000 });
-      await expect(page.getByTestId(`sitter-order-total-${orderId}`)).toHaveText('$ 800');
-    });
-
-    await apiStep('成立後訂單：CONFIRMED、金額維持報價後 $800', async () => {
-      const order = await awaitOrderStatus(request, owner, orderId, ['CONFIRMED']);
-      expect(order.totalAmount).toBe(QUOTED_TOTAL);
-      expect(order.adjustmentAmount).toBe(ADD_FEE - DISCOUNT);
-      expect(order.paymentProofLastFive).toBe('24680');
-      return {
-        status: order.status,
-        totalAmount: order.totalAmount,
-        adjustmentAmount: order.adjustmentAmount,
-        paymentProofLastFive: order.paymentProofLastFive,
-        paidAt: order.paidAt
-      };
-    });
-
-    await ownerContext.close();
-  });
-
-  /**
-   * 撤單分支（fix-batch10 H5，PRD-006 例外處理「飼主在保母審核中嘗試取消」）：
-   * 保母評估中（PENDING）飼主在詳情頁取消預約 → 訂單 CANCELLED、cancelledBy OWNER，保母收到 ORDER_AFFAIR 通知，
-   * 保母端歷史訂單顯示「飼主已取消預約」、評估頁沒有接單按鈕，保母直接打接單 API 也是 409。
-   */
-  test('保母評估中飼主取消預約：保母端顯示「飼主已取消預約」且無法接單', async ({
-    page,
-    request,
-    browser
-  }) => {
-    const { sitter, owner, orderId } = await apiStep(
-      '前置：API 兜出 VERIFIED 保母 + 飼主 + PENDING 訂單（$600）',
-      async () => {
-        const ctx = await bootstrapPendingOrder(request, 'bc', 'Journey撤單方案');
-        const order = await awaitOrderStatus(request, ctx.owner, ctx.orderId, ['PENDING']);
-        expect(order.cancellableByOwner).toBe(true);
-        return { ...ctx, status: order.status, cancellableByOwner: order.cancellableByOwner };
-      }
-    );
-
-    const ownerContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    const ownerDialogs = trackDialogs(ownerPage);
-    await setBrowserAuth(ownerPage, owner, 'client');
-
-    await step('BC-01 飼主開訂單詳情：保母評估中，顯示「取消預約」', ownerPage, async () => {
-      await ownerPage.goto(`/owner/orders/${orderId}`);
-      await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('待評估');
-      await expect(ownerPage.getByTestId('owner-cancel-booking-btn')).toHaveText('取消預約');
-    });
-
-    await step('BC-02 確認取消：訂單已取消、顯示「您已取消此預約」', ownerPage, async () => {
-      await ownerPage.getByTestId('owner-cancel-booking-btn').click();
-      await expectDialog(ownerDialogs, /確定要取消這筆預約嗎？/);
-      await expectDialog(ownerDialogs, /^已取消預約$/);
-      await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('已取消');
-      await expect(ownerPage.getByTestId('cancelled-status-banner')).toHaveText('您已取消此預約');
-      await expect(ownerPage.getByTestId('owner-cancel-booking-btn')).toHaveCount(0);
-    });
-
-    await apiStep('撤單後訂單：CANCELLED、cancelledBy OWNER、不可再撤', async () => {
-      const order = await awaitOrderStatus(request, owner, orderId, ['CANCELLED']);
-      expect(order.cancelledBy).toBe('OWNER');
-      expect(order.cancellableByOwner).toBe(false);
-      return {
-        status: order.status,
-        cancelledBy: order.cancelledBy,
-        cancellableByOwner: order.cancellableByOwner
-      };
-    });
-
-    await apiStep('保母收到「飼主已取消預約」通知（ORDER_AFFAIR）', async () => {
-      const n = await awaitNotification(request, sitter, {
-        category: 'ORDER_AFFAIR',
-        role: 'SITTER',
-        predicate: (x: any) => x.title === '飼主已取消預約'
-      });
-      expect(n.linkUrl).toBe('/sitter/orders');
-      return { title: n.title, category: n.category, linkUrl: n.linkUrl };
-    });
-
-    await apiStep('保母直接打原價接單 API：409，訂單仍是 CANCELLED', async () => {
-      const res = await request.post(`/api/orders/${orderId}/confirm`, {
-        headers: apiAuthed(sitter)
-      });
-      expect(res.status()).toBe(409);
-      const order = await awaitOrderStatus(request, owner, orderId, ['CANCELLED']);
-      return { confirmStatus: res.status(), orderStatus: order.status };
-    });
-
-    await setBrowserAuth(page, sitter, 'sitter');
-
-    await step('BC-03 保母歷史訂單：顯示「飼主已取消預約」', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('sitter-orders-tab-history').click();
-      await expect(page.getByTestId(`sitter-order-owner-cancelled-${orderId}`)).toHaveText(
-        '飼主已取消預約'
-      );
-    });
-
-    // 驗收 A4：過去 goto 後立刻斷言 btn-go-order-eval 數量 0，列表還沒載入就會通過（空轉）。
-    // 先在歷史訂單看到這張單（證明列表已載入），再切回評估中斷言空狀態並截圖
-    await step('BC-03 保母評估中分頁：列表已載入，沒有這張單', page, async () => {
-      await page.getByTestId('sitter-orders-tab-evaluating').click();
-      await expect(page.getByTestId('sitter-orders-loading')).toHaveCount(0);
-      await expect(page.getByTestId('sitter-orders-empty')).toBeVisible();
-      await expect(page.getByTestId('sitter-orders-count')).toHaveText('共 0 筆');
-      await expect(page.getByTestId('btn-go-order-eval')).toHaveCount(0);
-      await expect(page.getByTestId(`sitter-order-total-${orderId}`)).toHaveCount(0);
-    });
-
-    await step('BC-04 保母評估頁：顯示「飼主已取消預約」，沒有接單 / 報價按鈕', page, async () => {
-      await page.goto(`/sitter/eval/${orderId}`);
-      await expect(page.getByTestId('sitter-order-eval-not-pending')).toHaveText(
-        '飼主已取消預約，無法在此頁面操作。'
-      );
-      await expect(page.getByTestId('sitter-order-eval-btn-accept-original')).toHaveCount(0);
-      await expect(page.getByTestId('sitter-order-eval-btn-confirm')).toHaveCount(0);
-      // fix-batch12 U3：撤單後評估頁有返回列表的出口
-      await expect(page.getByTestId('sitter-order-eval-back-to-list')).toHaveText('返回訂單列表');
-    });
-
-    await ownerContext.close();
-  });
-
-  /**
-   * fix-batch12 J6：第 11 批把 POST /api/orders/{id}/reject 的保母身分改取自 token（BOLA），
-   * 但真後端 journey 過去從未呼叫這支（CI run 40177738227：reject 0 次）。保母從評估頁 UI 婉拒，
-   * 斷言實際發出的請求不帶 sitterId、飼主端看到已取消（非飼主撤單的文案）。
-   * fix-batch13 K1：婉拒後飼主收到 ORDER_AFFAIR 通知（含原因），詳情顯示「保母已婉拒此預約」與原因。
-   */
-  test('保母婉拒待評估訂單：飼主收到通知、詳情顯示婉拒原因，請求不帶身分參數', async ({
-    page,
-    request,
-    browser
-  }) => {
-    const { sitter, owner, orderId } = await apiStep(
-      '前置：API 兜出 VERIFIED 保母 + 飼主 + PENDING 訂單（$600）',
-      async () => {
-        const ctx = await bootstrapPendingOrder(request, 'br', 'Journey婉拒方案');
-        const order = await awaitOrderStatus(request, ctx.owner, ctx.orderId, ['PENDING']);
-        return { ...ctx, status: order.status };
-      }
-    );
-
-    await setBrowserAuth(page, sitter, 'sitter');
-    const sitterDialogs = trackDialogs(page);
-    const rejectCalls = trackOrderActionCalls(page, orderId, 'reject');
-    const rejectReason = `Journey B 婉拒：當週檔期已滿-${Date.now()}`;
-
-    await step('BR-01 保母從列表點入評估頁，展開婉拒並填寫原因', page, async () => {
-      await page.goto('/sitter/orders');
-      await page.getByTestId('btn-go-order-eval').click();
-      await expect(page).toHaveURL(new RegExp(`/sitter/eval/${orderId}$`));
-      await page.getByTestId('sitter-order-eval-btn-reject').click();
-      await page.getByTestId('sitter-order-eval-input-reject-reason').fill(rejectReason);
-      await expect(page.getByTestId('sitter-order-eval-btn-submit-reject')).toBeEnabled();
-    });
-
-    await step('BR-02 確認婉拒：alert「已拒絕此訂單」，導回訂單列表', page, async () => {
-      await page.getByTestId('sitter-order-eval-btn-submit-reject').click();
-      await expectDialog(
-        sitterDialogs,
-        /確定要拒絕此訂單嗎？拒絕後飼主將收到通知（含您填寫的原因）/
-      );
-      await expectDialog(sitterDialogs, /已拒絕此訂單/);
-      await expect(page).toHaveURL(/\/sitter\/orders$/, { timeout: 15000 });
-      await awaitOrderStatus(request, sitter, orderId, ['CANCELLED']);
+    await apiStep('J2-31 頁面發出的 E8 恰 1 次（key、body）→ 200 CANCELLED / OWNER', async () => {
+      const call = await expectSingleCall(e8Calls, 'E8', 200);
+      expect(call.idempotencyKey).toBeTruthy();
+      expect(call.requestBody).toEqual({ expectedStatus: 'PENDING_PAYMENT', reason: '改日期重下' });
+      const res = await callBody<Record<string, unknown>>(call);
+      expect(res).toEqual({ orderId, status: 'CANCELLED', cancelledBy: 'OWNER' });
+      return { request: call.requestBody, response: res };
     });
 
     await apiStep(
-      'BR-03 婉拒請求：POST /api/orders/{id}/reject 恰好一次、不帶 sitterId / ownerId；訂單 CANCELLED、非飼主撤單',
+      'J2-32 E2 cancellation、行程全取消；E10 VOID；inspect ORDER_WITHDRAWN（transitions）與通知',
       async () => {
-        expectSingleTokenOnlyCall(rejectCalls, 'reject');
-        const detailRes = await request.get(`/api/orders/${orderId}`, {
-          headers: apiAuthed(owner)
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('CANCELLED');
+        expect(d.cancellation).toMatchObject({
+          cancelledBy: 'OWNER',
+          reasonCode: 'OWNER_WITHDRAWN',
+          reason: '改日期重下'
         });
-        expect(detailRes.ok()).toBeTruthy();
-        const detail = await detailRes.json();
-        expect(detail.status).toBe('CANCELLED');
-        // fix-batch13 K1：保母婉拒寫入 cancelledBy=SITTER，詳情帶婉拒原因（過去為 null、看不到原因）
-        expect(detail.cancelledBy).toBe('SITTER');
-        expect(detail.sitterRejectReason).toBe(rejectReason);
-        expect(detail.cancellableByOwner).toBe(false);
+        expect(d.cancellation?.cancelledAt).toBeTruthy();
+        expect(d.visits).toHaveLength(3);
+        expect(d.visits?.every((v) => v.status === 'CANCELLED')).toBe(true);
+        const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        expect(pays[0].status).toBe('VOID');
+        expect(pays[0].voidedAt).toBeTruthy();
+        const ins = await awaitInspect(
+          request,
+          orderId,
+          (i) =>
+            countNotifications(i, 'BOOKING_WITHDRAWN') > 0 &&
+            countNotifications(i, 'BOOKING_WITHDRAWN_SELF') > 0
+        );
+        const w = ins.orderLogs.filter((l) => l.actionType === 'ORDER_WITHDRAWN');
+        expect(w).toHaveLength(1);
+        expect(w[0].operatorRole).toBe('OWNER');
+        expect(w[0].payload).toMatchObject({ fromStatus: 'PENDING_PAYMENT', reason: '改日期重下' });
+        expect(countTransitions(w[0], 'ORDER', 'PENDING_PAYMENT', 'CANCELLED')).toBe(1);
+        expect(countTransitions(w[0], 'PAYMENT', 'UNPAID', 'VOID')).toBe(1);
+        expect(countTransitions(w[0], 'VISIT', 'PENDING', 'CANCELLED')).toBe(3);
+        expect(ins.payments[0].voidedAt).toBeTruthy();
+        const bw = ins.notifications.filter((n) => n.type === 'BOOKING_WITHDRAWN');
+        const bws = ins.notifications.filter((n) => n.type === 'BOOKING_WITHDRAWN_SELF');
+        expect(bw).toHaveLength(1);
+        expect(bws).toHaveLength(1);
+        expect(bw[0]).toMatchObject({ recipientUserId: sitter.account.userId, mandatory: false });
+        expect(bws[0]).toMatchObject({ recipientUserId: owner.userId, mandatory: false });
+        const noti = await awaitNotification(request, sitter.account, {
+          type: 'BOOKING_WITHDRAWN',
+          role: 'SITTER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(noti.title).toBe('飼主已撤回預約');
+        expect(noti.content).toContain(`（${p.F}）`);
+        expect(noti.content).toContain('原因：改日期重下');
         return {
-          rejectCalls,
-          status: detail.status,
-          cancelledBy: detail.cancelledBy,
-          sitterRejectReason: detail.sitterRejectReason,
-          cancellableByOwner: detail.cancellableByOwner
+          e2: d,
+          e10: pays,
+          withdrawn: w[0],
+          notifications: [...bw, ...bws],
+          sitterNoti: noti
         };
       }
     );
 
+    const sitterPage = await openBrowserAs(browser, sitter.account);
+    await step('J2-33 保母列表：歷史分頁有 {O}、評估中沒有', sitterPage, async () => {
+      await sitterPage.goto('/sitter/orders');
+      await sitterPage.getByTestId('sitter-orders-tab-history').click();
+      await expect(sitterPage.getByTestId(`sitter-order-card-${orderId}`)).toBeVisible();
+      await sitterPage.getByTestId('sitter-orders-tab-evaluating').click();
+      await expect(sitterPage.getByTestId('sitter-orders-tab-evaluating')).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      await expect(sitterPage.getByTestId(`sitter-order-card-${orderId}`)).toHaveCount(0);
+    });
+    await step('J2-33 保母訂單頁：無報價 / 取消 / 確認收款', sitterPage, async () => {
+      await sitterPage.goto(`/sitter/orders/${orderId}`);
+      await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已取消');
+      for (const id of [
+        'sitter-order-eval-btn-quote-original',
+        'sitter-order-detail-btn-cancel',
+        'btn-verify-payment'
+      ]) {
+        await expect(sitterPage.getByTestId(id)).toHaveCount(0);
+      }
+    });
     await apiStep(
-      'BR-03b 飼主收到「預約已婉拒」通知（ORDER_AFFAIR，內容含婉拒原因，連到訂單詳情）',
+      'J2-33 E4 分頁；E9 → 409（CANCELLED）；E11 → 409 PAYMENT_STATE_CONFLICT（VOID）；無新 log',
       async () => {
-        const n = await awaitNotification(request, owner, {
-          category: 'ORDER_AFFAIR',
-          role: 'OWNER',
-          predicate: (x: any) =>
-            x.title === '預約已婉拒' && x.linkUrl === `/owner/orders/${orderId}`
-        });
-        expect(n.content).toBe(
-          `保母已婉拒您的預約（訂單 #${orderId.slice(0, 8)}），原因：${rejectReason}`
+        const hist = unwrap(
+          await orderApi.listOrders(request, sitter.account, { tab: 'HISTORY' }),
+          'E4'
         );
-        return { title: n.title, category: n.category, linkUrl: n.linkUrl, content: n.content };
+        expect(hist.content.map((c) => c.orderId)).toContain(orderId);
+        const ev = unwrap(
+          await orderApi.listOrders(request, sitter.account, { tab: 'EVALUATING' }),
+          'E4'
+        );
+        expect(ev.content.map((c) => c.orderId)).not.toContain(orderId);
+        const e9 = await orderApi.sitterCancelOrder(request, sitter.account, orderId, '臨時有事');
+        expectApiError(e9, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'CANCELLED' });
+        const e11 = await orderApi.submitPaymentProof(request, owner, orderId, P, {
+          lastFive: '12345',
+          file: pngUpload()
+        });
+        expectApiError(e11, 409, 'PAYMENT_STATE_CONFLICT', { currentStatus: 'VOID' });
+        const subs = unwrap(await orderApi.listSubmissions(request, owner, orderId, P), 'E12');
+        expect(subs).toEqual([]);
+        const ins = await inspectOrder(request, orderId);
+        expect(countLogs(ins, 'PAYMENT_PROOF_SUBMITTED')).toBe(0);
+        expect(countLogs(ins, 'ORDER_CANCELLED_BY_SITTER')).toBe(0);
+        return { e9: e9.error, e11: e11.error, e12: subs };
       }
     );
 
-    const ownerContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    await setBrowserAuth(ownerPage, owner, 'client');
+    await sitterPage.context().close();
+    await ownerPage.context().close();
+  });
 
+  test('§2.4 分支 D：保母婉拒（O3 SITTER）', async ({ request, browser }) => {
+    const p = await apiStep('前置：provision sitter / sitterB / owner', () =>
+      setupParties(request, { sitterB: true })
+    );
+    guardTaipeiMidnight(p.serverTime);
+    const { sitter, owner } = p;
+    const sitterB = p.sitterB!;
+    const { orderId } = await apiStep('前置：apiPending(sitter)', () =>
+      apiPending(request, p, sitter)
+    );
+
+    await apiStep('J2-E8 sitterB E7 → 403 FORBIDDEN；仍 PENDING、無婉拒 log / 通知', async () => {
+      const r = await orderApi.declineOrder(request, sitterB.account, orderId, '檔期已滿');
+      expectApiError(r, 403, 'FORBIDDEN');
+      const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+      expect(d.status).toBe('PENDING');
+      const ins = await inspectOrder(request, orderId);
+      expect(countLogs(ins, 'ORDER_REJECTED')).toBe(0);
+      expect(
+        ins.notifications.filter((n) => (n.type ?? '').startsWith('BOOKING_DECLINED'))
+      ).toHaveLength(0);
+      return statusAndCode(r);
+    });
+
+    const sitterPage = await openBrowserAs(browser, sitter.account);
+    const e7Calls = trackApiCalls(sitterPage, 'POST', `/api/orders/${orderId}/decline`);
     await step(
-      'BR-04 飼主訂單詳情：徽章「已取消」、橫幅「保母已婉拒此預約」與婉拒原因、沒有取消預約鈕',
+      'J2-41 開婉拒對話框：快速原因 1–4、提示文字；空白時確認停用；快速帶入「檔期已滿」可編輯',
+      sitterPage,
+      async () => {
+        await sitterPage.goto(`/sitter/orders/${orderId}`);
+        await sitterPage.getByTestId('sitter-order-eval-btn-decline').click();
+        const input = sitterPage.getByTestId('sitter-order-decline-input-reason');
+        await expect(input).toBeVisible();
+        const labels = ['檔期已滿', '超出服務範圍', '無法照顧此類毛孩', '其他'];
+        for (const [i, l] of labels.entries()) {
+          await expect(
+            sitterPage.getByTestId(`sitter-order-decline-btn-quick-reason-${i + 1}`)
+          ).toHaveText(l);
+        }
+        await expect(sitterPage.getByText('婉拒後飼主將收到通知，含您填寫的原因')).toBeVisible();
+        await expect(sitterPage.getByTestId('sitter-order-decline-btn-confirm')).toBeDisabled();
+        await sitterPage.getByTestId('sitter-order-decline-btn-quick-reason-1').click();
+        await expect(input).toHaveValue('檔期已滿');
+        await expect(input).toBeEditable();
+        expect(e7Calls).toHaveLength(0);
+        return { e7Requests: e7Calls.length };
+      }
+    );
+    await step('J2-42 確認婉拒：對話框改顯示轉介入口；不轉介，關閉對話框', sitterPage, async () => {
+      await sitterPage.getByTestId('sitter-order-decline-btn-confirm').click();
+      await expect(sitterPage.getByTestId('sitter-order-decline-btn-referral')).toHaveText(
+        '轉介信任圈夥伴'
+      );
+      await sitterPage.getByRole('button', { name: '關閉' }).click();
+      await expect(sitterPage.getByTestId('sitter-order-decline-btn-referral')).toHaveCount(0);
+    });
+    await apiStep('J2-42 頁面發出的 E7 恰 1 次（key、body）→ 200 CANCELLED / SITTER', async () => {
+      const call = await expectSingleCall(e7Calls, 'E7', 200);
+      expect(call.idempotencyKey).toBeTruthy();
+      expect(call.requestBody).toEqual({ reason: '檔期已滿' });
+      const res = await callBody<Record<string, unknown>>(call);
+      expect(res).toEqual({ orderId, status: 'CANCELLED', cancelledBy: 'SITTER' });
+      return { request: call.requestBody, response: res };
+    });
+
+    await apiStep(
+      'J2-43 E2 cancellation、行程取消、無 payment；inspect ORDER_REJECTED 與雙方通知',
+      async () => {
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.status).toBe('CANCELLED');
+        expect(d.cancellation).toMatchObject({
+          cancelledBy: 'SITTER',
+          reasonCode: 'SITTER_DECLINED',
+          reason: '檔期已滿'
+        });
+        expect(d.visits?.every((v) => v.status === 'CANCELLED')).toBe(true);
+        expect(d.visits).toHaveLength(3);
+        expect(d.payments ?? []).toEqual([]);
+        expect(
+          unwrap(await orderApi.listPayments(request, sitter.account, orderId), 'E10')
+        ).toEqual([]);
+        const ins = await awaitInspect(
+          request,
+          orderId,
+          (i) =>
+            countNotifications(i, 'BOOKING_DECLINED') > 0 &&
+            countNotifications(i, 'BOOKING_DECLINED_SELF') > 0
+        );
+        const r = ins.orderLogs.filter((l) => l.actionType === 'ORDER_REJECTED');
+        expect(r).toHaveLength(1);
+        expect(r[0].operatorRole).toBe('SITTER');
+        expect(r[0].payload).toMatchObject({ reason: '檔期已滿' });
+        expect(countTransitions(r[0], 'ORDER', 'PENDING', 'CANCELLED')).toBe(1);
+        expect(countTransitions(r[0], 'VISIT', 'PENDING', 'CANCELLED')).toBe(3);
+        const bd = ins.notifications.filter((n) => n.type === 'BOOKING_DECLINED');
+        const bds = ins.notifications.filter((n) => n.type === 'BOOKING_DECLINED_SELF');
+        expect(bd).toHaveLength(1);
+        expect(bds).toHaveLength(1);
+        expect(bd[0]).toMatchObject({ recipientUserId: owner.userId, mandatory: false });
+        expect(bds[0]).toMatchObject({ recipientUserId: sitter.account.userId, mandatory: false });
+        const no = await awaitNotification(request, owner, {
+          type: 'BOOKING_DECLINED',
+          role: 'OWNER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(no.content).toContain('預約已婉拒');
+        expect(no.content).toContain('檔期已滿');
+        expect(no.linkUrl).toBe(`/owner/orders/${orderId}`);
+        const ns = await awaitNotification(request, sitter.account, {
+          type: 'BOOKING_DECLINED_SELF',
+          role: 'SITTER',
+          predicate: (n) => n.linkUrl.includes(orderId)
+        });
+        expect(ns.content).toContain('您已婉拒 旅程飼主 的預約');
+        return { e2: d, rejected: r[0], ownerNoti: no, sitterNoti: ns };
+      }
+    );
+
+    const ownerPage = await openBrowserAs(browser, owner);
+    await step(
+      'J2-44 飼主頁：已取消、「保母已婉拒此預約」含原因、無撤回與付款區塊',
       ownerPage,
       async () => {
         await ownerPage.goto(`/owner/orders/${orderId}`);
         await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('已取消');
-        // N6（fix-batch14）：橫幅整段錨定（標題 + 原因子元素），與 mock owner-cancel-booking 一致；
-        // 過去 toContainText 只要含標題就過，多出其他文字攔不到
-        await expect(ownerPage.getByTestId('cancelled-status-banner')).toHaveText(
-          `保母已婉拒此預約婉拒原因：${rejectReason}`
-        );
-        await expect(ownerPage.getByTestId('cancelled-reject-reason')).toHaveText(
-          `婉拒原因：${rejectReason}`
-        );
-        await expect(ownerPage.getByTestId('owner-cancel-booking-btn')).toHaveCount(0);
-        await expect(ownerPage.getByTestId('btn-submit-payment-proof')).toHaveCount(0);
+        const result = ownerPage.getByTestId('owner-order-detail-cancel-result');
+        await expect(result).toContainText('保母已婉拒此預約');
+        await expect(result).toContainText('檔期已滿');
+        await expect(ownerPage.getByTestId('owner-order-detail-btn-withdraw')).toHaveCount(0);
+        await expect(ownerPage.locator('[data-testid^="payment-block-"]')).toHaveCount(0);
+      }
+    );
+    await apiStep(
+      'J2-44 owner E8 → 409 ORDER_STATE_CONFLICT（CANCELLED）；cancelledBy 仍 SITTER',
+      async () => {
+        const r = await orderApi.withdrawOrder(request, owner, orderId, {
+          expectedStatus: 'PENDING'
+        });
+        expectApiError(r, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'CANCELLED' });
+        const d = unwrap(await orderApi.getOrderDetail(request, owner, orderId), 'E2');
+        expect(d.cancellation?.cancelledBy).toBe('SITTER');
+        return { e8: r.error, cancellation: d.cancellation };
       }
     );
 
-    await ownerContext.close();
+    await step('J2-45 保母歷史分頁點進訂單：無報價 / 婉拒 / 轉介', sitterPage, async () => {
+      await sitterPage.goto('/sitter/orders');
+      await sitterPage.getByTestId('sitter-orders-tab-history').click();
+      await sitterPage.getByTestId(`sitter-order-card-${orderId}`).click();
+      await expect(sitterPage).toHaveURL((u) => u.pathname === `/sitter/orders/${orderId}`);
+      await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已取消');
+      for (const id of [
+        'sitter-order-eval-btn-quote-original',
+        'sitter-order-eval-btn-quote-adjust',
+        'sitter-order-eval-btn-decline',
+        'sitter-order-decline-btn-referral'
+      ]) {
+        await expect(sitterPage.getByTestId(id)).toHaveCount(0);
+      }
+    });
+    await apiStep(
+      'J2-45 E4 分頁；E2 不含 DECLINE / QUOTE；E6 → 409（CANCELLED）；無 ORDER_QUOTED',
+      async () => {
+        const hist = unwrap(
+          await orderApi.listOrders(request, sitter.account, { tab: 'HISTORY' }),
+          'E4'
+        );
+        expect(hist.content.map((c) => c.orderId)).toContain(orderId);
+        const ev = unwrap(
+          await orderApi.listOrders(request, sitter.account, { tab: 'EVALUATING' }),
+          'E4'
+        );
+        expect(ev.content.map((c) => c.orderId)).not.toContain(orderId);
+        const d: OrderDetail = unwrap(
+          await orderApi.getOrderDetail(request, sitter.account, orderId),
+          'E2'
+        );
+        expect(d.allowedActions ?? []).not.toContain('DECLINE');
+        expect(d.allowedActions ?? []).not.toContain('QUOTE');
+        const e6 = await orderApi.quoteOrder(request, sitter.account, orderId, {
+          expectedAmount: 1800
+        });
+        expectApiError(e6, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'CANCELLED' });
+        const ins: OrderInspection = await inspectOrder(request, orderId);
+        expect(countLogs(ins, 'ORDER_QUOTED')).toBe(0);
+        return { allowedActions: d.allowedActions, e6: e6.error };
+      }
+    );
+
+    await sitterPage.context().close();
+    await ownerPage.context().close();
   });
+
+  // TS-JOURNEY-02 §2.5 / §5-1：收款帳號 API、「收款帳號頁」路由與 testid 屬 SD-SUPPLY（尚未撰寫），
+  // TS 明定 SD-SUPPLY 核准前以 test.fixme 保留（J2-51–J2-54）。
+  test.fixme('§2.5 分支 A：收款帳號未設定 → 設定 → 報價（J2-51–J2-54，待 SD-SUPPLY 核准）', async () => {});
 });

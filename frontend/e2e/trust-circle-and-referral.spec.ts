@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 
 const otherSitterId = 'b2034000-0000-0000-0000-000000000001';
-const ownerId = '1031efbc-583a-4062-9a35-15706a3384c6';
 
 test.describe('PRD-010 信任圈與轉介', () => {
   test.setTimeout(60000);
 
-  test('可搜尋保母送出信任圈邀請，同意後雙方清單顯示，並可用信任圈成員發起轉介', async ({ page }) => {
+  test('可搜尋保母送出信任圈邀請，同意後雙方清單顯示，並可用信任圈成員發起轉介', async ({
+    page
+  }) => {
     let relationshipStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = 'NONE';
     const relationshipId = 'r1023000-0000-0000-0000-000000000001';
 
@@ -17,40 +18,89 @@ test.describe('PRD-010 信任圈與轉介', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ sitterId: otherSitterId, displayName: '信任圈保母乙', email: 'trust-b@test.com' })
+          body: JSON.stringify({
+            sitterId: otherSitterId,
+            displayName: '信任圈保母乙',
+            email: 'trust-b@test.com'
+          })
         });
       } else {
-        await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'SITTER_NOT_FOUND', message: '查無此保母' }) });
+        await route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'SITTER_NOT_FOUND', message: '查無此保母' })
+        });
       }
     });
 
     await page.route(`**/api/sitter/trust-circle/requests/${otherSitterId}`, async (route) => {
       relationshipStatus = 'PENDING';
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已送出信任圈邀請' }) });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'SUCCESS', message: '已送出信任圈邀請' })
+      });
     });
 
-    await page.route(`**/api/sitter/trust-circle/requests/${relationshipId}/respond`, async (route) => {
-      relationshipStatus = 'ACCEPTED';
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '已加入信任圈' }) });
-    });
+    await page.route(
+      `**/api/sitter/trust-circle/requests/${relationshipId}/respond`,
+      async (route) => {
+        relationshipStatus = 'ACCEPTED';
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'SUCCESS', message: '已加入信任圈' })
+        });
+      }
+    );
 
     await page.route('**/api/sitter/trust-circle', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
-      const data = relationshipStatus === 'ACCEPTED'
-        ? [{ relationshipId, sitterId: otherSitterId, displayName: '信任圈保母乙', email: 'trust-b@test.com', status: 'ACCEPTED' }]
-        : [];
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+      const data =
+        relationshipStatus === 'ACCEPTED'
+          ? [
+              {
+                relationshipId,
+                sitterId: otherSitterId,
+                displayName: '信任圈保母乙',
+                email: 'trust-b@test.com',
+                status: 'ACCEPTED'
+              }
+            ]
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(data)
+      });
     });
 
     await page.route('**/api/sitter/trust-circle/requests/incoming', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([])
+      });
     });
 
     await page.route('**/api/sitter/trust-circle/requests/outgoing', async (route) => {
-      const data = relationshipStatus === 'PENDING'
-        ? [{ relationshipId, sitterId: otherSitterId, displayName: '信任圈保母乙', email: 'trust-b@test.com', status: 'PENDING' }]
-        : [];
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+      const data =
+        relationshipStatus === 'PENDING'
+          ? [
+              {
+                relationshipId,
+                sitterId: otherSitterId,
+                displayName: '信任圈保母乙',
+                email: 'trust-b@test.com',
+                status: 'PENDING'
+              }
+            ]
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(data)
+      });
     });
 
     await page.goto('/demo');
@@ -62,7 +112,9 @@ test.describe('PRD-010 信任圈與轉介', () => {
     await expect(page.getByTestId('trust-search-result')).toContainText('信任圈保母乙');
     await page.getByTestId('trust-search-confirm-send-btn').click();
 
-    await expect(page.getByTestId(`trust-outgoing-${relationshipId}`)).toContainText('信任圈保母乙');
+    await expect(page.getByTestId(`trust-outgoing-${relationshipId}`)).toContainText(
+      '信任圈保母乙'
+    );
 
     // 模擬對方同意（前端沒有「以對方身分接受」的 UI，直接呼叫 accept 後重新整理清單）
     relationshipStatus = 'ACCEPTED';
@@ -76,18 +128,26 @@ test.describe('PRD-010 信任圈與轉介', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([{ sitterId: otherSitterId, displayName: '信任圈保母乙', available: true }])
+        body: JSON.stringify([
+          { sitterId: otherSitterId, displayName: '信任圈保母乙', available: true }
+        ])
       });
     });
 
     await page.route('**/api/sitter/trust-circle/referrals', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCESS', message: '轉介已送出' }) });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'SUCCESS', message: '轉介已送出' })
+      });
     });
 
     await page.goto('/demo');
     await page.getByRole('button', { name: '直接進入不接單並轉介 (保母端)' }).click();
 
-    await expect(page.getByTestId(`referral-candidate-${otherSitterId}`)).toContainText('信任圈保母乙');
+    await expect(page.getByTestId(`referral-candidate-${otherSitterId}`)).toContainText(
+      '信任圈保母乙'
+    );
     await page.getByTestId(`referral-candidate-checkbox-${otherSitterId}`).click();
     await page.getByTestId('referral-message-input').fill('這位保母也很細心');
     await page.getByTestId('referral-submit-btn').click();

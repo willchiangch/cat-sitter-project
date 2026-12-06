@@ -53,7 +53,8 @@ import type {
 } from '../../api/orderApi';
 import { formatMoney } from '../../utils/money';
 import { formatDateTime, isPast } from '../../utils/datetime';
-import { codePointLength, isValidRequiredText, stripText } from '../../utils/text';
+import { codePointLength, isValidRequiredText, isWithinLimit, stripText } from '../../utils/text';
+import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
 
 const ContentView: React.FC<{
   title: string;
@@ -144,7 +145,7 @@ const QuoteForm: React.FC<{ detail: OrderDetail; mod: ModificationDetail; onDone
         role="SITTER"
         testIdPrefix="modification-quote-preview"
       />
-      <ErrorText error={action.error} context="modification" />
+      <ErrorText error={action.error} context="modificationQuote" />
       <div className="btn-row">
         <Button
           className="btn-primary"
@@ -229,6 +230,10 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
   const expired = mod.status === 'EXPIRED' || (open && isPast(mod.expiresAt, detail.serverTime));
   const refresh = () => invalidate(orderId);
   const backHref = `/${isSitter ? 'sitter' : 'owner'}/orders/${orderId}`;
+  const disputed = detail.status === 'DISPUTED';
+  // 必填欄位留空按送出 → 欄位下方錯誤、不送出；超過上限由 CountedTextArea 立即標示並停用送出（SD-FRONTEND-SPEC §2.9）
+  const rejectBlank = codePointLength(stripText(rejectReason)) === 0;
+  const disputeBlank = codePointLength(stripText(disputeText)) === 0;
 
   return (
     <PageContainer testId="modification-detail">
@@ -271,9 +276,31 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
         </SectionCard>
       )}
 
+      {disputed && (
+        <div
+          role="status"
+          style={INFO_BANNER_STYLE}
+          data-testid="modification-detail-disputed-banner"
+        >
+          訂單爭議處理中，請等候平台處理
+        </div>
+      )}
+      {mod.initiatedBy === 'SYSTEM' && mod.status === 'AWAITING_REFUND' && (
+        <p role="status" className="muted" data-testid="modification-detail-system-refund-message">
+          此退款由系統建立，無法撤回
+        </p>
+      )}
+
       {expired && (
         <p role="status" className="muted" data-testid="modification-detail-expired-message">
           此變更請求已逾期
+        </p>
+      )}
+
+      {mod.status === 'SETTLED' && (
+        // 退款結算 →「變更已完成」；補款 / 差額 0 →「變更已生效」（PRD-023 §4.3 / §4.4、TS-JOURNEY-04 J4-11 / J4-20）
+        <p role="status" className="muted" data-testid="modification-detail-result-message">
+          {mod.payment?.direction === 'REFUND' ? '變更已完成' : '變更已生效'}
         </p>
       )}
 
@@ -345,6 +372,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
                   value={rejectReason}
                   onChange={setRejectReason}
                   max={200}
+                  error={rejectBlank ? '請填寫拒絕原因' : null}
                   testId="modification-input-reject-reason"
                 />
                 <div className="btn-row">
@@ -383,6 +411,11 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
           serverTime={detail.serverTime}
           title={mod.payment.direction === 'REFUND' ? '退款' : '補款'}
           filter={(p) => p.paymentId === mod.payment!.paymentId}
+          refundDisputeHref={
+            !isSitter && !disputed
+              ? `/orders/${orderId}/modifications/${modificationId}`
+              : undefined
+          }
         />
       )}
 
@@ -397,7 +430,9 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
             <div className="btn-row">
               <Button
                 variant="danger-outline"
-                onClick={() => setDisputeOpen(true)}
+                onClick={() => {
+                  setDisputeOpen(true);
+                }}
                 data-testid="modification-btn-payment-dispute"
               >
                 申報款項爭議
@@ -413,6 +448,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
                 onChange={setDisputeText}
                 max={500}
                 rows={5}
+                error={disputeBlank ? '請填寫爭議說明（500 字以內）' : null}
                 testId="payment-dispute-input-description"
               />
               <ErrorText error={dispute.error} context="paymentDispute" />
@@ -422,14 +458,16 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
                 </Button>
                 <Button
                   variant="danger-outline"
-                  disabled={dispute.pending || codePointLength(stripText(disputeText)) === 0}
+                  disabled={dispute.pending || disputeBlank || !isWithinLimit(disputeText, 500)}
                   onClick={async () => {
                     const res = await dispute.run((key) =>
                       openPaymentDispute(orderId, stripText(disputeText), key)
                     );
                     if (res) {
                       setDisputeOpen(false);
-                      refresh();
+                      await refresh();
+                      // 申報成功回訂單詳情（顯示爭議橫幅，TS-024 PD-02 / PD-04）
+                      navigate(backHref);
                     }
                   }}
                   data-testid="payment-dispute-btn-submit"

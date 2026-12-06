@@ -35,6 +35,8 @@
   - **Refresh 失敗時只清「還是自己那顆」的 token（2026-10 backlog G2）**與 **session 失效一律導去登入（2026-10-24，驗收 N16）**：以 localStorage `refreshToken` 為前提的舊規則，隨 §2.1.1 改為 cookie 後**作廢**，由 §2.1.1 取代；`SESSION_EXPIRED_EVENT`、`RequireAuth` 導向 `/login?redirect=<目前路徑>`、`QueryClient` 對 401 不重試的行為保留。迴歸 `e2e/axios-refresh-cross-tab.spec.ts` 依 §2.1.1 改寫。
 
 #### 2.1.1 token 存放與換發（2026-11-22，NFR-003 U-12、SEC-AUTH-4、CQ-3、CQ-5）
+> 實作狀態（2026-12-05）：本節待 SD-IDENTITY 後端完成後實作；目前前端仍以 localStorage 存 token，E2E 的 mock session 維持 refresh 回 401，cookie 化時一併改為 `authHint` + refresh 200。
+
 - **存放**：refresh token 只存在 `__session` cookie（`HttpOnly; Secure; SameSite=Strict; Path=/`，host-only，由後端 `Set-Cookie` 下發；名稱必須是 `__session`，Firebase Hosting 轉發 Cloud Run 時只保留這個 cookie）。access token **只放記憶體**（`src/api/tokenStore.ts` 的模組變數，供 axios 攔截器與 `AuthContext` 讀取）。**禁止**把 access / refresh token 寫入 `localStorage`、`sessionStorage`、IndexedDB 或非 httpOnly cookie；登入、換發回應 body 不含 refresh token。現況寫 localStorage 的位置（NFR-003 G-6：`axiosClient.ts`、`LoginPage.tsx`、`RoleContext.tsx`、`manualRoleSwitch.ts`、`RequireAuth.tsx`、`useCurrentUser.ts`）全部改讀 `tokenStore` / `AuthContext`。
 - **登入提示旗標**：JS 讀不到 httpOnly cookie，為避免匿名訪客每次開公開頁都打一次 refresh（白白吃掉匿名限流額度、製造 401），登入成功時寫 `localStorage.authHint = '1'`（不含任何 token 或身分資料），logout / session 失效時移除。
 - **開站（bootstrap）**：`AuthContext` 初始狀態 `bootstrapping`；有 `authHint` → 呼叫一次 `POST /api/auth/refresh`（無 body，cookie 自動帶上）→ 200 取得 access token 進入 `authenticated`，401 → 移除 `authHint`、進入 `anonymous`；無 `authHint` → 直接 `anonymous`。`RequireAuth` 在 `bootstrapping` 時顯示載入狀態，不得先導去登入。
@@ -129,12 +131,20 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 ### 2.7 照片上傳前重新編碼（移除 EXIF，2026-11-22，NFR-003 SEC-FILE-5.3、CQ-19）
 - **所有照片上傳**（付款 / 退款憑證、照護日誌照片、KYC、保母 / 毛孩頭像、照護媒體）上傳前一律在前端以 canvas 重繪後輸出新檔，藉此移除 EXIF（含 GPS）。共用純函式 `src/utils/imageReencode.ts`：先以 `createImageBitmap(file, { imageOrientation: 'from-image' })` 套用 EXIF 方向（否則重繪後直拍照片會轉 90 度），再 `canvas.toBlob`。
 - **輸出格式**：模組 SD 有指定者依模組（SD-FULFILL §9.3 日誌照片：長邊 2048 px、WebP、品質 0.9 → 0.5）；未指定者維持原格式（JPEG / WebP 品質 0.92，PNG 無損重繪，避免轉帳截圖文字被有損壓縮糊掉）。重新編碼後超過模組上限 → 顯示該模組的「檔案過大」文案，不送出。
+- **長邊上限**（2026-12-05）：所有照片重繪時長邊一律 ≤ 4096 px、維持比例、不放大（iOS Safari canvas 面積上限約 16.7M px，24MP 原圖直接重繪會空白或失敗）；模組指定較小者取 min(指定, 4096)，日誌照片維持 2048。
 - 需要宣告雜湊或大小的流程（照護日誌 F16 的 `sha256` / `sizeBytes`）一律以**重新編碼後**的 bytes 計算。後端不解析 EXIF；影片 metadata MVP 不處理。
 - 測試：Vitest 以帶 GPS EXIF 的測試圖驗證輸出檔不含 `Exif` APP1 區段、方向已套用。
 
 ### 2.8 密碼規則即時提示（2026-11-22，NFR-003 SEC-AUTH-11、CQ-39）
 - 註冊、重設密碼、改密碼三處共用 `src/utils/passwordRules.ts` 與元件 `PasswordRuleHint`：長度 8–64 個字元（以 code point 計，`[...pwd].length`）且 UTF-8 ≤ 72 bytes（`new TextEncoder().encode(pwd).length`），與後端同一規則；不強制字元類型。
 - 輸入時即時顯示兩條規則的達成狀態：`auth-password-rule-length`「8–64 個字元」、`auth-password-rule-bytes`「長度上限以位元組計（全中文約 24 字）」；未達成時送出鈕停用。後端回 400 `VALIDATION_FAILED`（`field=password`，payload `minLength` / `maxLength` / `maxBytes`）時以同一元件標示，不顯示後端原始訊息。
+
+### 2.9 輸入上限與格式錯誤（不截斷，2026-12-05 使用者決定）
+- **不截斷輸入**：文字欄位一律不在 `onChange` 截斷，也不用 `maxLength`。輸入超過上限（strip 後 code point 數，SD-GLOBAL-SPEC §2.7）或格式不符時，**欄位下方立即**顯示欄位錯誤（`.field-error`、`role="alert"`），同時停用該表單的送出鈕，不送出任何請求。字數計數器同樣以 strip 後長度計。
+- **必填留空**：依各 TS 列：有的直接停用送出（例如婉拒原因，TS-027 QR-02），協商頁拒絕原因（MQ-17）、款項爭議說明（PD-16）為留空即在欄位下方顯示必填錯誤並停用送出（使用者 2026-12-05 決定 C）。
+- **共用實作**：`components/orders/common.tsx` 的 `CountedTextArea` 不截斷，超過 `max` 時顯示 `overLimitMessage`（預設「最多 {max} 字」），另可由呼叫方傳 `error` 顯示自訂欄位錯誤；呼叫方以 `utils/text.ts` 的 `isWithinLimit` / `isValidRequiredText` 停用送出。照護日誌照片 / 影片在**選檔當下**即做格式、大小、時長、額度檢查，不合格立即顯示錯誤並停用上傳（TS-022 CL-40、CL-60c）。
+- **適用（2026-12-05 起）**：協商頁拒絕原因（MQ-17）、檢核項名稱 1–50 字與 20 項上限（K-25、K-31）、報價調整原因（QM-06）、報價總額下限（Q-51）、款項爭議說明（PD-16）、婉拒 / 付款前取消原因「原因最多 200 字」（QR-02）、撤回原因「最多 200 字」（WD-09）、行程名稱 20 字（V-85）、照護日誌媒體（CL-40、CL-60c）。
+- **例外**：PRD / TS 明定以 code point 截斷的欄位（照護日誌文字 1000 字 TS-022 CL-05、媒體說明 100 字）維持截斷，待 TS 調整後再改。
 
 ## 3. 目錄與元件架構
 
@@ -190,7 +200,7 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 - 以假 token 進站的 mock spec 一律用 `e2e/support/mockSession.ts` 的 `mockDemoSession(page, role)`；要自己控制登入流程（例如從匿名開始數 login 次數）的用 `mockSessionApis(page)`。
 - 兩者都會在 **context 層**註冊 `/api/` catch-all：沒被任何 `page.route` 接手的請求一律回 **501 `E2E_UNMOCKED_API`** 並記錄，不會送到任何後端（`page.route` 永遠優先於 `context.route`，與註冊順序無關）。`/api/auth/refresh` 也攔下回 401 `E2E_MOCK_REFRESH` 並記錄；要測 refresh 行為的 spec 自行 `page.route` 覆蓋。（2026-11-22：access token 改只放記憶體後，每次載入都要換發，`mockDemoSession` 改為讓 refresh 回 200 假 access token，見 §2.1.1 E2E 第 (3) 點；本規則只留給 `mockSessionApis` 匿名模式。）
 - spec 必須 `test.afterEach(({ page }) => assertNoUnmockedApi(page))`，有任何漏 mock 或走到 refresh 就紅。`npm run e2e:lint` 會擋「用了 mockDemoSession / mockSessionApis 卻沒呼叫 assertNoUnmockedApi」的 spec。
-- 導頁後的落地頁也要 mock（例如 `mockOwnerOrderDetail()`、`mockOwnerOrderList()`），並在截圖前斷言業務內容（如 `order-status-badge`）已渲染，不能只斷言 URL。
+- 導頁後的落地頁也要 mock（例如 `mockOrderDetail()`、`mockOrderList()`（`frontend/e2e/support/mockApi.ts`）），並在截圖前斷言業務內容（如 `order-status-badge`）已渲染，不能只斷言 URL。
 - 尚未改用 mockSession 的舊 spec（不在上述機制內）見 `.e2e-runs/20261024-backlog/fix-batch6.md`「另外發現」。
 - **證據 JSON 的遮蔽（`e2e/support/evidence.ts` 的 `apiStep`，2026-10-25 驗收 A6）**：key 符合 `token|password|secret|authorization` 的值遞迴遮成 `"***"`，但 `null` / `undefined` / 空字串原樣保留，讓「token 已清成 null」看得出來（過去整個 `tokens` 物件被遮成 `"***"`）；巢狀物件 / 陣列裡每個非空葉值都遮，不會因為內層 key 不敏感而漏出。key 不敏感的字串中夾帶 JWT 形狀（`eyJ….….…`）的片段也遮成 `eyJ***`（例如 `authHeaders: ['Bearer eyJ…']`）；mock 的假 token 不是 JWT 形狀，保留可讀。
 
@@ -286,4 +296,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |
+| 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§2.7 照片重新編碼長邊一律上限 4096 px（`MAX_CANVAS_LONG_EDGE`，min(模組指定, 4096)），涵蓋付款 / 退款憑證、KYC、頭像、毛孩照片、照護媒體 | iOS Safari canvas 面積上限約 16.7M px，24MP 照片重繪空白或失敗；使用者同意 |
 | 2026-11-22 | 使用者同意之核准後修訂（狀態維持 Approved）：§1.1 部署改 Firebase Hosting、移除表格內 HTML 標籤；§2.1 舊 localStorage refresh 規則作廢，新增 §2.1.1 refresh 改 `__session` httpOnly cookie、access token 只放記憶體、`authHint` 旗標、Web Locks 跨分頁換發與 CQ-3 寬限、跨分頁身分變更、E2E 直接呼叫 refresh / logout 須帶 `Origin`（U-12）；新增 §2.5 站內導頁擋 `//` 與 `/\`（SEC-WEB-5）、§2.6 Firebase Hosting 下發 CSP 與資安標頭、字型自行託管、Report-Only 上線方式（SEC-WEB-2、CQ-21 ~ 23）、§2.7 照片重新編碼移除 EXIF（CQ-19）、§2.8 密碼規則即時提示（SEC-AUTH-11）；§4.1 mock refresh 規則配合調整；§6.3 字型來源 | NFR-003 核准回寫，使用者 2026-11-22 同意 |

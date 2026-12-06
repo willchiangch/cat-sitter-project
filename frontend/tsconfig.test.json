@@ -4,6 +4,7 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "esnext",
+    "jsx": "react-jsx",
     "types": ["node", "vite/client"],
     "skipLibCheck": true,
     "strict": true,

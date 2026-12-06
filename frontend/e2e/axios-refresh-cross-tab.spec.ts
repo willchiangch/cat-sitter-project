@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step, apiStep } from './support/evidence';
 import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
+import { apiErrorBody } from './support/mockApi';
+import { buildLedger, taipeiMonth } from './support/orderFixtures';
 
 /**
  * 驗收 N16：refresh 失敗清掉 token 後，過去停在原頁「$ 0 + 載入失敗」；React Query 重試時 refreshToken 已是 null，
@@ -16,20 +18,26 @@ import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
 const NEW_ACCESS = 'tab-b-new-access';
 const NEW_REFRESH = 'tab-b-new-refresh';
 
-const ledgerBody = {
-  yearMonth: '2026-10',
-  totalRevenue: 3800,
-  entries: [
+const LEDGER_ORDER_ID = 'a1023000-0000-0000-0000-0000000000c1';
+// E30（SD-ORDER §6.3）：保母帳務頁先以瀏覽器 Asia/Taipei 月份查詢，回應 serverMonth 不同才重查一次。
+// month / serverMonth 都用瀏覽器當下月份，讓頁面只打一次帳務 API（authHeaders 斷言依此）
+const BROWSER_MONTH = taipeiMonth(new Date().toISOString());
+const ledgerBody = buildLedger({
+  month: BROWSER_MONTH,
+  serverMonth: BROWSER_MONTH,
+  totalIncome: 3800,
+  orders: [
     {
-      orderId: 'a1023000-0000-0000-0000-0000000000c1',
-      ownerName: '跨分頁測試飼主',
-      totalAmount: 3800,
-      paidAt: '2026-10-01T10:00:00Z',
-      completedAt: '2026-10-10T10:00:00Z',
-      payoutAt: '2026-10-13T10:00:00Z'
+      orderId: LEDGER_ORDER_ID,
+      status: 'COMPLETED',
+      ownerDisplayName: '跨分頁測試飼主',
+      firstServiceDate: `${BROWSER_MONTH}-01`,
+      lastServiceDate: `${BROWSER_MONTH}-01`,
+      terminalAt: `${BROWSER_MONTH}-01T10:00:00Z`,
+      netPaid: 3800
     }
   ]
-};
+});
 
 /** 帳務 API 只認分頁 B 的新 token，其餘一律 401（= 舊 session 已被後登入者覆蓋） */
 async function mockLedgerRequiringNewToken(page: Page) {
@@ -47,7 +55,7 @@ async function mockLedgerRequiringNewToken(page: Page) {
     return route.fulfill({
       status: 401,
       contentType: 'application/json',
-      body: JSON.stringify({ error: 'UNAUTHORIZED', message: '未認證的請求，請先登入' })
+      body: JSON.stringify(apiErrorBody('UNAUTHORIZED', undefined, '未認證的請求，請先登入'))
     });
   });
   return authHeaders;
@@ -92,7 +100,7 @@ test.describe('G2 跨分頁 refresh 失敗不清掉別分頁的新 token', () =>
       await route.fulfill({
         status: 401,
         contentType: 'application/json',
-        body: JSON.stringify({ error: 'UNAUTHORIZED', message: 'Refresh token 找不到或無效' })
+        body: JSON.stringify(apiErrorBody('UNAUTHORIZED', undefined, 'Refresh token 找不到或無效'))
       });
     });
 
@@ -101,9 +109,12 @@ test.describe('G2 跨分頁 refresh 失敗不清掉別分頁的新 token', () =>
       page,
       async () => {
         await page.goto('/sitter/ledger');
-        await expect(page.getByTestId('ledger-total-revenue')).toHaveText('$ 3,800');
-        await expect(page.getByText('跨分頁測試飼主')).toBeVisible();
-        await expect(page.getByText('載入失敗，請稍後再試')).toHaveCount(0);
+        await expect(page.getByTestId('sitter-ledger-total-income')).toHaveText('$ 3,800');
+        await expect(page.getByTestId(`sitter-ledger-item-${LEDGER_ORDER_ID}`)).toContainText(
+          '跨分頁測試飼主'
+        );
+        // 帳務查詢失敗時 SitterLedger 改顯示 QueryErrorBlock（role=alert）
+        await expect(page.getByRole('alert')).toHaveCount(0);
       }
     );
 
@@ -129,7 +140,7 @@ test.describe('G2 跨分頁 refresh 失敗不清掉別分頁的新 token', () =>
       return route.fulfill({
         status: 401,
         contentType: 'application/json',
-        body: JSON.stringify({ error: 'UNAUTHORIZED', message: 'Refresh token 找不到或無效' })
+        body: JSON.stringify(apiErrorBody('UNAUTHORIZED', undefined, 'Refresh token 找不到或無效'))
       });
     });
 
@@ -141,7 +152,7 @@ test.describe('G2 跨分頁 refresh 失敗不清掉別分頁的新 token', () =>
         // 驗收 N16：過去停在原頁顯示「$ 0」+「載入失敗」，$ 0 容易被誤讀成沒有收入。與 RequireAuth 一致導去登入
         await expect(page).toHaveURL(/\/login\?redirect=%2Fsitter%2Fledger$/);
         await expect(page.getByTestId('login-email-input')).toBeVisible();
-        await expect(page.getByTestId('ledger-total-revenue')).toHaveCount(0);
+        await expect(page.getByTestId('sitter-ledger-total-income')).toHaveCount(0);
         await expect
           .poll(() => readTokens(page))
           .toEqual({ accessToken: null, refreshToken: null });

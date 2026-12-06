@@ -5,7 +5,6 @@ import {
   provisionAndLogin,
   switchRole,
   setBrowserAuth,
-  loginAsSeedAdmin,
   apiAuthed,
   trackLoginRequests,
   expectStillAnonymous
@@ -78,16 +77,23 @@ test.describe('Journey A: 保母上架全流程 (TS-JOURNEY-01)', () => {
     });
 
     // 3. API：admin 撈待審清單找到這筆申請
-    const admin = await loginAsSeedAdmin(request);
+    // 種子帳號 admin@test.com（loginAsSeedAdmin，已 deprecated）改為 provision 的 @e2e-journey.test ADMIN
+    const admin = await provisionAndLogin(request, {
+      alias: 'journey-a-admin',
+      roles: ['ADMIN'],
+      displayName: 'Journey管理員A'
+    });
     const recordId: string = await apiStep('A-03 管理員查詢待審核清單撈到這筆申請', async () => {
       const pendingRes = await request.get('/api/admin/kyc/pending?page=0&size=50', {
         headers: apiAuthed(admin)
       });
       expect(pendingRes.ok()).toBeTruthy();
       const pendingBody = await pendingRes.json();
-      const record = pendingBody.data.content.find((r: any) => r.email === sitter.email);
+      const record = (pendingBody.data.content as { email: string; recordId: string }[]).find(
+        (r) => r.email === sitter.email
+      );
       expect(record, `pending KYC list 應包含 ${sitter.email}`).toBeTruthy();
-      return record.recordId;
+      return record?.recordId ?? '';
     });
 
     // 4. UI：admin 於後台核准
@@ -254,10 +260,17 @@ test.describe('Journey A: 保母上架全流程 (TS-JOURNEY-01)', () => {
 
       const plansRes = await anonContext.request.get(`/api/sitters/${sitter.userId}/plans`);
       expect(plansRes.ok()).toBeTruthy();
-      const published: any[] = (await plansRes.json()).data;
+      const published = (await plansRes.json()).data as {
+        name: string;
+        isActive: boolean;
+        price: number | string;
+        applicablePetTypes: string[];
+        defaultTasks: string[];
+      }[];
       for (const plan of plans) {
         const found = published.find((p) => p.name === plan.name);
         expect(found, `公開方案清單應包含 ${plan.name}`).toBeTruthy();
+        if (!found) continue;
         expect(found.isActive).toBe(true);
         expect(Number(found.price)).toBe(plan.price);
         expect(found.applicablePetTypes).toEqual([plan.petType]);

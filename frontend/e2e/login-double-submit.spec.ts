@@ -1,6 +1,11 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { step, apiStep } from './support/evidence';
 
+/** LoginPage 掛在 window 上的 Google Identity Services callback（測試直接呼叫，不載入 GIS） */
+type GoogleCredentialWindow = Window & {
+  __handleGoogleCredential: (response: { credential: string }) => void;
+};
+
 /**
  * 迴歸 (Backlog 第 5 批 F1)：後端一個帳號只留一組 refresh token（SD-000 單一 session，後登入者覆蓋）。
  * 登入頁雙擊 / 送出中再按 Enter / Google callback 重入，都會送出第二次登入，把剛寫進 localStorage 的
@@ -113,7 +118,9 @@ test.describe('F1 登入送出中防重複送出', () => {
     await step('開啟登入頁', page, async () => {
       await page.goto('/login?redirect=%2Fregister');
       await page.waitForFunction(
-        () => typeof (window as any).__handleGoogleCredential === 'function'
+        () =>
+          typeof (window as unknown as GoogleCredentialWindow).__handleGoogleCredential ===
+          'function'
       );
       await expect(page.getByTestId('google-signin-button')).toHaveAttribute(
         'aria-disabled',
@@ -123,7 +130,7 @@ test.describe('F1 登入送出中防重複送出', () => {
 
     await step('同一時間收到兩次 Google credential：只送一次，按鈕區塊停用', page, async () => {
       await page.evaluate(() => {
-        const handle = (window as any).__handleGoogleCredential;
+        const handle = (window as unknown as GoogleCredentialWindow).__handleGoogleCredential;
         handle({ credential: 'google-id-token-1' });
         handle({ credential: 'google-id-token-2' });
       });

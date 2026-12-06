@@ -122,13 +122,13 @@
 | PB-39 | AC-2.2-情境 2 | owner-O | 日期選擇器翻到一年後 | `D+365` 可選、`D+366` 停用 | — | 截圖 |
 | PB-40 | AC-2.2-情境 2、EX-9 | owner-O | 標準請求打 E1，日期 = `[D+4, D+366]` | — | 422 `INVALID_VISIT_DATE`、`payload.dates` 含 `D+366`；無新訂單 | API JSON |
 | PB-41 | AC-2.2-情境 2 | owner-O | 標準請求打 E1，日期 = `[D+4, D+365]` | — | 201、`status=PENDING` | API JSON |
-| PB-42 | AC-2.3-情境 1、EX-9 | owner-O | 開啟 `/booking/{S-range}`（PRO），群組先選日期 `D+28`，再開啟方案選擇視窗 | P1（區間 `D+30`~`D+33`）顯示為不可選並附紅字提示 | E31 → P1 `bookableFrom=D+30`、`bookableTo=D+33` | 截圖 + API JSON |
+| PB-42 | AC-2.3-情境 1、EX-9 | owner-O | 開啟 `/booking/{S-range}`（PRO），群組 0 先選方案 P1（區間 `D+30`~`D+33`），再開啟日期選擇器；選 `D+30`、每日 1 次 | 日期選擇器只開放 P1 可預約區間：`D+29`（含 `D+28`）及更早停用、`D+30`~`D+33` 可選、`D+34` 停用；選 `D+30` 後群組日期為 `D+30`，`public-booking-estimate-amount` = `$ 500` | E31 → P1 `bookableFrom=D+30`、`bookableTo=D+33`；區間外日期的伺服器端拒絕見 PB-43 | 截圖 + API JSON |
 | PB-43 | AC-2.3-情境 1、EX-9 | owner-O | 標準請求打 E1：P1 + `[D+28]` | — | 422 `INVALID_VISIT_DATE`、`payload.dates` 含 `D+28`；無新訂單 | API JSON |
 | PB-44 | AC-2.3-情境 2 | owner-O | `sitter-setup` 把 `S-range` 改 `tier=BASIC`，再以 P1 + `[D+28]` 送單 | — | E31 → P1 的 `bookableFrom` / `bookableTo` 不存在；E1 → 201 | API JSON |
 | PB-45 | AC-2.3-情境 3 | owner-O | `S-range` 改回 `tier=PRO`，以 P4（區間 `D+0`~`D+3`）+ `[D+0]` 送單 | — | 201（不檢查置前天數） | API JSON |
 | PB-46 | AC-2.4-情境 1 | owner-O | 登入後開啟 `/booking/{S-base}`，新增群組 0 | 出現 `public-booking-group-0-pet-checkbox-{A}`、`-{B}`、`-{C}` 且皆為勾選；不出現 `-{D}` | — | 截圖 |
 | PB-47 | AC-2.4-情境 2 | owner-O | 取消勾選 C，為群組 0 選方案 P2（適用 DOG）、`D+4`、每日 1 次 | 出現 `public-booking-pet-type-warning`「您沒有適合此方案的寵物，請先至個人檔案新增或選擇其他方案」 | — | 截圖 |
-| PB-48 | AC-2.4-情境 2 | owner-O | 關閉提示後點 `public-booking-btn-submit` | 導向 `/owner/orders/{orderId}` | E1 201；E2 `groups[0].pets[].petId` = {A, B} | 截圖 + API JSON |
+| PB-48 | AC-2.4-情境 2 | owner-O | 提示仍顯示（無關閉鈕，不需操作）的狀態下點 `public-booking-btn-submit` | 導向 `/owner/orders/{orderId}` | E1 201；E2 `groups[0].pets[].petId` = {A, B} | 截圖 + API JSON |
 | PB-49 | AC-2.4-情境 3、EX-27 | owner-empty | 開啟 `/booking/{S-base}`，選 P1、`D+4` | `public-booking-btn-submit` disabled；`public-booking-no-pet-message` =「您尚未新增毛孩，請先至個人檔案新增」 | — | 截圖 |
 | PB-50 | AC-2.6-情境 2 | owner-O | 標準請求打 E1：10 個群組皆為 P1，每組 6 個互不重疊的日期（`D+1`~`D+60`），每日 3 次，`petIds=[A]`，`expectedAmount=90000` | — | 201、`baseAmount=90000`；E2 `visits` 長度 180 | API JSON |
 | PB-51 | AC-2.6-情境 3 | owner-O | 標準請求：群組 0 = P1 `[D+10]`、群組 1 = P2 `[D+10]` | — | 201 | API JSON |
@@ -242,6 +242,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：PB-42 改為實際流程「先選方案 P1，日期選擇器只開放該方案可預約區間 `D+30`~`D+33`」，並以合法日期 `D+30` 完成選擇；PB-48 移除「關閉提示」動作（寵物類型不符提示無關閉鈕） | 使用者 2026-12-05 決定 |
 | 2026-11-22 | 依 commit 477c75d 的核准後修訂更新：`order_logs` / 通知 / Email 投遞斷言改用 inspect（PB-57、67、92、93），移出 §4；前置改用 `provision-account roles[]`（U、admin）、`sitter-setup` / `owner-setup` upsert 與 `key` 對應、`sitter-setup.emailPreferences`、`favoriteFillerCount`（PB-95）；日期基準改 E31 `serverTime`（§0、PB-01、PB-37）；畫面金額改 `$ 4,600` 格式；新增 PB-E15（401 先於冪等回放，PRD-005 已回寫）；PB-64 金額上限提示改照 PRD-005 現行字面 `$ 999,999`；§5 移除已解決項。狀態維持 Draft | SD-ORDER §10.4、E31 修訂；PRD-005 回寫 |
 | 2026-11-22 | 依 Approved 的 PRD-005（24 條 AC、29 條 EX）與 SD-ORDER 全文重寫：改用新範本；步驟前綴 `PB-`；旅程型三支 spec；`order_logs` / Email 投遞紀錄斷言列待測試支援；時間邊界交後端測試。狀態 Draft | 全面重建（PRD-005、SD-ORDER 於 2026-11-22 核准） |
 | 2026-11-22 | 使用者核准：狀態 Draft → Approved | 使用者 2026-11-22 |

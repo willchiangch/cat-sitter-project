@@ -44,10 +44,13 @@ public final class VisitResponses {
     public record PetRef(UUID petId, String name) {
     }
 
-    /** F2 服務面板：VisitRow 全部欄位 + owner / pets / allowedActions / dateReached / zombieDeadlinePassed。 */
+    /**
+     * F2 服務面板：VisitRow 全部欄位 + {@code defaultName}（系統預設名稱，已自訂時仍回傳，供命名輸入框 placeholder）
+     * + owner / pets / allowedActions / dateReached / zombieDeadlinePassed。
+     */
     public record VisitDetail(UUID visitId, UUID orderId, String orderStatus, UUID orderItemId, UUID planId,
                               LocalDate serviceDate, int sequenceInDay, int slotsInDay, String name, String customName,
-                              String status, OffsetDateTime startedAt, OffsetDateTime completedAt, String completionSource,
+                              String defaultName, String status, OffsetDateTime startedAt, OffsetDateTime completedAt, String completionSource,
                               OffsetDateTime closedAt, OffsetDateTime cancelledAt, OffsetDateTime zombieAt,
                               VisitCareLogSummary careLog, ChecklistSummary checklist, Party owner, List<PetRef> pets,
                               List<String> allowedActions, boolean dateReached, boolean zombieDeadlinePassed) {

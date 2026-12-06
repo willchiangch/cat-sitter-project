@@ -24,11 +24,15 @@ export const stripText = (value: string): string => {
 
 export const codePointLength = (value: string): number => [...value].length;
 
-/** onChange 截斷：超過 max 個 code point 的部分丟棄 */
+/** onChange 截斷：超過 max 個 code point 的部分丟棄（僅 PRD 明定截斷的欄位使用；一般欄位不截斷，SD-FRONTEND-SPEC §2.9） */
 export const truncateCodePoints = (value: string, max: number): string => {
   const chars = [...value];
   return chars.length > max ? chars.slice(0, max).join('') : value;
 };
+
+/** strip 後不超過 max code point（空字串視為未超過；必填另以 isValidRequiredText 判斷） */
+export const isWithinLimit = (value: string, max: number): boolean =>
+  codePointLength(stripText(value)) <= max;
 
 /** 必填欄位：strip 後 1–max code point */
 export const isValidRequiredText = (value: string, max: number): boolean => {

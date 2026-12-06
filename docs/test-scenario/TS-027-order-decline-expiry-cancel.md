@@ -76,7 +76,7 @@
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
 | QR-01 | AC-1.2-1 | sitterA | 開 `/sitter/orders/{ordD1}`，點 `sitter-order-eval-btn-decline` | 對話框含必填的 `sitter-order-decline-input-reason`；`sitter-order-decline-btn-quick-reason-1`–`4` 文字依序「檔期已滿」「超出服務範圍」「無法照顧此類毛孩」「其他」；文字「婉拒後飼主將收到通知，含您填寫的原因」 | — | 截圖 |
-| QR-02 | AC-1.2-3（EX-5） | sitterA | 原因欄空白；改填 3 個半形空白；改填「　 」（U+3000 + U+00A0）；改填 201 字 | 空白與三種純空白時 `sitter-order-decline-btn-confirm` disabled；201 字時顯示「原因最多 200 字」且確認鈕 disabled | 期間未發出任何 E7 | 截圖 |
+| QR-02 | AC-1.2-3（EX-5） | sitterA | `sitter-order-decline-input-reason` 依序：空白；改填 3 個半形空白；改填「　 」（U+3000 + U+00A0）；改填 201 字（全程不點確認）；API 備註：伺服器端空白 / 超長的 400 由 QR-12 覆蓋 | 空白與純空白時 `sitter-order-decline-btn-confirm` disabled，填過內容後為純空白時欄位下方即時顯示必填錯誤；201 字時輸入框保留完整 201 字（不截斷），欄位下方即時顯示「原因最多 200 字」且確認鈕 disabled | 期間頁面未發出任何 E7 | 截圖 |
 | QR-03 | AC-1.2-2 | sitterA | 清空後點 `sitter-order-decline-btn-quick-reason-1`，再在結尾輸入「（12/10–12/12）」 | 原因欄值 =「檔期已滿（12/10–12/12）」（帶入後可編輯） | — | 截圖 |
 | QR-04 | AC-1.1-1 | sitterA | 清空原因改填「該週檔期已滿」，點 `sitter-order-decline-btn-confirm` | 對話框改顯示 `sitter-order-decline-btn-referral`「轉介信任圈夥伴」 | 頁面發出的 E7 恰 1 次、帶 `Idempotency-Key`、body `{reason:"該週檔期已滿"}` → 200 `{orderId, status:"CANCELLED", cancelledBy:"SITTER"}` | 截圖 + API JSON |
 | QR-05 | AC-1.5-1 | sitterA | 點 `sitter-order-decline-btn-referral` | 進入轉介選單（PRD-010；元素依 PRD-010 定義對應），選單內可見 `sitterPartner` | 訂單仍 `CANCELLED` | 截圖 |
@@ -235,6 +235,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：QR-02 依全站輸入規則（不截斷，必填 / 超長即時顯示欄位錯誤並停用送出，不發請求）補斷言輸入不截斷、欄位下方即時錯誤；伺服器端 400 仍由 QR-12 覆蓋 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意），狀態維持 Approved：`emailStatus` 斷言收斂為 `SUPPRESSED_TEST` / `SKIPPED_PREFERENCE`（QR-07、QR-11、QR-33、QR-43）；§1 加 `reasonCode` 列舉記號，飼主撤回對照組斷言 `OWNER_WITHDRAWN`（QR-15、QR-24、QR-49，QR-49 補 E10 `VOID`）；§5 #3 標已解決。本卡無報價明細、O2 留頁、ADMIN 讀取相關步驟，其餘不變 | SD-ORDER 核准後修訂 |
 | 2026-11-22 | 依核准後修訂更新：`order_logs`、通知類型 / `mandatory` / `emailStatus`、`voidedAt` / `reviewedAt` 改由 `inspect` / E10 / E12 在 E2E 斷言（QR-06、QR-07、QR-11、QR-13、QR-15、QR-16、QR-22、QR-24–QR-28、QR-32、QR-33、QR-35、QR-42、QR-43、QR-45、QR-46、QR-55、QR-56、QR-58、QR-59），§4 移除對應後端列；C1 / C3 一律帶 `orderId` 並斷言精確計數，刪除「避開正式排程」因應（QR-16、QR-27、QR-28、QR-30–QR-32、QR-35、QR-58、QR-59、QR-E8）；新增 QR-34（O4 飼主取消結果標題）、QR-E9（401 先於冪等回放）、QR-E10（排程 `orderId` 範圍）；QR-44 加 O7 標題「保母已取消此訂單」；QR-45 / QR-46 改為 blocked message 開頁顯示、取消鈕隱藏；QR-26 改用 `precheck.reviewExpired` 走 UI；strip 含 U+3000 / U+00A0（QR-02、QR-12、QR-13、QR-53）；provision `roles[]` / `displayName`、`sitter-setup` 的 `emailPreferences` / `trustCirclePartnerIds`；§5 標註已解決項 | SD-ORDER / PRD-027 核准後修訂（commit 477c75d）；使用者決定 2026-11-22 |
 | 2026-11-22 | 建立，狀態 Draft。原 TS-006 Scenario 10（婉拒）依 PRD 拆卡移入並依新規格重寫（原因必填、通知雙方、兩步驟轉介、期限後仍可婉拒） | PRD-027、SD-ORDER Approved 2026-11-22 |

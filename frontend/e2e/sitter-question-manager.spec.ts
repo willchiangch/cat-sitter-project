@@ -1,17 +1,22 @@
 import { test, expect } from '@playwright/test';
+import type { SitterQuestion } from '../src/api/questionApi';
 
 test.describe('PRD-004 事前問卷設定', () => {
   test.setTimeout(60000);
 
-  let questions: any[] = [];
+  let questions: SitterQuestion[] = [];
 
   test.beforeEach(async ({ page }) => {
     questions = [];
 
     await page.route('**/api/sitter/questions/sort', async (route) => {
       const body = route.request().postDataJSON() as { questionIds: string[] };
-      questions = body.questionIds.map((id) => questions.find((q) => q.id === id));
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: 'OK', data: null }) });
+      questions = body.questionIds.flatMap((id) => questions.filter((q) => q.id === id));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 200, message: 'OK', data: null })
+      });
     });
 
     await page.route('**/api/sitter/questions/*/active', async (route) => {
@@ -20,14 +25,22 @@ test.describe('PRD-004 事前問卷設定', () => {
       const body = route.request().postDataJSON() as { active: boolean };
       const q = questions.find((q) => q.id === id);
       if (q) q.isActive = body.active;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: 'OK', data: q }) });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 200, message: 'OK', data: q })
+      });
     });
 
     await page.route('**/api/sitter/questions/*', async (route) => {
       if (route.request().method() === 'DELETE') {
         const id = route.request().url().split('/').pop();
         questions = questions.filter((q) => q.id !== id);
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: 'OK', data: null }) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 200, message: 'OK', data: null })
+        });
         return;
       }
       return route.fallback();
@@ -35,14 +48,28 @@ test.describe('PRD-004 事前問卷設定', () => {
 
     await page.route('**/api/sitter/questions', async (route) => {
       if (route.request().method() === 'GET') {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(questions) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(questions)
+        });
         return;
       }
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON();
-        const newQuestion = { ...body, id: `q-${questions.length + 1}`, sortOrder: questions.length, isActive: true, version: 0 };
+        const newQuestion = {
+          ...body,
+          id: `q-${questions.length + 1}`,
+          sortOrder: questions.length,
+          isActive: true,
+          version: 0
+        };
         questions.push(newQuestion);
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: 'OK', data: newQuestion }) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 200, message: 'OK', data: newQuestion })
+        });
         return;
       }
       return route.fallback();

@@ -36,6 +36,8 @@ public class FakeMediaStorageService implements MediaStorageService {
     private final List<String> ioInsideTransaction = Collections.synchronizedList(new ArrayList<>());
     private final Set<String> publicObjects = ConcurrentHashMap.newKeySet();
     public final AtomicInteger signReadCalls = new AtomicInteger();
+    /** {@link #deleteMedia} 收到的鍵（依呼叫順序），供 cleanup 測試驗證刪除呼叫。 */
+    public final List<String> deleteMediaCalls = Collections.synchronizedList(new ArrayList<>());
     public volatile boolean failSign;
     public volatile boolean failRead;
     public volatile boolean failDelete;
@@ -48,6 +50,7 @@ public class FakeMediaStorageService implements MediaStorageService {
         ioInsideTransaction.clear();
         publicObjects.clear();
         signReadCalls.set(0);
+        deleteMediaCalls.clear();
         failSign = false;
         failRead = false;
         failDelete = false;
@@ -216,6 +219,8 @@ public class FakeMediaStorageService implements MediaStorageService {
 
     @Override
     public void deleteMedia(String mediaUrl) {
+        io("delete-media " + mediaUrl);
+        deleteMediaCalls.add(mediaUrl);
         objects.remove(mediaUrl);
     }
 

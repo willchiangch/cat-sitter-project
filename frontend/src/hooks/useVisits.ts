@@ -32,12 +32,13 @@ export const useSitterDashboardQuery = () =>
 export const useOwnerTodayQuery = () =>
   useQuery({ queryKey: visitKeys.ownerToday, queryFn: getOwnerToday, staleTime: 0 });
 
-/** 行程寫入後：該行程、訂單詳情 / 行程列表、行程頁一起重抓 */
+/** 行程寫入後：該行程、照護日誌（結束後 deadlineAt / submittable 會變）、訂單詳情 / 行程列表、行程頁一起重抓 */
 export const useInvalidateVisit = () => {
   const qc = useQueryClient();
   return (orderId: string, visitId: string) =>
     Promise.all([
       qc.invalidateQueries({ queryKey: visitKeys.detail(orderId, visitId), exact: true }),
+      qc.invalidateQueries({ queryKey: visitKeys.careLog(orderId, visitId), exact: true }),
       qc.invalidateQueries({ queryKey: orderKeys.detail(orderId), exact: true }),
       qc.invalidateQueries({ queryKey: orderKeys.visits(orderId) }),
       qc.invalidateQueries({ queryKey: ['visits'] }),
