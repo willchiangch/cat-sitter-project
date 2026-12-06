@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step, trackDialogs, expectDialog } from './support/evidence';
+import { assertNoUnmockedApi, mockSessionApis } from './support/mockSession';
+import { mockApi, ok } from './support/mockApi';
 
 /**
  * 迴歸 (Backlog 第 3 批 D3)：正式登入 (authMode=manual) 的使用者在 /demo 點「切換角色」，
@@ -26,46 +28,24 @@ async function setupManualSession(page: Page, role: string, appRole: string) {
     [token, appRole]
   );
 
-  const seedLogins: string[] = [];
-  page.on('request', (req) => {
-    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/login') {
-      seedLogins.push(req.postData() ?? '');
-    }
-  });
+  // 共用 header API mock + 漏 mock 偵測（catch-all 501）；不用 mockDemoSession：這裡要的是 manual session
+  await mockSessionApis(page);
+
+  // 種子帳號登入：manual session 不該打。接下來回 200 只為了計數（回錯誤反而可能掩蓋「改登種子帳號」的 bug）
+  const seedLogins = await mockApi(page, 'POST', '/api/auth/login', () =>
+    ok({ accessToken: fakeJwt('SITTER'), refreshToken: 'seed-refresh' })
+  );
 
   const switchCalls: { body: unknown; auth: string | undefined }[] = [];
-  await page.route('**/api/auth/switch-role', async (route) => {
-    const body = route.request().postDataJSON() as { targetRole: string };
-    switchCalls.push({ body, auth: route.request().headers()['authorization'] });
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        accessToken: fakeJwt(body.targetRole),
-        refreshToken: `refresh-${body.targetRole}`,
-        role: body.targetRole
-      })
+  await mockApi(page, 'POST', '/api/auth/switch-role', (req) => {
+    const body = req.postDataJSON() as { targetRole: string };
+    switchCalls.push({ body, auth: req.headers()['authorization'] });
+    return ok({
+      accessToken: fakeJwt(body.targetRole),
+      refreshToken: `refresh-${body.targetRole}`,
+      role: body.targetRole
     });
   });
-  await page.route('**/api/notifications/unread-count**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":0}' })
-  );
-  await page.route(/\/api\/notifications(\?.*)?$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 }
-      })
-    })
-  );
-  await page.route('**/api/sitter/kyc/status', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: { kycStatus: 'VERIFIED', rejectReason: '', submittedAt: '' } })
-    })
-  );
   return { token, seedLogins, switchCalls };
 }
 
@@ -76,6 +56,9 @@ const storage = (page: Page) =>
   }));
 
 test.describe('正式登入使用者於 /demo 切換角色 (D3 迴歸)', () => {
+  // N9：漏 mock 的 /api 請求會被 catch-all 攔下回 501，這裡讓它變紅而不是靜默打到真後端
+  test.afterEach(({ page }) => assertNoUnmockedApi(page));
+
   test('飼主帳號切換為保母：走 switch-role、不登入種子帳號；切管理員被拒且 session 不變', async ({
     page
   }) => {

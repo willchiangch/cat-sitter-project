@@ -1,13 +1,18 @@
 import { test, expect } from '@playwright/test';
+import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
 
 const otherSitterId = 'b2034000-0000-0000-0000-000000000001';
 
 test.describe('PRD-010 信任圈與轉介', () => {
+  // N9：漏 mock 的 /api 請求會被 catch-all 攔下回 501，這裡讓它變紅而不是靜默打到真後端
+  test.afterEach(({ page }) => assertNoUnmockedApi(page));
+
   test.setTimeout(60000);
 
   test('可搜尋保母送出信任圈邀請，同意後雙方清單顯示，並可用信任圈成員發起轉介', async ({
     page
   }) => {
+    await mockDemoSession(page, 'sitter');
     let relationshipStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = 'NONE';
     const relationshipId = 'r1023000-0000-0000-0000-000000000001';
 
@@ -124,6 +129,7 @@ test.describe('PRD-010 信任圈與轉介', () => {
   });
 
   test('轉介頁面顯示信任圈候選名單，選取後可送出轉介', async ({ page }) => {
+    await mockDemoSession(page, 'sitter');
     await page.route('**/api/sitter/trust-circle/referral-candidates**', async (route) => {
       await route.fulfill({
         status: 200,
