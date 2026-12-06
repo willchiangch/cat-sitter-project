@@ -134,7 +134,7 @@
 | J3-33 | 009 §4.4（`DISPUTED` 列） | OC-41 | sitter | 開 `/sitter/orders/{JB}` | `sitter-order-detail-disputed-banner`「訂單爭議處理中，請等候平台處理」；無 `sitter-order-detail-auto-complete-at` | E2（SITTER）`status=DISPUTED` | 截圖 + API JSON |
 | J3-34 | 022 AC-1.8-1；009 BR-7；008 BR-7 | CL-64 | sitter | 開 VB1 面板（`DISPUTED` 期間），輸入框改為「爭議中補寫完成」，點 `sitter-care-log-btn-submit` | 面板轉唯讀 | F15 200 `SUBMITTED`；[INS] `careLogs` VB1 `SUBMITTED`；通知 +1 `CARE_LOG_SUBMITTED`（OWNER） | 截圖 + API JSON |
 | J3-35 | 022 AC-3.2-5（`DISPUTED`）；009 AC-1.8（`DISPUTED`） | CL-65、OC-76 | owner | 重新整理 `/owner/orders/{JB}`，點 `owner-order-detail-btn-view-log-{VB1}` | 爭議橫幅仍在；VB1、VB2 皆有查看日誌；VB1 日誌頁顯示「爭議中補寫完成」 | — | 截圖 ×2 |
-| J3-36 | 022 AC-3.4-1；008 AC-3.5-4（前半） | CL-63、V-58 | admin | `admin` 呼叫 F1、F13 VB1；開 `/orders/{JB}/visits/{VB1}/care-log` | `owner-care-log-view` 顯示 VB1 文字；無任何編輯元素 | F1 200（`careLog` 只含 `submitted`）；F13 200 | 截圖 + API JSON |
+| J3-36 | 022 AC-3.4-1；008 AC-3.5-4（前半） | CL-63、V-58 | admin | `admin` 呼叫 F1、F13 VB1；開 `/orders/{JB}/visits/{VB1}/care-log` | `owner-care-log-view` 顯示 VB1 文字；無任何編輯元素 | F1 200（`careLog` 只含 `submitted`、`deadlineAt`，SD-FULFILL F1）；F13 200 | 截圖 + API JSON |
 | J3-37 | 009 AC-2.5（之後 C8 不再結案）、AC-2.3 (a)；BR-7 | OC-48 | system | `SHIFT-WINDOW(JB, −60 分)` → C8（`orderId=JB`） | — | C8 200，計數 0 / 0 / 0；E2 仍 `DISPUTED`；[INS] 無 `ORDER_COMPLETED`、無 `ORDER_AUTO_COMPLETED` 通知 | API JSON |
 | J3-38 | 009 AC-2.8（新 key 再送）、AC-1.4（`DISPUTED`） | OC-46 | owner | E26（新 key，`description="再回報"`）；E25（新 key） | — | 皆 409 `ORDER_STATE_CONFLICT`、`currentStatus=DISPUTED`；[INS] `adminTasks` 仍 1 筆 `OPEN` | API JSON |
 
@@ -213,6 +213,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-06 | 核准後小修（狀態維持 Approved）：J3-36 F1 `careLog` 欄位對齊 SD-FULFILL F1（OWNER / ADMIN 含 `submitted`、`deadlineAt`，使用者 2026-11-22 決定） | 正式站 journey 回饋（deploy run 47631164352） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：自動化路徑檔名更正；J3-09 日誌期限文案改「請於 … 前送出」（決定 B）；`jpg500` 改由 spec 產生 | 使用者 2026-12-05 決定 |
 | 2026-11-22 | 核准後小修（狀態維持 Approved），使用者 2026-11-22 決定：F13 非當事人與不在可讀範圍的 ADMIN 不論日誌是否送出一律 404 `NOT_FOUND`；J3-E2 `ownerB` F13 改 404（E25 仍 403），J3-E5 `admin` F13 改 404（F1、E27 仍 403） | 使用者 2026-11-22 決定；PRD-022 AC-3.3 / AC-3.4、SD-FULFILL §6.3 F13 同步 |
 | 2026-11-22 | 子流程狀態文字依 SD-FRONTEND-SPEC §6.4 定稿；狀態改 Approved | 使用者核准 |
