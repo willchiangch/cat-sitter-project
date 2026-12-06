@@ -18,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * 打真後端 + 真資料庫（正式站），驗證「註冊 -> KYC -> 審核 -> 開單 -> 上架方案 -> 公開網址可見」
  * 這條跨模組串接是否真的打得通，不是各模組個別 mock 測試能驗到的。
  */
-test.describe('Journey A: 保母上架全流程 (TS-JOURNEY-01)', () => {
+test.describe('Journey A: 保母上架全流程 (TS-JOURNEY-01)', { tag: '@journey' }, () => {
   test.setTimeout(120000);
 
   test('保母從註冊到公開檔案上架，全流程可正常運作', async ({ page, request, browser }) => {
