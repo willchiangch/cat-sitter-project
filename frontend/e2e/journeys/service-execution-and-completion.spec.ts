@@ -38,7 +38,8 @@ import {
   taipeiMidnightMs,
   tpe,
   trackApiCalls,
-  unwrap
+  unwrap,
+  findAdminTask
 } from './helpers';
 
 /**
@@ -1562,15 +1563,13 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
       'J3-32 E28 含待辦 OPEN；inspect adminTasks、SERVICE_DISPUTE_OPENED log / 通知（只給保母，Email 應寄）',
       async () => {
         const task = await pollUntil(
-          async () =>
-            unwrap(
-              await orderApi.listAdminTasks(request, admin, {
-                type: 'SERVICE_DISPUTE',
-                status: 'OPEN',
-                size: 100
-              }),
-              'E28'
-            ).content.find((t) => t.taskId === adminTaskId),
+          () =>
+            findAdminTask(
+              request,
+              admin,
+              { type: 'SERVICE_DISPUTE', status: 'OPEN' },
+              (t) => t.taskId === adminTaskId
+            ),
           (t) => t !== undefined
         );
         expect(task).toMatchObject({

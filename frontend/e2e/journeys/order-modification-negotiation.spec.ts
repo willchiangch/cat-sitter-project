@@ -35,7 +35,8 @@ import {
   sitterSetup,
   tpe,
   trackApiCalls,
-  unwrap
+  unwrap,
+  findAdminTask
 } from './helpers';
 
 /**
@@ -1926,15 +1927,13 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
           status: 'OPEN'
         });
         const task = await pollUntil(
-          async () =>
-            unwrap(
-              await orderApi.listAdminTasks(request, extra.admin, {
-                type: 'MODIFICATION_PAYMENT_DISPUTE',
-                status: 'OPEN',
-                size: 100
-              }),
-              'E28'
-            ).content.find((t) => t.taskId === adminTaskId),
+          () =>
+            findAdminTask(
+              request,
+              extra.admin,
+              { type: 'MODIFICATION_PAYMENT_DISPUTE', status: 'OPEN' },
+              (t) => t.taskId === adminTaskId
+            ),
           (t) => t !== undefined
         );
         expect(task).toMatchObject({ orderId, paymentId: R });
@@ -2100,11 +2099,15 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
         const task = after.adminTasks.find((x) => x.taskId === adminTaskId);
         expect(task).toMatchObject({ status: 'RESOLVED', resolution: 'ADMIN_MEDIATED' });
         expectBetween(task?.resolvedAt, t0, t1, 'resolvedAt');
-        const open = unwrap(
-          await orderApi.listAdminTasks(request, extra.admin, { status: 'OPEN', size: 100 }),
-          'E28'
+        const stillOpen = await findAdminTask(
+          request,
+          extra.admin,
+          { type: 'MODIFICATION_PAYMENT_DISPUTE', status: 'OPEN' },
+          (x) => x.orderId === orderId
         );
-        expect(open.content.some((x) => x.orderId === orderId)).toBe(false);
+        expect(stillOpen).toBeUndefined();
+        // TS J4-32「E28 OPEN 不再含此單」不分類型：本單所有待辦由 inspect 確認無 OPEN
+        expect(after.adminTasks.filter((x) => x.status === 'OPEN')).toEqual([]);
         expect(logDelta(insMed, after, 'ORDER_MEDIATED')).toBe(1);
         const log = after.orderLogs.find((l) => l.actionType === 'ORDER_MEDIATED');
         expect(log?.operatorRole).toBe('ADMIN');
