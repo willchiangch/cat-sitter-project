@@ -38,7 +38,8 @@ import {
   taipeiMidnightMs,
   tpe,
   trackApiCalls,
-  unwrap
+  unwrap,
+  findAdminTask
 } from './helpers';
 
 /**
@@ -710,6 +711,14 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
         await sitterPage.getByTestId('sitter-care-log-input-caption').fill('睡午覺');
         await expect(sitterPage.getByTestId('sitter-care-log-btn-upload')).toBeEnabled();
         await sitterPage.getByTestId('sitter-care-log-btn-upload').click();
+        // F16 → F17 → GCS PUT → F18 → F13 重抓串接，正式站實測點擊到列表出現約 11–12 秒，
+        // 先等 F18 回 201 這個完成條件，再斷言列表（F13 重抓約 2 秒）
+        await expect
+          .poll(() => f18Calls.filter((c) => c.status === 201).length, {
+            message: 'F18 應回 201',
+            timeout: 15_000
+          })
+          .toBe(1);
         const item = sitterPage.locator('[data-testid^="sitter-care-log-media-item-"]');
         await expect(item).toHaveCount(1);
         await expect(item).toContainText('睡午覺');
@@ -1562,15 +1571,13 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
       'J3-32 E28 含待辦 OPEN；inspect adminTasks、SERVICE_DISPUTE_OPENED log / 通知（只給保母，Email 應寄）',
       async () => {
         const task = await pollUntil(
-          async () =>
-            unwrap(
-              await orderApi.listAdminTasks(request, admin, {
-                type: 'SERVICE_DISPUTE',
-                status: 'OPEN',
-                size: 100
-              }),
-              'E28'
-            ).content.find((t) => t.taskId === adminTaskId),
+          () =>
+            findAdminTask(
+              request,
+              admin,
+              { type: 'SERVICE_DISPUTE', status: 'OPEN' },
+              (t) => t.taskId === adminTaskId
+            ),
           (t) => t !== undefined
         );
         expect(task).toMatchObject({
@@ -1974,14 +1981,18 @@ test.describe('TS-JOURNEY-03 服務執行到結案', () => {
       sitterPage,
       async () => {
         await sitterPage.goto('/sitter/visits');
+        // 先等待處理區 2 張卡片出現（載入完成的同步點），evaluateAll 是一次性讀取、不會重試；
+        // 「今日 0 張」在元素不存在時會立刻通過，不能當同步點
+        const cards = sitterPage
+          .getByTestId('sitter-dashboard-section-overdue')
+          .locator('[data-testid^="sitter-dashboard-visit-card-"]');
+        await expect(cards).toHaveCount(2);
+        await expect(sitterPage.getByTestId('sitter-dashboard-section-today')).toBeVisible();
         await expect(
           sitterPage
             .getByTestId('sitter-dashboard-section-today')
             .locator('[data-testid^="sitter-dashboard-visit-card-"]')
         ).toHaveCount(0);
-        const cards = sitterPage
-          .getByTestId('sitter-dashboard-section-overdue')
-          .locator('[data-testid^="sitter-dashboard-visit-card-"]');
         expect(
           await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
         ).toEqual([`sitter-dashboard-visit-card-${VD1}`, `sitter-dashboard-visit-card-${VD2}`]);

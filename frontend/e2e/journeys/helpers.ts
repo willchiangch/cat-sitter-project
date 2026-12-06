@@ -1171,6 +1171,33 @@ export const orderApi = {
     })
 };
 
+/** E28 的 SD-ORDER 模組分頁上限（SD-GLOBAL-SPEC 分頁；超過回 400 VALIDATION_FAILED） */
+export const ADMIN_TASK_PAGE_SIZE = 50;
+
+/**
+ * E28 翻頁找待辦：size 50，由第 0 頁翻到最後一頁（依 totalElements 計算），回傳第一筆符合 pred 者，
+ * 找不到回 undefined。E28 依 created_at 由舊到新，正式站 OPEN 待辦多於一頁時新建的那筆在後面的頁，
+ * 只看第 0 頁會找不到（肯定斷言逾時）或誤判不存在（否定斷言假陽性）。
+ */
+export async function findAdminTask(
+  r: APIRequestContext,
+  admin: TestAccount,
+  params: { status?: string; type?: string },
+  pred: (t: AdminTaskItem) => boolean
+): Promise<AdminTaskItem | undefined> {
+  let totalPages = 1;
+  for (let page = 0; page < totalPages; page++) {
+    const res = unwrap(
+      await orderApi.listAdminTasks(r, admin, { ...params, page, size: ADMIN_TASK_PAGE_SIZE }),
+      'E28'
+    );
+    const hit = res.content.find(pred);
+    if (hit) return hit;
+    totalPages = Math.ceil(res.totalElements / ADMIN_TASK_PAGE_SIZE);
+  }
+  return undefined;
+}
+
 /** SD-FULFILL F1–F19（函式名同 src/api/fulfillApi.ts） */
 export const fulfillApi = {
   /** F1（物件 `{ orderId, orderStatus, visits }`） */

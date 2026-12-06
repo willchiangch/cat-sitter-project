@@ -25,7 +25,7 @@ public class FulfillTestInspectionQuery {
     public Map<String, Object> inspect(UUID orderId) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("visits", jdbc.queryForList("""
-                SELECT id AS "visitId", service_date AS "serviceDate", plan_id AS "planId", status,
+                SELECT id AS "visitId", to_char(service_date, 'YYYY-MM-DD') AS "serviceDate", plan_id AS "planId", status,
                        completion_source AS "completionSource", started_at AS "startedAt", completed_at AS "completedAt",
                        closed_at AS "closedAt", cancelled_at AS "cancelledAt", custom_name AS "customName"
                 FROM visits WHERE order_id = ? ORDER BY service_date, sequence_in_day, id""", orderId));

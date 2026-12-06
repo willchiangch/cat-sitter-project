@@ -154,6 +154,14 @@ test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
           () => fulfillApi.getVisit(request, parties.sitter, order.orderId, visits[0].visitId),
           (r) => r.ok && r.body.dateReached
         );
+        // sitter-setup 不設 profiles.is_open（預設 false）；停權前置要求 isOpen=true（TS-JOURNEY-05 #2），
+        // 由保母本人經正式 API 開啟接單（需 KYC VERIFIED，bootstrapParties 已設定）
+        const openRes = await request.put('/api/sitter/kyc/open', {
+          headers: apiAuthed(parties.sitter),
+          data: { isOpen: true }
+        });
+        expect(openRes.ok()).toBeTruthy();
+        expect((await openRes.json()).data.isOpen).toBe(true);
         return { sitter: parties.sitter, owner: parties.owner, orderId: order.orderId };
       }
     );

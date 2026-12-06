@@ -1480,8 +1480,8 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
           reason: '改日期重下'
         });
         expect(d.cancellation?.cancelledAt).toBeTruthy();
-        expect(d.visits).toHaveLength(3);
-        expect(d.visits?.every((v) => v.status === 'CANCELLED')).toBe(true);
+        // SD-ORDER E2：visits[] 只列有效行程，不含 CANCELLED；3 筆取消改由 inspect 證明
+        expect(d.visits ?? []).toEqual([]);
         const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
         expect(pays[0].status).toBe('VOID');
         expect(pays[0].voidedAt).toBeTruthy();
@@ -1499,6 +1499,8 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
         expect(countTransitions(w[0], 'ORDER', 'PENDING_PAYMENT', 'CANCELLED')).toBe(1);
         expect(countTransitions(w[0], 'PAYMENT', 'UNPAID', 'VOID')).toBe(1);
         expect(countTransitions(w[0], 'VISIT', 'PENDING', 'CANCELLED')).toBe(3);
+        expect(ins.fulfill.visits).toHaveLength(3);
+        expect(ins.fulfill.visits.every((v) => v.status === 'CANCELLED')).toBe(true);
         expect(ins.payments[0].voidedAt).toBeTruthy();
         const bw = ins.notifications.filter((n) => n.type === 'BOOKING_WITHDRAWN');
         const bws = ins.notifications.filter((n) => n.type === 'BOOKING_WITHDRAWN_SELF');
@@ -1518,6 +1520,7 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
           e2: d,
           e10: pays,
           withdrawn: w[0],
+          inspectVisits: ins.fulfill.visits,
           notifications: [...bw, ...bws],
           sitterNoti: noti
         };
@@ -1656,8 +1659,8 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
           reasonCode: 'SITTER_DECLINED',
           reason: '檔期已滿'
         });
-        expect(d.visits?.every((v) => v.status === 'CANCELLED')).toBe(true);
-        expect(d.visits).toHaveLength(3);
+        // SD-ORDER E2：visits[] 只列有效行程，不含 CANCELLED；3 筆取消改由 inspect 證明
+        expect(d.visits ?? []).toEqual([]);
         expect(d.payments ?? []).toEqual([]);
         expect(
           unwrap(await orderApi.listPayments(request, sitter.account, orderId), 'E10')
@@ -1675,6 +1678,8 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
         expect(r[0].payload).toMatchObject({ reason: '檔期已滿' });
         expect(countTransitions(r[0], 'ORDER', 'PENDING', 'CANCELLED')).toBe(1);
         expect(countTransitions(r[0], 'VISIT', 'PENDING', 'CANCELLED')).toBe(3);
+        expect(ins.fulfill.visits).toHaveLength(3);
+        expect(ins.fulfill.visits.every((v) => v.status === 'CANCELLED')).toBe(true);
         const bd = ins.notifications.filter((n) => n.type === 'BOOKING_DECLINED');
         const bds = ins.notifications.filter((n) => n.type === 'BOOKING_DECLINED_SELF');
         expect(bd).toHaveLength(1);
@@ -1695,7 +1700,13 @@ test.describe('TS-JOURNEY-02 預約到付款成立', () => {
           predicate: (n) => n.linkUrl.includes(orderId)
         });
         expect(ns.content).toContain('您已婉拒 旅程飼主 的預約');
-        return { e2: d, rejected: r[0], ownerNoti: no, sitterNoti: ns };
+        return {
+          e2: d,
+          rejected: r[0],
+          inspectVisits: ins.fulfill.visits,
+          ownerNoti: no,
+          sitterNoti: ns
+        };
       }
     );
 

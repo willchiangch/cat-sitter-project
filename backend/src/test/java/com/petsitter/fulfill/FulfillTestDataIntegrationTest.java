@@ -99,6 +99,8 @@ class FulfillTestDataIntegrationTest extends FulfillIntegrationTestBase {
         for (String k : List.of("visitId", "serviceDate", "planId", "status", "completionSource", "startedAt", "completedAt")) {
             assertThat(visit.has(k)).as(k).isTrue();
         }
+        // DATE 欄位要回 YYYY-MM-DD：queryForList 拿到 java.sql.Date，Jackson 3 會序列化成 ISO 時間戳（deploy run 47603389459 J2-05）
+        assertThat(visit.get("serviceDate").asString()).isEqualTo(d.toString());
         assertThat(f.get("careLogs").get(0).get("status").asString()).isEqualTo("SUBMITTED");
         assertThat(f.get("careLogs").get(0).get("createdBy").asString()).isEqualTo(sitter.toString());
         JsonNode item = f.get("checklistItems").get(0);
