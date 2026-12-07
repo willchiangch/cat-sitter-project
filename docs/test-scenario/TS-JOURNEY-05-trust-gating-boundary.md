@@ -204,12 +204,12 @@
 | # | 問題 | 建議預設值 |
 |---|------|-----------|
 | Q-1 | TS-017 的 `S2`（保母讀自己的公開 / 隱藏設定）與 TS-018 的 `EP-SELF` 是同一業務動作，兩個代號 | 統一為 `EP-SELF`（SD-SUPPLY 擁有該 API）；TS-017 下次修訂時改用 `EP-SELF` |
-| Q-2 | PRD-017 BR-19 飼主通知「保母 {顯示名稱}」取帳號顯示名稱還是公開檔案顯示名稱（PRD-018）？兩者可不同，且隱藏保母可能沒有公開顯示名稱 | 取公開檔案顯示名稱，未設定時退回帳號顯示名稱；本旅程兩者皆設「小明」以避開歧義，SD-TRUST / SD-NOTIFY 定案後若不同需補一列斷言 |
-| Q-3 | 舊版使用的公開頁路由 `/sitter/{sitterId}/profile` 是否保留？PRD-018 BR-9 規定公開檔案頁即預約頁頁首，但 SD-ORDER §9.1 仍提到「保母公開檔案頁『立即預約』」 | 只保留 `/booking/{sitterId}`；舊路由由 SD-SUPPLY 決定轉址到 `/booking/{sitterId}` 或移除。若保留為獨立頁，本旅程 J5-03、J5-11、J5-22 需在該頁加做同一組斷言 |
+| Q-2 | PRD-017 BR-19 飼主通知「保母 {顯示名稱}」取帳號顯示名稱還是公開檔案顯示名稱（PRD-018）？兩者可不同，且隱藏保母可能沒有公開顯示名稱 | 取公開檔案顯示名稱，未設定時退回帳號顯示名稱；本旅程兩者皆設「小明」以避開歧義，SD-TRUST / SD-NOTIFY 定案後若不同需補一列斷言；**已決（使用者 2026-12-07 採建議值）**|
+| Q-3 | 舊版使用的公開頁路由 `/sitter/{sitterId}/profile` 是否保留？PRD-018 BR-9 規定公開檔案頁即預約頁頁首，但 SD-ORDER §9.1 仍提到「保母公開檔案頁『立即預約』」 | 只保留 `/booking/{sitterId}`；舊路由由 SD-SUPPLY 決定轉址到 `/booking/{sitterId}` 或移除。若保留為獨立頁，本旅程 J5-03、J5-11、J5-22 需在該頁加做同一組斷言；**已決（使用者 2026-12-07 採建議值）**|
 | Q-4 | 保母 KYC 通知（無訂單）的 Email 派送如何在 E2E 觸發，才能穩定斷言 `emailStatus=SUPPRESSED_TEST` | Email 派送排程（C11）增加 `?recipientUserId=` 只處理該測試帳號；未提供前，J5-10 / J5-21 / J5-31 的 `emailStatus` 斷言改為「∈ {`PENDING`, `SUPPRESSED_TEST`}，且不是 `SKIPPED_PREFERENCE`」 |
 | Q-5 | 舊步驟 1.5「正式站 `POST /api/sitter/gatekeeper/subscription/mock` 404」要移到哪裡 | 移到 TS-012（訂閱）或安全迴歸 spec；本旅程不保留 |
-| Q-6 | 預約頁載入後保母才被停權，送出收到 403 `SUBSCRIPTION_LOCKED` 時，已選內容是否保留、是否自動重抓 E31 把頁面切成 `PAUSED` 呈現 | 保留已選內容、顯示「保母目前暫停接受新預約」並重抓 E31（送出鈕轉 disabled）；SD-ORDER §9.1 補一句後 J5-E05 加斷言 |
-| Q-7 | `S-lock`、`S-h0`、`S-h` 以 `sitter-setup kycStatus=VERIFIED` 建立，沒有 KYC 紀錄；`K7` / `K8` 對無紀錄的 `VERIFIED` 保母是否成立 | 成立（PRD-017 T4 / T5 只看保母認證狀態；TS-017 `S-cu` 同樣作法）；SD-TRUST 若要求必有紀錄，改為 `SUBMIT` + `APPROVE` 造出 |
+| Q-6 | 預約頁載入後保母才被停權，送出收到 403 `SUBSCRIPTION_LOCKED` 時，已選內容是否保留、是否自動重抓 E31 把頁面切成 `PAUSED` 呈現 | 保留已選內容、顯示「保母目前暫停接受新預約」並重抓 E31（送出鈕轉 disabled）；SD-ORDER §9.1 補一句後 J5-E05 加斷言；**已決（使用者 2026-12-07 採建議值）**|
+| Q-7 | `S-lock`、`S-h0`、`S-h` 以 `sitter-setup kycStatus=VERIFIED` 建立，沒有 KYC 紀錄；`K7` / `K8` 對無紀錄的 `VERIFIED` 保母是否成立 | 成立（PRD-017 T4 / T5 只看保母認證狀態；TS-017 `S-cu` 同樣作法）；SD-TRUST 若要求必有紀錄，改為 `SUBMIT` + `APPROVE` 造出；**已決（使用者 2026-12-07 採建議值）**|
 | Q-8 | E31 在 `NOT_VERIFIED` / `UNAVAILABLE` 時 `plans` 是不輸出還是 `[]` | 依 SD-ORDER §6.1 null 不輸出、空陣列輸出 `[]`；本 TS 兩者皆接受（§0.2），SD-ORDER 定案後收斂 |
 
 ## 6. 本測試發現並修復的真實 bug
