@@ -76,3 +76,52 @@
 | CQ-5 | 保母 KYC 四種通知的標題（PRD 只給了內文） | 依 §7.2：「實名認證已通過」「實名認證未通過」「帳號已暫停接受新預約」「已恢復接受新預約」 |
 | CQ-11 | 停權與飼主送單同時發生時，可能有一張新訂單建立成功但沒收到停權通知；是否接受不跨模組加鎖 | 接受：該訂單之後報價時會被 403 擋下 |
 | Q-R1 | E2E 要怎麼驗證「保母 KYC 通知不受偏好影響、Email 確實排入寄送」（I4） | 擴充寄信排程，讓它能只處理某個測試帳號的通知（`?recipientUserId=`），E2E 就能斷言「已排入寄送」；不做的話，E2E 只驗「沒有被偏好擋掉」，完整寄送狀態改由後端整合測試驗 |
+
+---
+
+## 第 2 輪（2026-12-07）
+
+> 受審：`docs/sd/SD-TRUST.md`（Draft，commit 7c04d2f）；同期對照 `docs/sd/SD-SUPPLY.md`（Draft，094fd98）。
+> 唯讀查證：`application-prod.yml` / `application-local.yml` 的 `spring.flyway`（未設 `out-of-order`、`ignore-migration-patterns`，Spring Boot 4.1.3 → Flyway 預設 `outOfOrder=false`）；`AuthService.deactivateAccount`（唯一寫 `users.is_deleted=true` 的路徑，第 384 行；登入 / Google 登入皆拒絕已註銷帳號，無復原流程）；`UserDisplayQuery` / `TransitionalUserDisplayQuery.sitterDisplayNames`（已存在）；SD-ORDER §8.3 D5 分鐘表；SD-FULFILL FC1 / FC2；TS-017 KY-55；PRD-017 AC-3.4、EX-5。
+
+### 結論
+
+**Needs Revision**：2 項阻擋、2 項重要、4 項建議；待使用者回答 1 項（CQ-13）。
+
+- **AC 追溯**：PRD-017 23 條 AC 仍 **23 / 23** 在 §1 有列，§10.1 反向涵蓋完整。
+- **第 1 輪處理情形**：B2、I1–I9、S1–S13 皆已處理且內容正確。B1 照第 1 輪建議寫死 `_10` / `_11` / `_20` / `_21`，但**第 1 輪建議本身有錯**（contract 預分 `_11`，見 R2-B1），需改號。I3 在本 SD 端已改，但與 SD-SUPPLY 修訂後的 DN-1 方向相反（R2-B2）。I7 歸屬已劃清，但轉介條件兩份 SD 寫法不同（R2-I2）。另 SD-SUPPLY 第 1 輪 S14 / X6（`profiles.version`）在本 SD 端未改（R2-S1）。
+- **跨 SD 一致性，已一致**：`SitterAccountQuery.isActiveSitter` 語意（帳號存在、未註銷、有 SITTER profile）兩份 SD 相同，SD-SUPPLY `sitterExists` 委派它；`TransitionalSitterAccountQuery` 兩邊都寫「共用、先實作者建立」；`SitterStandingQuery` 五值、`kycPassed()`、`suspended` 用法兩邊一致（SD-SUPPLY `SupplyLockPolicy` 只讀 `suspended`）；`is_open` 只由本 SD 刪、`IF EXISTS`、SD-SUPPLY contract 不碰；`getAll` / `findDisplayNames` 超量都拋 `IllegalStateException`。
+- **排程**：KC1 03:42、KC2 04:43、SD-SUPPLY SC1 04:58 都落在 SD-ORDER D5 列出的空檔（41–43、56–58），和每 15 分系列、C11 `4-59/5`、FC1 `7-59/15`、FC2 :27 以及既有每日 job（01:28、02:11、03:12、03:26、04:13、05:41）都不撞。
+- **CQ-13 評估**：設計合理，建議使用者採預設。理由：(1) 目前唯一的註銷路徑是 `AuthService.deactivateAccount`，而且有未結束訂單時不允許註銷，所以已註銷的保母不會有需要停權才能擋的新生意；(2) 已註銷帳號無法登入、也沒有復原流程，審核或停權都沒有後續效果；(3) 證件會在下一次 KC1 刪除，ADMIN 看到的也只會是即將刪掉的檔案；(4) PRD-017 AC-3.4 / EX-5 只要求「不存在 → 404」，「已註銷等同不存在」沒有違反字面。需要補的兩點：K3 用 `kyc_standings.account_closed_at` 判斷註銷，K4–K8 用 `users.is_deleted` 判斷，兩個來源要保持一致（見 R2-I1）；KT1 不能因為帳號已註銷就回 404，否則 KY-55 讀不到結果（見 R2-S4）。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R2-B1 | 阻擋 | §5.1 版號說明；§5.3 標題 `V20261207_11`；§5.1.1「位置」(2)；§8.4 T-D1；§12 CQ-8 / CQ-9；§14；SD-SUPPLY §5.1 / §8.3 | contract `V20261207_11` 的版號比 SD-SUPPLY expand `V20261207_20` 小，會出兩個問題。(1) **全新 DB**（Testcontainers 整合測試、CI、新的本機 DB）依版號順序執行 `_10` → `_11` → `_20`：`_11` 先刪掉 `profiles.is_open`，`_20` 的回填 `CASE WHEN p.is_visible AND p.is_open` 就會因欄位不存在而失敗。`IF EXISTS` 只保護 `_11` 自己，保護不了 `_20`。§10.1 的 `KycMigrationIntegrationTest`「contract 在 SD-SUPPLY expand 之後執行」照這組版號做不到。(2) **正式站**第二次發布時，`_20` 已經套用，`_11` 變成比已套用最大版號還小的待套用遷移。repo 沒有設定 `spring.flyway.out-of-order`，Flyway 會把 `_11` 標成 ignored，`validateOnMigrate` 失敗，後端起不來。本 SD 寫的「若已有大於 `_21` 的版號，四個號碼一起改」沒有涵蓋這種情況。這個錯誤源自第 1 輪 B1 的建議（預分 `_11`），是審查失誤 | contract 改成大於第一次發布所有版號的號碼，例如 `V20261207_30__trust_kyc_contract.sql`；SD-SUPPLY `_21` 不用改。這樣全新 DB 的順序是 `_10` → `_20` → `_21` → `_30`，正式站第二次發布 `_21`、`_30` 都大於 `_20`。規則改寫成：「contract 版號必須大於第一次發布已套用的最大版號（Flyway `outOfOrder=false`）；第二次發布實作時，若 repo 已有更大的版號，改為屆時最大號 + 1」。以下位置同步修改：§5.1.1 引用的版號、T-D1、CQ-8 / CQ-9、§14、SD-SUPPLY §5.1 / §8.3 / R-9。§10.1 補一個測試：Testcontainers 從空 DB 跑完全部遷移 |
+| R2-B2 | 阻擋 | §2.2「保母顯示名稱」列；§2.4 `PublicProfileQuery.findDisplayName` 列與其下方說明；§4.3；§7.2 T4 飼主通知；§10.4 TS-J05 Q-2；§14 SD-SUPPLY 列；SD-SUPPLY §2.3 DN-1 | 兩份 SD 對 `findDisplayName` 的語意**正好相反**。本 SD 寫「`findDisplayName` 已套用退回規則（公開名稱 → 帳號名稱）」，並且「本 SD 不讀 `AccountQuery.fullName`」。SD-SUPPLY DN-1 寫「`findDisplayName` **只回**公開檔案名稱；帳號名稱那一步由呼叫端補（SD-TRUST 用 `AccountQuery.fullName`）」。兩份照字面實作的結果是：保母沒設公開名稱、但帳號有姓名時，飼主停權通知會顯示「您預約的保母」，違反使用者 2026-12-07 的決定（TS-JOURNEY-05 Q-2：退回帳號名稱）。兩邊都以為對方會做退回，結果沒有人做 | 只留一份退回實作。建議本 SD 改依賴 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames(Set.of(sitterId))`：這個介面已存在（`TransitionalUserDisplayQuery`），SD-SUPPLY §8.4 也已把它改成「`findDisplayNames` → 退回 `users.full_name`」，也就是 DN-1 的完整實作。回 empty 時才用「您預約的保母」。§2.2、§2.4、§4.3（participant 改 IDENTITY）、§7.2、§10.4 TS-J05 Q-2、§14 SD-SUPPLY 列同步修改，`SitterSuspensionIntegrationTest` 補三個案例：只有公開名稱、只有帳號名稱、兩者皆空。替代方案：照 SD-SUPPLY DN-1 字面，本 SD 先呼叫 `findDisplayName`，empty 時再從已依賴的 `AccountQuery.findSummaries` 取 `fullName` 做 strip 後判斷。這樣也行，但會和 `TransitionalUserDisplayQuery` 形成兩份第 (2) 步實作 |
+| R2-I1 | 重要 | §5.1.1 範圍 (c) 與動作；§6.3 K3；§12 CQ-13 | §5.1.1 重新同步只更新 `kyc_status`、`latest_record_id`、停權欄，**沒有同步 `account_closed_at`**。範圍條件 (c) 看的是 `profiles.updated_at` / `kyc_records.created_at`，但註銷只會改 `users`，也抓不到。結果：保母在滾動部署空窗內透過舊 revision 註銷時，舊程式不會呼叫 hook，`account_closed_at` 一直是 NULL，造成 (1) KC1 永遠不會刪他的證件（違反 AC-3.7）；(2) 依 CQ-13，K3 仍然列出他的待審紀錄（K3 看 `account_closed_at`），但 K4 / K5 / K6 回 404（看 `users.is_deleted`），ADMIN 看到一筆點不進去的列 | §5.1.1 另加一條規則，不受 (a)(c) 限制：`users.is_deleted = true` 且（無 standing 列，或 `account_closed_at IS NULL`）→ upsert `account_closed_at = users.updated_at`，冪等。§3.2 或 CQ-13 寫明不變式「`account_closed_at IS NOT NULL` ⇔ `users.is_deleted`」，SD-IDENTITY 待辦（CQ-10）補「所有註銷路徑都必須呼叫 hook」。`KycMigrationIntegrationTest` 補一個樣本：expand 後以舊路徑註銷 → 重新同步後 KC1 可以選到 |
+| R2-I2 | 重要 | §8.5 M8「`ReferralService` 候選條件為公開 `&& kycPassed() && !suspended()`」；§14 SD-SUPPLY 列；SD-SUPPLY §2.5 | 改寫責任已歸 SD-SUPPLY，但本 SD 仍寫了一個不同的「最終條件」。SD-SUPPLY §2.5 是四個條件，比本 SD 多一個 `!SubscriptionQuery.current(id).locked()`。實作者會在兩份 Draft 看到兩個寫法 | 以 SD-SUPPLY §2.5 為準（四個條件）。理由：§2.5 的定義是「對無關飼主會得到 `BOOKABLE` 的必要條件」，訂閱逾期鎖定依 baseline §2.2 同樣擋新生意（E31 `PAUSED`），漏掉 `!locked` 會把逾期保母列成可轉介。`!suspended` 和 `locked` 有重疊（`locked` 含停權），但無害（SD-SUPPLY D-6）。本 SD M8、§14 改成只寫「條件見 SD-SUPPLY §2.5」，不重述 |
+| R2-S1 | 建議 | §5.3「`profiles.version` 保留（SD-SUPPLY 公開檔案使用）」 | SD-SUPPLY 第 1 輪 S14 / X6 已確認 SD-SUPPLY 的版本欄在 `sitter_public_profiles.version`，不使用 `profiles.version`，SD-SUPPLY 表頭與 §5.2 也已寫「去留由 SD-IDENTITY 決定」。本 SD 這句還是舊說法 | 改成「`profiles.version` 不刪，去留由 SD-IDENTITY 決定（SD-SUPPLY 不使用）」 |
+| R2-S2 | 建議 | §14 SD-ORDER 列；§8.1 | SD-ORDER §8.3 D5 寫明「表外的 job 一律補排進空檔分鐘」，也是全站分鐘佔用的唯一登記處。SD-SUPPLY 已列 R-13 登記 SC1，本 SD 的 §14 沒有登記 KC1 / KC2。以後其他 SD 只看 D5 選分鐘的話，會撞到 03:42、04:43 | §14 SD-ORDER 列補「§8.3 D5 分鐘表登記 KC1 `42 3 * * *`、KC2 `43 4 * * *`（與 SD-SUPPLY R-13 同批）」 |
+| R2-S3 | 建議 | §9.2 錯誤碼文案表「SD-FRONTEND-SPEC 尚無錯誤碼對照表，先以本表為準」；§14 | PRD-017 §7 寫文案「由 SD-FRONTEND-SPEC 錯誤碼對照表定案」。SD-SUPPLY R-5(3) 建議把歸屬改成「各模組 SD §9 定義」。本 SD §14 沒有 SD-FRONTEND-SPEC 列，兩份 SD 對文案歸屬的寫回沒有對齊 | §14 補 SD-FRONTEND-SPEC 列，內容和 SD-SUPPLY R-5(3) 一致（錯誤碼文案由各模組 SD §9 定義，FRONTEND-SPEC 只放共通碼）；PRD-017 §7 的「由 FRONTEND-SPEC 定案」改成核准後小修，或在本 SD 註明偏離 |
+| R2-S4 | 建議 | §6.4 KT1；§12 CQ-13 | CQ-13 讓 K1–K9 對已註銷保母一律回 404。KT1 的契約只寫「對象必須是 `@e2e-journey.test` 帳號」，沒寫已註銷時要不要回 404。TS-017 KY-55 在 KT3 註銷後要讀 KT1，如果實作者照 K 系列的習慣套用 `isActiveSitter`，KY-55 會失敗 | KT1 列補一句：「不檢查 `isActiveSitter`；已註銷的測試保母照常回傳（`profileExists` 依 profile 是否存在、`accountClosedAt` 有值）」 |
+
+### 跨 SD 衝突（第 2 輪）
+
+| # | 對象 | 衝突 | 處理 |
+|---|------|------|------|
+| X2-1 | SD-SUPPLY | contract `_11` < expand `_20`：全新 DB 時 `_20` 回填失敗；正式站 Flyway 驗證失敗 | R2-B1：TRUST contract 改 `_30`（或更大） |
+| X2-2 | SD-SUPPLY | `findDisplayName` 是否含帳號名稱退回，兩份寫法相反 | R2-B2：統一走 `UserDisplayQuery.sitterDisplayNames` |
+| X2-3 | SD-SUPPLY | 轉介候選條件少了 `!locked` | R2-I2：以 SD-SUPPLY §2.5 為準 |
+| X2-4 | SD-SUPPLY | `profiles.version` 說法不一致 | R2-S1 |
+| X2-5 | SD-ORDER D5 | KC1 / KC2 未登記（SC1 已由 SD-SUPPLY R-13 登記） | R2-S2 |
+| X2-6 | SD-FRONTEND-SPEC | 錯誤碼文案歸屬 | R2-S3 |
+
+需同步修訂清單核對（兩份 SD 互相對照）：SD-ORDER（本 SD §14 + SD-SUPPLY R-1 / R-2 / R-4 / R-13：§2.4.2 兩邊各改不同列，§10.4 `sitter-setup` 兩邊各改不同欄位、cleanup 兩邊都排在刪 `users` 之前，無衝突；本 SD 缺 D5 登記）；SD-GLOBAL（本 SD：`hasActiveClaim`、`listObjects`、簽名 disposition；SD-SUPPLY R-3：白名單；不重疊）；SD-NOTIFY C11 `?recipientUserId=` 只有本 SD 需要，SD-SUPPLY 沒有依賴，一致；NFR-003（本 SD SEC-FILE-2/3/4、G-4、G-15 KYC 部分；SD-SUPPLY R-3 SEC-AZ-2、R-7 SEC-FILE-3 [1]；G-15 的頭像部分沒有人列，見 SD-SUPPLY 審查）；SD-ERD 兩邊都有列；TS-017 / 018 / J05 兩邊一致；TS-JOURNEY-01 本 SD 只列 KYC 步驟（2–3、6），步驟 6.5 / 8 屬 SD-SUPPLY 但 SD-SUPPLY 沒有列（見 SD-SUPPLY 審查）。
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| CQ-13 | 已註銷的保母在 ADMIN 端要怎麼處理（PRD-017 沒寫） | 視同不存在：待審清單不列，查詢 / 核准 / 退件 / 停權 / 解除都回「找不到」；證件於下一次每日排程刪除。理由見本輪結論 |

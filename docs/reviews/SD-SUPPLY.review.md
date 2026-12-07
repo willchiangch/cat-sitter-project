@@ -86,3 +86,43 @@
 | Q5 | SD CQ-3：服務區域是否接受「台」寫法別名 | 不接受，API 直送別名 400（SD 建議值） |
 | Q6 | SD CQ-4：行政區劃變更後舊名稱是否自動遷移 | 不自動，保母重新選取（SD 建議值） |
 | Q7 | SD CQ-6：帳號註銷時頭像物件與公開檔案列的處理 | SD-IDENTITY 註銷流程呼叫 `purgeOnAccountDeletion(sitterId)` 刪物件與列（SD 建議值）；與 SD-TRUST `KycAccountLifecycle.onAccountClosed` 採同一掛勾點 |
+
+---
+
+## 第 2 輪（2026-12-07）
+
+> 受審：`docs/sd/SD-SUPPLY.md`（Draft，commit 094fd98）；同期對照 `docs/sd/SD-TRUST.md`（Draft，7c04d2f）。
+> 唯讀查證：`application-prod.yml` / `application-local.yml` 的 `spring.flyway`（未設 `out-of-order`，Flyway 預設 `outOfOrder=false`）；`UserDisplayQuery` / `TransitionalUserDisplayQuery`；SD-ORDER §8.3 D5；`docs/test-scenario/TS-JOURNEY-01-sitter-onboarding.md` 步驟 6、6.5、8 與備註；PRD-018 第 36、114、232 行（2392998 核准後小修已完成）。
+
+### 結論
+
+**Needs Revision**：2 項阻擋、1 項重要、4 項建議；無新的待使用者回答（CQ-7 待 PRD-010，屬既有 Open）。
+
+- **AC 追溯**：PRD-018 23 條 AC 仍 **23 / 23**。
+- **第 1 輪處理情形**：B1–B3、I1、I4–I8、S1–S16 都已處理且內容正確（SC1 `58 4 * * *` 不撞 D5；空白字元 regex 和 `TextRules.isBlankChar` 等價；正規化後為空的詞跳過；Cf / Mn 只用在敏感詞比對）。I2(2)、I3 已處理。**I2(1) 沒有實質解決**：新增了 `findDisplayName`，但它「只回公開名稱、退回由呼叫端做」，SD-TRUST 修訂後的寫法正好相反（R2-B1）。B1 照第 1 輪建議分號，但 SD-TRUST contract `_11` < 本 SD `_20`，本 SD 的回填在全新 DB 上會失敗（R2-B2，第 1 輪建議的錯）。
+- **跨 SD 已一致**：`isActiveSitter` 語意與共用的過渡類別；`SitterStandingQuery` 五值、`kycPassed()` / `suspended`；`is_open` 只由 SD-TRUST 刪；超量例外 `IllegalStateException`；SC1 回應格式和 KC1 / KC2 一致；排程分鐘三支都不撞。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R2-B1 | 阻擋 | §2.3 DN-1；§2.3 `findDisplayName` 列；§8.4 `TransitionalUserDisplayQuery` 列；R-9 (4)、R-10；SD-TRUST §2.2、§2.4、§7.2、§10.4 TS-J05 Q-2 | DN-1 寫「`findDisplayName(s)` 只回 (1) 公開名稱，第 (2) 步由呼叫端補，SD-TRUST 用 `AccountQuery.fullName`」。SD-TRUST 7c04d2f 寫的卻是「`findDisplayName` 已套用退回規則」「本 SD 不讀 `AccountQuery.fullName`」。結果是飼主停權通知裡，保母的帳號姓名永遠不會被用到，違反 TS-JOURNEY-05 Q-2（使用者 2026-12-07 決定）。另外，DN-1 說「避免 SD-SUPPLY ↔ SD-IDENTITY 循環依賴」的理由不太成立：本 SD 已經依賴 IDENTITY 的 `SitterAccountQuery`，IDENTITY 的 `UserDisplayQuery` 也依賴本 SD 的 `findDisplayNames`，模組層本來就是雙向依賴；在 bean 層面，只要不是同一個 bean 就不會形成循環 | 保留本 SD 的語意（`findDisplayName(s)` 只回公開名稱），並把「完整退回」的唯一實作指定為 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（§8.4 已經改成 `findDisplayNames` → `users.full_name`）。DN-1 第 (2) 步改寫成「需要完整退回的呼叫端一律呼叫 `UserDisplayQuery.sitterDisplayNames`，不自行組合」，刪掉「SD-TRUST 用 `AccountQuery.fullName`」。§2.3 `findDisplayName` 的使用者欄改為「`UserDisplayQuery`（DN-1 實作）」，SD-TRUST 改依賴 `UserDisplayQuery`。R-9 (4) 同步修改。循環依賴的理由刪掉，或改成「退回邏輯集中在一處」 |
+| R2-B2 | 阻擋 | §5.1 版號說明與「順序約束」；§5.2；§8.3；R-9 (1)；SD-TRUST §5.3 | 本 SD 寫明「SD-TRUST 刪 `is_open` 的 contract 前置是本檔已套用」，但約定的版號讓這個前置在全新 DB 上不成立：Flyway 依版號執行 `_10` → `_11`（刪 `is_open`）→ `_20`（回填讀 `p.is_open`），`_20` 會失敗。所有用 Testcontainers 從空 DB 起的整合測試都會壞，本機新 DB 也起不來。正式站第二次發布時 `_11` 比已套用的 `_20` 小，在 `outOfOrder=false` 下 Flyway 驗證失敗。§5.1 的「實作日若已有大於本號的版號改為最大號 + 1」管不到別份 SD 的 contract | 主要修法在 SD-TRUST：contract 改成 `V20261207_30`（見 SD-TRUST 審查 R2-B1），本 SD 的 `_20` / `_21` 不用改。本 SD 要改的：§5.1 版號說明和 R-9 (1) 改成「SD-TRUST expand `_10`、contract `_30`」，並加一條通則「contract 版號必須大於第一次發布已套用的最大版號」。另外可以加一道防線：回填把 `p.is_open` 改成 `(to_jsonb(p) ->> 'is_open')::boolean`，這樣欄位已不存在時視為 NULL → `HIDDEN`，不會失敗 |
+| R2-I1 | 重要 | §11.3 R 清單（無 TS-JOURNEY-01）；`docs/test-scenario/TS-JOURNEY-01-sitter-onboarding.md` 步驟 6.5、8、備註第 43 行 | TS-JOURNEY-01 步驟 6.5 用 `PUT /api/sitter/profile` 帶 `isVisible:true` 設公開。新的 SP2 會忽略未知欄位，visibility 仍是 `HIDDEN`。步驟 8 開 `/sitter/{id}/profile`（改轉址 `/booking/:sitterId`），並用 `GET /api/sitter/profile/{sitterId}` 斷言 `gated=false`（舊端點刪除、`gated` 移除）。備註第 43 行的「雙重卡控」也是舊模型。這幾點都歸本 SD，但 R 清單沒有列。SD-TRUST §14 只列了 J01 的 KYC 步驟（2–3、6） | R 清單新增 R-8c TS-JOURNEY-01：步驟 6.5 改成 SP2（不含 visibility）+ SP4 `PUBLIC`；步驟 8 改開 `/booking/{sitterId}`、`GET /api/sitters/{sitterId}/profile` 斷言 `bookability=BOOKABLE` 與 `displayName`；刪除 `gated` / `isOpen` 相關敘述與第 43 行舊卡控說明；M23 認領的 `journeys/sitter-onboarding.spec.ts` 同步改寫 |
+| R2-S1 | 建議 | §2.5 末段、§8.4 `FavoriteSitterService` / `ReferralService` 列「SD-TRUST M9 …」；R-9 | SD-TRUST 7c04d2f 已經把 M9 併進 M8，並寫明由本 SD 改寫，所以「SD-TRUST M9 改為若同發布則不處理」指向一個不存在的編號。R-9 (1)–(7) 大部分 SD-TRUST 已完成，第 (4) 項的方向還和 SD-TRUST 相反（R2-B1） | R-9 改成「已對齊（SD-TRUST 7c04d2f）」，只留還沒解決的兩項：contract 版號（R2-B2）、DN-1（R2-B1）。§2.5、§8.4 的「M9」改成「SD-TRUST §8.5 M8 已指定由本 SD 改寫」 |
+| R2-S2 | 建議 | §11.3 R-12；§5.1 / §6.3 引用 R-12 處 | PRD-018 已在 2392998 完成核准後小修（BR-13 加 Cf / Mn 與「正規化後為空不比對」、§3 改依 token 身分），R-12 還是寫「主流程代寫」 | R-12 性質改成「已完成（PRD-018 2026-12-07 變更紀錄）」 |
+| R2-S3 | 建議 | §11.3 R-1 | R-1 寫 SD-ORDER §2.4.2 的 `PublicProfileQuery` 會「正式列入 `sitterExists`、`findDisplayName(s)`、`findVisibleIds`」，少了 `isVisible`（SD-ORDER 已在用）和 `findCards` | R-1 列出完整的六個方法，和 §2.4.1 一致 |
+| R2-S4 | 建議 | §11.3 R-7；NFR-003 G-15 | SD-TRUST §14 已把 G-15 的 KYC 部分標成由 SD-TRUST 解決。頭像部分（`uploadAvatar` 採用客戶端 `Content-Type`、per-object 公開 ACL）由本 SD §8.4 刪除，但 R-7 沒寫要更新 G-15 | R-7 補「G-15 頭像部分標記為由 SD-SUPPLY 解決（伺服器判定格式、公開 bucket）」 |
+
+### 跨 SD 衝突（第 2 輪）
+
+| # | 對象 | 衝突 | 處理 |
+|---|------|------|------|
+| X2-1 | SD-TRUST | `findDisplayName` 退回規則兩份寫法相反 | R2-B1 |
+| X2-2 | SD-TRUST | contract `_11` < `_20` | R2-B2（主要在 SD-TRUST 改號） |
+| X2-3 | SD-TRUST | 轉介條件：SD-TRUST M8 寫三個條件，本 SD §2.5 寫四個（多 `!locked`） | 以本 SD §2.5 為準，SD-TRUST 改成引用（SD-TRUST 審查 R2-I2）；本 SD 不需要改 |
+| X2-4 | TS-JOURNEY-01 | 步驟 6.5 / 8 用已移除的 `isVisible` / `gated` / 舊路徑 | R2-I1 |
+
+### 待使用者回答
+
+無新增。CQ-7（轉介候選的顯示方式）維持 Open，等 PRD-010 核准。
