@@ -6,7 +6,7 @@
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-017（Approved 2026-12-07）。`00-SD-PLAN.md` §0 另列 PRD-010（信任圈 / 轉介）、PRD-020（ADMIN 後台）歸本 SD，兩者仍 Draft，核准後再併入本文件；本版只設計 PRD-017 |
 | 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
-| 依賴的 SD | SD-ORDER（新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders`，核准後修訂，CQ-1）；SD-NOTIFY（`NotificationService.enqueue()` 加 `category`、5 個類型範本、`NotificationQueryForTest.findByIds`、C11 可選 `?recipientUserId=`，過渡變更，CQ-2）；SD-IDENTITY（未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、帳號註銷時呼叫本 SD 的 `KycAccountLifecycle.onAccountClosed`、KT3，CQ-10）；SD-SUPPLY（同期撰寫：`PublicProfileQuery.findDisplayName`，顯示名稱退回規則由 SD-SUPPLY 擁有）；SD-GLOBAL-SPEC（冪等 §2.4 含新增 `IdempotencyService.hasActiveClaim`、實體基底 §2.5、例外對映 §2.6、空白與字數 §2.7、分頁 §2.8、內部端點 §3.7、稽核 §4.3）。需同步修訂的文件見 §14 |
+| 依賴的 SD | SD-ORDER（新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders`，核准後修訂，CQ-1）；SD-NOTIFY（`NotificationService.enqueue()` 加 `category`、5 個類型範本、`NotificationQueryForTest.findByIds`、C11 可選 `?recipientUserId=`，過渡變更，CQ-2）；SD-IDENTITY（未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、`UserDisplayQuery.sitterDisplayNames`（既有過渡實作 `TransitionalUserDisplayQuery`，SD-SUPPLY DN-1 完整退回規則的唯一實作）、帳號註銷時呼叫本 SD 的 `KycAccountLifecycle.onAccountClosed`、KT3，CQ-10）；SD-SUPPLY（同期撰寫：本 SD 不直接呼叫其介面；顯示名稱規則 DN-1、轉介候選條件 §2.5、`SitterPublicProfileServiceImpl` 等過渡改寫歸 SD-SUPPLY）；SD-GLOBAL-SPEC（冪等 §2.4 含新增 `IdempotencyService.hasActiveClaim`、實體基底 §2.5、例外對映 §2.6、空白與字數 §2.7、分頁 §2.8、內部端點 §3.7、稽核 §4.3）。需同步修訂的文件見 §14 |
 | 遵守 | `SD-GLOBAL-SPEC.md`、`SD-FRONTEND-SPEC.md`、`docs/sa/00-DOMAIN-BASELINE.md`（下稱 baseline；§3.6 CQ-73 已於 2026-12-07 修訂含保母 KYC 通知）、`SD-ORDER.md`（判斷順序代號 G1–G7 沿用其 §6.1） |
 | 取代 | SD-017（本 SD 核准後由使用者改 `Superseded`）；SD-010、SD-020 待 PRD-010 / 020 併入時再處理 |
 
@@ -44,7 +44,7 @@
 | PRD-017 | AC-3.4 ADMIN 端點權限與不存在 | K3–K8 | — | — | `KycAccessControlIntegrationTest`；E2E KY-44 |
 | PRD-017 | AC-3.5 簽發失敗 | K2 / K4 → 503 `STORAGE_UNAVAILABLE`，整筆不回部分網址 | — | 簽名在交易外 | `KycSignedUrlIntegrationTest`（簽名 fake 拋例外）；E2E KYU-14 |
 | PRD-017 | AC-3.6 舊紀錄證件保存期限 | KC1 每日 | `kyc_records.superseded_at`、`files_deleted_at`；稽核 `KYC_FILES_DELETED`（`SYSTEM`、`SUPERSEDED_EXPIRED`） | 先刪 GCS（交易外），兩物件都成功才開短交易鎖紀錄列重驗並寫標記 + 稽核 | `KycFileRetentionCronIntegrationTest`（注入 `Clock`：`2026-11-30T23:59:59Z` 不刪、`2026-12-01T00:00:00Z` 刪；第二物件刪除失敗 → 標記空、稽核 0，移除注入後重跑成功）；E2E KY-50 ~ KY-52 |
-| PRD-017 | AC-3.7 帳號註銷後刪除證件 | KC1；帳號註銷由 SD-IDENTITY 呼叫 `KycAccountLifecycle.onAccountClosed`（§2.3.2） | `kyc_standings.account_closed_at`；稽核 `deletionCause=ACCOUNT_CLOSED` | 同 AC-3.6 | `KycFileRetentionCronIntegrationTest`；E2E KY-55（依賴 KT3） |
+| PRD-017 | AC-3.7 帳號註銷後刪除證件 | KC1；帳號註銷由 SD-IDENTITY 呼叫 `KycAccountLifecycle.onAccountClosed`（§2.3.2） | `kyc_standings.account_closed_at`（hook 寫入；滾動部署空窗由 §5.1.1 規則 (d) 補齊）；稽核 `deletionCause=ACCOUNT_CLOSED` | 同 AC-3.6 | `KycFileRetentionCronIntegrationTest`；E2E KY-55（依賴 KT3） |
 
 ## 2. 模組邊界
 
@@ -63,8 +63,8 @@
 | 公開檔案內容、公開 / 隱藏、停權時設定 403 | SD-SUPPLY | 只提供 `SitterStanding`；停權與解除**不改寫**公開 / 隱藏（BR-4） |
 | 訂閱逾期鎖定 | SD-BILLING | `SubscriptionStatus.locked` = 逾期 或 `SitterStanding.suspended`（SD-ORDER §2.4.2 既有語意），BILLING 實作時呼叫本 SD |
 | 角色切換、保母帳號是否有效（有 SITTER profile 且未註銷）、帳號 Email / 姓名、帳號註銷 | SD-IDENTITY | 本 SD 呼叫 `SitterAccountQuery`、`AccountQuery`；註銷時由 IDENTITY 呼叫本 SD hook |
-| 保母顯示名稱（公開名稱 → 帳號名稱的退回規則） | SD-SUPPLY | 本 SD 只呼叫 `PublicProfileQuery.findDisplayName`，不自行實作退回 |
-| `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` 的過渡改寫 | SD-SUPPLY（同一次發布） | 本 SD 只提供 `SitterStandingQuery` 五值語意（§2.3.1）；§8.5 M8 列檢查清單 |
+| 保母顯示名稱（規則 DN-1：公開名稱 → 帳號名稱） | 規則：SD-SUPPLY §2.3 DN-1；完整退回的唯一實作：SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（內部呼叫 SD-SUPPLY `findDisplayNames` 再退回 `users.full_name`） | 本 SD 只呼叫 `UserDisplayQuery.sitterDisplayNames`，不自行組合退回、不呼叫 `PublicProfileQuery.findDisplayName`（它只回公開名稱） |
+| `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` 的過渡改寫（含轉介候選條件） | SD-SUPPLY（同一次發布；轉介條件以 SD-SUPPLY §2.5 為準） | 本 SD 只提供 `SitterStandingQuery` 五值語意（§2.3.1）；§8.5 M8 列檢查清單 |
 | 通知範本渲染、偏好、Email 投遞與重試 | SD-NOTIFY | 本 SD 在轉移交易內 `enqueue()` 並決定 `mandatory` 與類別 |
 | 信用分數（`profiles.trust_score`）、信任圈、轉介 | PRD-020 / PRD-010（Draft） | 現有端點原樣保留、不在本版設計（§8.5 M12） |
 | ADMIN 後台入口與保母管理清單 | PRD-020（Draft） | 本版只提供過渡入口（§9.1、CQ-6） |
@@ -88,7 +88,8 @@
 |------|------|------|------|
 | `onAccountClosed` | `UUID userId`、`OffsetDateTime closedAt` | `MANDATORY`（在 IDENTITY 的註銷交易內） | `INSERT ... ON CONFLICT (sitter_id) DO UPDATE SET account_closed_at = COALESCE(kyc_standings.account_closed_at, :closedAt)`；對非保母帳號寫入一列也無副作用（KC1 只看有紀錄者）。不刪檔（交下一次 KC1，PRD-017 2026-12-07 核准紀錄：最長約 1 天） |
 
-- SD-IDENTITY 尚未撰寫（PRD-000 Draft）：本 SD 發布時以過渡方式在 `AuthService.deactivateAccount` 的同一交易內呼叫（§8.5 M10）；SD-IDENTITY 撰寫時接手並列入其依賴（CQ-10）。
+- SD-IDENTITY 尚未撰寫（PRD-000 Draft）：本 SD 發布時以過渡方式在 `AuthService.deactivateAccount` 的同一交易內呼叫（§8.5 M10）；SD-IDENTITY 撰寫時接手並列入其依賴（CQ-10）。**所有**會把 `users.is_deleted` 設為 true 的路徑都必須在同一交易呼叫本 hook（現況只有 `AuthService.deactivateAccount` 與 KT3；SD-IDENTITY 新增註銷路徑時同樣適用）。
+- **註銷來源與不變式**（CQ-13）：「保母已註銷」的權威來源是 SD-IDENTITY 的帳號狀態（現況 `users.is_deleted`，經 `SitterAccountQuery.isActiveSitter` 讀取，K1 / K2 / K9 / K4–K8 使用）；`kyc_standings.account_closed_at` 是本模組的鏡像，供 K3 分頁查詢與 KC1 候選使用（不可跨模組 JOIN `users`）。不變式：`account_closed_at IS NOT NULL` ⇔ 帳號已註銷（對有 `kyc_standings` 列或有 `kyc_records` 的保母）。維持方式：(1) 正式路徑由本 hook 在註銷交易內寫入；(2) 滾動部署空窗內經舊 revision 註銷（舊程式不呼叫 hook）由 §5.1.1 規則 (d) 補齊；(3) 註銷無復原流程（登入與 Google 登入皆拒絕已註銷帳號），不需要反向清除。
 
 #### 2.3.3 給前端的端點
 
@@ -102,14 +103,14 @@
 | SD-NOTIFY | `NotificationService.enqueue(NotificationCommand)` | 新增可選欄位 `category`（預設 `ORDER_AFFAIR`，CQ-2）；`relatedOrderId` 傳 null | `MANDATORY` | 5 種通知（§7.2） | 現行 `enqueue` 寫死 `ORDER_AFFAIR` 類別與偏好；本 SD 發布時一併改（過渡，SD-NOTIFY 接手） |
 | SD-NOTIFY | `NotificationTemplates` 新增 5 個類型 | §7.2 文案 | — | 渲染 | 同上 |
 | SD-NOTIFY | `NotificationQueryForTest.findByIds(Set<UUID>)` **（新增）** | → `type`、`recipientUserId`、`recipientRole`、`mandatory`、`emailStatus`、`linkPath`、`title`、`content`、`createdAt` | `SUPPORTS` | KT1 `notifications[]` | 同上 |
-| SD-IDENTITY | `SitterAccountQuery.isActiveSitter` | `UUID userId` → `boolean`（帳號存在、未註銷、有 SITTER profile） | `SUPPORTS` | K1 / K2 / K9 / K4–K8 的 404（已註銷 = 不存在，CQ-13） | 過渡：`TransitionalSitterAccountQuery`（讀 `users.is_deleted` 與 `profiles.type='SITTER'`），與 SD-SUPPLY 共用同一個過渡實作，同一次發布先實作者建立 |
-| SD-IDENTITY | `AccountQuery.findSummaries` | `Set<UUID>`（≤ 200）→ `Map<UUID, AccountSummary>`（`email`、`fullName`、`closed`） | `SUPPORTS`，單次查詢 | K3 / K4 的 Email 與註冊姓名 | 過渡：`users` |
-| SD-SUPPLY | `PublicProfileQuery.findDisplayName` | `UUID sitterId` → `Optional<String>`（已套用 SD-SUPPLY 的退回規則：公開檔案顯示名稱 → 帳號名稱；兩者皆空才回 empty） | `SUPPORTS` | 飼主停權通知的「{顯示名稱}」 | SD-SUPPLY 同一次發布提供（另有批次版 `findDisplayNames(Set<UUID>)`，本 SD 不用） |
+| SD-IDENTITY | `SitterAccountQuery.isActiveSitter` | `UUID userId` → `boolean`（帳號存在、未註銷、有 SITTER profile） | `SUPPORTS` | K1 / K2 / K9 / K4–K8 的 404（已註銷 = 不存在，CQ-13）；KT1 **不**使用（§6.4） | 過渡：`TransitionalSitterAccountQuery`（讀 `users.is_deleted` 與 `profiles.type='SITTER'`），與 SD-SUPPLY 共用同一個過渡實作，同一次發布先實作者建立 |
+| SD-IDENTITY | `AccountQuery.findSummaries` | `Set<UUID>`（≤ 200）→ `Map<UUID, AccountSummary>`（`email`、`fullName`、`closed`） | `SUPPORTS`，單次查詢 | K3 / K4 的 Email 與註冊姓名；K3 以 `closed` 核對 §2.3.2 不變式 | 過渡：`users` |
+| SD-IDENTITY | `UserDisplayQuery.sitterDisplayNames` | `Set<UUID>` → `Map<UUID, String>`（依 SD-SUPPLY DN-1：公開檔案顯示名稱，未設定退回帳號名稱 `users.full_name` strip 後非空；兩者皆空則不含該鍵） | `SUPPORTS`，固定次數查詢 | 飼主停權通知的「{顯示名稱}」，呼叫 `sitterDisplayNames(Set.of(sitterId))` | **既有**介面（`application/port/UserDisplayQuery`），過渡實作 `TransitionalUserDisplayQuery` 由 SD-SUPPLY §8.4 同一次發布改為「`PublicProfileQuery.findDisplayNames` → 退回 `users.full_name`」 |
 | GLOBAL | `IdempotencyService`、`@Idempotent` | §2.4 | — | K1 | 已實作 |
 | GLOBAL | `IdempotencyService.hasActiveClaim` **（新增，GLOBAL 擁有）** | `UUID userId`、`String routeTemplate` → `boolean`（存在 `status='PROCESSING' AND locked_until > now` 的紀錄） | `SUPPORTS`，單次查詢 | KC2 孤兒判斷（§6.4） | GLOBAL 修訂（§14）；`IdempotencyRecordRepository` 仍只准共用套件使用 |
 | GLOBAL | `MediaStorageService.uploadPrivateIfAbsent` / `deleteObject` / `generateSignedUrl(key, ttl, contentType, disposition)` / `listObjects(prefix)`（含物件建立時間） | — | 交易外 | 證件物件 | 已存在；`uploadKycFile` 刪除 |
 
-- 飼主停權通知的保母名稱（使用者 2026-12-07 決定，TS-JOURNEY-05 Q-2）：只呼叫 `PublicProfileQuery.findDisplayName`；回 empty 時內文改用「您預約的保母」（CQ-4 已決）。本 SD 不讀 `AccountQuery.fullName` 做退回，避免同一規則兩份實作。
+- 飼主停權通知的保母名稱（使用者 2026-12-07 決定，TS-JOURNEY-05 Q-2）：只呼叫 `UserDisplayQuery.sitterDisplayNames(Set.of(sitterId))`；結果不含該保母（公開名稱與帳號名稱皆空）時內文改用「您預約的保母」（CQ-4 已決）。本 SD 不呼叫 `PublicProfileQuery.findDisplayName`（只回公開名稱，SD-SUPPLY DN-1），也不以 `AccountQuery.fullName` 自行補退回，避免同一規則兩份實作。
 
 ### 2.5 跨模組介面簽名（本 SD 實作）
 
@@ -240,16 +241,16 @@ sequenceDiagram
     participant FE as ADMIN 前端
     participant SVC as SitterSuspensionService
     participant ORD as SD-ORDER
-    participant SUP as SD-SUPPLY / IDENTITY
+    participant IDN as SD-IDENTITY
     participant DB as PostgreSQL
     FE->>SVC: POST /api/admin/kyc/sitters/{sitterId}/suspend {suspendReason}
-    SVC->>SUP: SitterAccountQuery.isActiveSitter（否 → 404）
+    SVC->>IDN: SitterAccountQuery.isActiveSitter（否 → 404）
     SVC->>SVC: suspendReason 1-300（否 → 400）
     Note over SVC,DB: @Transactional
     SVC->>DB: KycStandingLock.lock、重驗 VERIFIED（否 → 409）
     SVC->>DB: standing SUSPENDED、suspend_reason、suspended_at、suspended_by
     SVC->>ORD: findOwnerIdsWithUnfinishedOrders(sitterId)
-    SVC->>SUP: PublicProfileQuery.findDisplayName（empty → 「您預約的保母」）
+    SVC->>IDN: UserDisplayQuery.sitterDisplayNames（無值 → 「您預約的保母」）
     SVC->>DB: enqueue 保母 SITTER_SUSPENDED（mandatory）+ 每位飼主一則 SITTER_SUSPENDED_OWNER
     SVC->>DB: kyc_audit_logs SITTER_SUSPENDED（payload 含 notificationIds）
     Note over SVC,DB: commit；任一 enqueue 失敗 → 整筆回滾 500（EX-19）
@@ -290,7 +291,8 @@ sequenceDiagram
 
 ### 5.1 Expand 遷移（本 SD 發布）：`V20261207_10__trust_kyc_expand.sql`
 
-> 版號（CQ-9 已決，與 SD-SUPPLY 協調 2026-12-07，兩份 SD 寫死）：本 SD expand `V20261207_10`、contract `V20261207_11`；SD-SUPPLY expand `V20261207_20`、contract `V20261207_21`。兩個 expand 互不依賴，同一次發布、先後無關。目前 repo 最大 `V20261122_02`；實作時若已有大於 `V20261207_21` 的版號，四個號碼一起改並同步兩份 SD。
+> 版號（CQ-9 已決，與 SD-SUPPLY 協調 2026-12-07，第 2 輪審查修正，兩份 SD 寫死）：第一次發布 = 本 SD expand `V20261207_10`、SD-SUPPLY expand `V20261207_20`；第二次發布 = SD-SUPPLY contract `V20261207_21`、本 SD contract `V20261207_30`。全新 DB（Testcontainers、CI、新本機 DB）依版號執行 `_10` → `_20` → `_21` → `_30`，SD-SUPPLY `_20` 回填讀 `is_open` 時欄位仍存在。
+> **版號規則**（repo 未設 `spring.flyway.out-of-order`，Flyway 預設 `outOfOrder=false`，比已套用最大版號小的待套用遷移會被標為 ignored、`validateOnMigrate` 失敗、後端起不來）：(1) expand 實作時若 repo 已有大於 `V20261207_20` 的版號，兩個 expand 依序改為屆時最大號之後，並同步兩份 SD；(2) **contract 版號必須大於第一次發布已套用的最大版號**，且本 SD contract 必須大於 SD-SUPPLY expand（回填讀 `is_open`）；第二次發布實作時若 repo 已有大於 `_30` 的版號，改為屆時最大號 + 1。目前 repo 最大 `V20261122_02`。
 > 相容前一版：只新增表 / 欄位 / 約束 / 索引（新欄位有預設值，舊版程式 INSERT `kyc_records` 不受影響）；不刪任何舊欄位。唯一刪除的是索引 `idx_kyc_sitter_pending_unique`，在同一檔內先建立涵蓋舊程式寫入的 `ux_kyc_records_open_pending` 之後才刪（舊程式不設 `superseded_at`，新索引對舊程式寫入的保護等同舊索引）。舊欄位刪除在 §5.3 contract 遷移（下一次發布）。
 
 ```sql
@@ -390,11 +392,12 @@ expand 遷移在新 revision 啟動時執行，舊 revision 仍在接流量；�
 |------|------|
 | 範圍 | 保母同時滿足：(a) 該保母 `kyc_audit_logs` 為 0 列（新程式從未處理過）；(b) 不是 `@e2e-journey.test` 帳號（避免覆寫 `sitter-setup` 造的狀態）；(c) `profiles.updated_at` 或任一 `kyc_records.created_at` ≥ expand 遷移套用時間（`flyway_schema_history` 中 version `20261207.10` 的 `installed_on`） |
 | 動作 | 對範圍內保母重跑 B1、B2、B3（只處理 `submitted_at` / `superseded_at` / 格式尚未依規則設定的紀錄）與 B4（`INSERT ... ON CONFLICT (sitter_id) DO UPDATE`，只更新 `kyc_status`、`latest_record_id`、停權欄） |
-| 冪等 | 同一資料重跑結果相同；已被新程式處理者因 (a) 不會再被覆寫 |
+| 規則 (d) 註銷同步（**不受 (a)(b)(c) 限制**） | 對所有 `profiles.type='SITTER'` 且 `users.is_deleted = true`、且（無 `kyc_standings` 列，或 `account_closed_at IS NULL`）的保母：`INSERT ... ON CONFLICT (sitter_id) DO UPDATE SET account_closed_at = COALESCE(kyc_standings.account_closed_at, users.updated_at)`。理由：註銷只改 `users`，(c) 看不到；舊 revision 註銷不呼叫 hook，`account_closed_at` 會一直是 NULL，造成 KC1 永不刪證件（AC-3.7）且 K3 列出 K4–K8 回 404 的保母（§2.3.2 不變式） |
+| 冪等 | 同一資料重跑結果相同；已被新程式處理者因 (a) 不會再被覆寫；(d) 只填 NULL，不改已有值 |
 | 交易 | 單一交易、`SET LOCAL lock_timeout = '10s'`；逾時整批回滾可重跑 |
-| 位置 | (1) 部署清單 T-D4：新 revision 接 100% 流量後執行一次（`backend/src/main/resources/db/ops/kyc_standings_resync.sql`，不在 Flyway 路徑內，執行需使用者當次同意）；(2) contract 遷移 `V20261207_11` 的第一段，在任何 `DROP` 之前再執行一次，確保刪欄前最後一次同步 |
+| 位置 | (1) 部署清單 T-D4：新 revision 接 100% 流量後執行一次（`backend/src/main/resources/db/ops/kyc_standings_resync.sql`，不在 Flyway 路徑內，執行需使用者當次同意）；(2) contract 遷移 `V20261207_30` 的第一段，在任何 `DROP` 之前再執行一次，確保刪欄前最後一次同步 |
 
-- 測試：`KycMigrationIntegrationTest` 加「expand 後以舊欄位模擬舊程式寫入（改 `profiles.kyc_status`、插入 `PENDING` 紀錄）→ 執行重新同步 → 不變式成立；再跑一次結果不變；已有稽核的保母不被覆寫」。
+- 測試：`KycMigrationIntegrationTest` 加「expand 後以舊欄位模擬舊程式寫入（改 `profiles.kyc_status`、插入 `PENDING` 紀錄）→ 執行重新同步 → 不變式成立；再跑一次結果不變；已有稽核的保母不被覆寫」與「expand 後以舊路徑註銷（只設 `users.is_deleted = true`，不呼叫 hook）→ 重新同步後 `account_closed_at` 有值、KC1 選得到、K3 不列；該保母已有稽核列時 (d) 仍生效」。
 
 - **舊物件鍵共用**：舊程式物件鍵固定為 `kyc/{sitterId}/id-front.{ext}` / `selfie.{ext}`，重新提交會**覆寫**前一筆紀錄的物件（違反 BR-13(b)，新程式已改，決策 5）。因此舊資料中多筆紀錄可能指向同一物件鍵；KC1 刪除前檢查「是否有其他 `files_deleted_at IS NULL` 的紀錄引用同一物件鍵」，有則不刪該物件、仍寫標記與稽核（payload `sharedObjectRetained: true`）。新資料物件鍵含 `recordId`，不會共用。
 
@@ -405,7 +408,9 @@ expand 遷移在新 revision 啟動時執行，舊 revision 仍在接流量；�
 - 讀取：`generateSignedUrl(key, PT5M, contentType)` → V4 GET，`X-Goog-Expires=300`，附 `response-content-type` = 判定格式與 `response-content-disposition=inline`（NFR-003 U-7）。
 - 舊資料（判定格式為 NULL，物件 `Content-Type` 是舊程式沿用的客戶端宣告，可能是 `text/html`，NFR-003 G-15）：簽名固定附 `response-content-type=application/octet-stream` 與 `response-content-disposition=attachment`，回應的 `contentType` 為 `application/octet-stream`；前端不放進 `img`，改顯示下載連結（§9.1 `*-legacy-file-*`）。不在 API 內解析舊物件內容。
 
-### 5.3 Contract 遷移（下一次發布，前端已部署並驗收後）：`V20261207_11__trust_kyc_contract.sql`
+### 5.3 Contract 遷移（下一次發布，前端已部署並驗收後）：`V20261207_30__trust_kyc_contract.sql`
+
+> 版號 `_30` 大於第一次發布的 `_10` / `_20`，也大於 SD-SUPPLY contract `_21`（版號規則見 §5.1）。
 
 ```sql
 SET lock_timeout = '10s';
@@ -423,10 +428,10 @@ ALTER TABLE kyc_records VALIDATE CONSTRAINT ck_kyc_records_status;
 ALTER TABLE kyc_records VALIDATE CONSTRAINT ck_kyc_records_reject_reason;
 ```
 
-- `profiles.version` 保留（SD-SUPPLY 公開檔案使用）。
-- **協調依據**：`profiles` 表歸 SD-IDENTITY / SD-SUPPLY；`profiles.kyc_status`、`profiles.is_open` 經協調（使用者 2026-12-07、CQ-8）由本 SD 刪除，SD-SUPPLY contract（`V20261207_21`）不刪這兩欄。兩欄都用 `IF EXISTS` 防禦。
+- `profiles.version` 不刪，去留由 SD-IDENTITY 決定（SD-SUPPLY 不使用，其版本欄在 `sitter_public_profiles.version`）。
+- **協調依據**：`profiles` 表歸 SD-IDENTITY / SD-SUPPLY；`profiles.kyc_status`、`profiles.is_open` 經協調（使用者 2026-12-07、CQ-8）由本 SD 刪除，SD-SUPPLY contract（`V20261207_21`）不刪這兩欄。兩欄都用 `IF EXISTS` 防禦；SD-SUPPLY `_20` 回填另以 `to_jsonb(p) ->> 'is_open'` 讀欄位，欄位不存在時視為 NULL（SD-SUPPLY §5.1），兩道防線互不依賴。
 - **前置條件**（全部滿足才可合併）：
-  1. 本 SD expand（`V20261207_10`）與 **SD-SUPPLY expand（`V20261207_20`，其公開狀態回填要讀 `is_open`）** 都已在先前的發布中執行。
+  1. 本 SD expand（`V20261207_10`）與 **SD-SUPPLY expand（`V20261207_20`，其公開狀態回填要讀 `is_open`）** 都已在先前的發布中執行；本檔版號大於兩者（§5.1 版號規則）。
   2. 程式已不映射 / 不讀寫上列欄位：本 SD §8.5；**SD-SUPPLY 的程式已不讀 `is_open`**（`FavoriteSitterService`、`SitterPublicProfileServiceImpl`、`ReferralService`，SD-SUPPLY §8.4）；`Profile` 實體已移除兩個映射（`ddl-auto: validate`）。
   3. `AdminOrderService` / `OrderCancellationApplier` 的 `isOpen()` 是 `Payment` / `ModificationRequest` 的方法，與本欄無關（已核對，不需改）。
   4. 舊 revision 無流量（T-D1）。
@@ -551,6 +556,7 @@ Response 200：
 ```
 
 - 只列「`kyc_records.status='PENDING'` 且 `kyc_standings.kyc_status='PENDING_REVIEW'` 且為該保母 `latest_record_id` 且 `kyc_standings.account_closed_at IS NULL`」者（已註銷不列，CQ-13），依 `submitted_at ASC, id ASC`（BR-18）。Email / 姓名經 `AccountQuery.findSummaries` 一次批次取得（固定 3 次查詢：紀錄、計數、帳號）。
+- 註銷判斷用 `account_closed_at`（本模組鏡像，可在 SQL 分頁內過濾），與 K4–K8 的 `isActiveSitter` 同源（§2.3.2 不變式）。防線：`findSummaries` 回 `closed=true` 但 `account_closed_at IS NULL` 的列照常輸出（不改分頁計數），並記 ERROR log（含 sitterId，表示不變式被破壞，需執行 §5.1.1 重新同步）。
 - 錯誤：401 → 403 → 400（`page` < 0、`size` 非 1–100）。
 
 #### K4 `GET /api/admin/kyc/sitters/{sitterId}`
@@ -618,6 +624,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 }
 ```
 
+- **不檢查 `isActiveSitter`**（與 K 系列不同）：已註銷的測試保母照常回 200（`profileExists` 依 SITTER profile 是否存在、`accountClosedAt` 有值），TS-017 KY-55 在 KT3 註銷後讀 KT1。對象檢查只看帳號 Email 是否為 `@e2e-journey.test`（註銷不改 Email）；帳號不存在 → 404。
 - `records` 依 `submitted_at` 舊到新；`audits` 依 `created_at`；`operator` = userId 字串或 `"SYSTEM"`；`reason` 為稽核原文（含解除原因，只在內部端點可見）。
 - `storageObjects`：`MediaStorageService.listObjects("kyc/{sitterId}/")`（runner SA 需 `storage.objects.list`，SD-ORDER D9 已列）。
 - `notifications`：取該保母所有稽核 payload 的 `notificationIds` 聯集 → SD-NOTIFY `NotificationQueryForTest.findByIds`（TS-017 Q-1）。
@@ -689,7 +696,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | T2 | `KYC_APPROVED` | 保母 / SITTER | `ACCOUNT_AUTH` | ✓ | 標題、內文皆「實名認證已通過」（BR-19） | `/sitter/kyc` |
 | T3 | `KYC_REJECTED` | 保母 / SITTER | `ACCOUNT_AUTH` | ✓ | 標題「實名認證未通過」；內文「實名認證未通過：{rejectReason}」（BR-14 文案、BR-19 含原因與 KYC 頁連結） | `/sitter/kyc` |
 | T4 | `SITTER_SUSPENDED` | 保母 / SITTER | `ACCOUNT_AUTH` | ✓ | 標題「帳號已暫停接受新預約」；內文「帳號已暫停接受新預約：{suspendReason}」（BR-14、BR-19） | `/sitter/kyc` |
-| T4 | `SITTER_SUSPENDED_OWNER` | 每位未結束訂單飼主一則 / OWNER | `ORDER_AFFAIR`（CQ-3 已決） | ✗（依偏好） | 標題「保母暫停接受新預約」（CQ-4 已決）；內文「保母 {顯示名稱} 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」（BR-19、CQ-18），不含原因；`findDisplayName` 為 empty 時「保母 {顯示名稱}」整段改為「您預約的保母」 | `/owner/orders`（CQ-4 已決） |
+| T4 | `SITTER_SUSPENDED_OWNER` | 每位未結束訂單飼主一則 / OWNER | `ORDER_AFFAIR`（CQ-3 已決） | ✗（依偏好） | 標題「保母暫停接受新預約」（CQ-4 已決）；內文「保母 {顯示名稱} 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」（BR-19、CQ-18），不含原因；`{顯示名稱}` 取自 `UserDisplayQuery.sitterDisplayNames`（DN-1：公開名稱 → 帳號名稱），結果無值時「保母 {顯示名稱}」整段改為「您預約的保母」 | `/owner/orders`（CQ-4 已決） |
 | T5 | `SITTER_UNSUSPENDED` | 保母 / SITTER | `ACCOUNT_AUTH` | ✓ | 標題、內文皆「已恢復接受新預約」，不含原因（BR-6） | `/sitter/kyc` |
 | T1、KC1 | 不通知 | — | — | — | PRD 未要求 | — |
 
@@ -721,7 +728,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | KC1 | `kyc-file-retention` | `/api/internal/cron/kyc/file-retention` | `42 3 * * *`（03:42） | §6.4 KC1 | §4.4：先刪 GCS → 短交易 `FOR UPDATE SKIP LOCKED` 重驗 → 標記 + 稽核 | 已標記者不再被查出；GCS 不存在視為成功 |
 | KC2 | `kyc-orphan-cleanup` | `/api/internal/cron/storage/kyc-orphans` | `43 4 * * *`（04:43） | §6.4 KC2 | 刪 GCS，不寫 DB | 天然冪等 |
 
-- **分鐘避開 SD-ORDER §8.3 D5**：已佔用 :00/:01/:02/:03/:05/:06/:07/:08/:10 起每 15 分、C11 個位數 4 / 9、FC2 每小時 :27、每日 01:28、02:11、03:12、03:26、04:13、05:41；KC1 03:42、KC2 04:43 落在空檔分鐘（41–43 區間，且當小時無其他每日 job）。SD-SUPPLY 若新增排程不得使用這兩個時刻。
+- **分鐘避開 SD-ORDER §8.3 D5**：已佔用 :00/:01/:02/:03/:05/:06/:07/:08/:10 起每 15 分、C11 個位數 4 / 9、FC2 每小時 :27、每日 01:28、02:11、03:12、03:26、04:13、05:41；KC1 03:42、KC2 04:43 落在空檔分鐘（41–43 區間，且當小時無其他每日 job）；SD-SUPPLY SC1 用 04:58（56–58 區間），三支互不衝突。D5 是全站分鐘佔用的唯一登記處，KC1 / KC2 登記於 D5（§14 SD-ORDER 列，與 SD-SUPPLY R-13 同批）。
 - 共通：時間預算 50 秒（`app.trust.cron.time-budget=PT50S`）、批次 200、一次只佔 1 條連線、`now` 取注入 `Clock`、一筆失敗不影響其他筆（baseline §3.6 排程規則）。
 - `LocalCronSimulator`（local profile）加入 KC1、KC2。
 
@@ -749,10 +756,10 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | # | 項目 | 內容 | 驗證 |
 |---|------|------|------|
-| T-D1 | 發布順序 | 第一次發布（與 SD-SUPPLY expand 同批）：後端（`V20261207_10`、`V20261207_20`）→ 前端，連續執行；第二次發布（前端驗收後）：`V20261207_11`（前置見 §5.3）。**接受空窗**（比照 SD-ORDER D6）：新後端上線到新前端上線之間，舊前端的 `POST /api/sitter/kyc`、`GET /api/sitter/kyc/status`、ADMIN 舊 KYC 頁都回 404，KYC 頁與橫幅暫時不可用；產品未上線，兩者連續部署即可 | 部署後 TS-017 / TS-JOURNEY-05 綠燈；contract 前 `gcloud run revisions list` 確認舊 revision 無流量 |
+| T-D1 | 發布順序 | 第一次發布（與 SD-SUPPLY expand 同批）：後端（`V20261207_10`、`V20261207_20`）→ 前端，連續執行；第二次發布（前端驗收後）：SD-SUPPLY `V20261207_21` 與本 SD `V20261207_30`（前置見 §5.3；版號規則見 §5.1，實作時 repo 已有更大版號則改為屆時最大號 + 1）。**接受空窗**（比照 SD-ORDER D6）：新後端上線到新前端上線之間，舊前端的 `POST /api/sitter/kyc`、`GET /api/sitter/kyc/status`、ADMIN 舊 KYC 頁都回 404，KYC 頁與橫幅暫時不可用；產品未上線，兩者連續部署即可 | 部署後 TS-017 / TS-JOURNEY-05 綠燈；contract 前 `gcloud run revisions list` 確認舊 revision 無流量 |
 | T-D2 | Cloud Scheduler | 建立 KC1、KC2 兩支 job：HTTP POST、`X-Internal-Secret`、時區 Asia/Taipei、`attempt-deadline` 60s、重試 0 | 手動觸發各一次回 200 |
 | T-D3 | GCS 權限與 ACL（唯讀核對） | runner SA 對 bucket 有 `storage.objects.list` / `delete` / `create`、`signBlob`（SD-ORDER D9 已列）；lifecycle 規則不含 `kyc/`；`gcloud storage buckets describe` 確認預設物件 ACL 不含 `allUsers`（AC-3.1 依賴；公開頭像目前同 bucket，NFR-003 G-3）。UBLA / PAP 的啟用時機依 NFR-003 CQ-17（SD-SUPPLY 把頭像搬到公開 bucket 之後），本 SD 不啟用 | KC2 手動觸發成功；describe 輸出存證 |
-| T-D4 | 滾動部署空窗 | expand 遷移執行後、舊 revision 停止接流量前，舊程式的 KYC 寫入只改 `profiles.kyc_status` 與 `kyc_records`。步驟：(1) 新 revision 接 100% 流量後，以唯讀 SQL 比對「§5.1.1 範圍內保母的 `profiles.kyc_status` 推導值 ≠ `kyc_standings.kyc_status`」的筆數；(2) 筆數 > 0 → 執行 `db/ops/kyc_standings_resync.sql`（§5.1.1，可重跑，**需使用者當次同意**）；(3) 重跑 (1) 應為 0。contract 遷移第一段會再同步一次 | (1) 的筆數為 0；KT1 抽查一位保母 |
+| T-D4 | 滾動部署空窗 | expand 遷移執行後、舊 revision 停止接流量前，舊程式的 KYC 寫入只改 `profiles.kyc_status` 與 `kyc_records`。步驟：(1) 新 revision 接 100% 流量後，以唯讀 SQL 比對「§5.1.1 範圍內保母的 `profiles.kyc_status` 推導值 ≠ `kyc_standings.kyc_status`」的筆數，加上「§5.1.1 規則 (d) 的候選數（已註銷但 `account_closed_at` 為 NULL 或無列）」；(2) 筆數 > 0 → 執行 `db/ops/kyc_standings_resync.sql`（§5.1.1，可重跑，**需使用者當次同意**）；(3) 重跑 (1) 應為 0。contract 遷移第一段會再同步一次 | (1) 的筆數為 0；KT1 抽查一位保母 |
 
 ### 8.5 既有程式改寫清單（遷移影響）
 
@@ -765,8 +772,8 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | M5 | `BookingRules` | `sitterStandingQuery.get(id).verified()` | 改 `kycPassed()` |
 | M6 | `TransitionalSubscriptionQuery` | 停權讀 `profiles.kyc_status = SUSPENDED` | 改呼叫 `SitterStandingQuery.get(id).suspended()` |
 | M7 | `Profile` 實體 | 映射 `kyc_status`、`is_open` | 移除兩個映射（欄位於本 SD contract 刪）；SD-SUPPLY 同次發布移除其他公開檔案欄位映射，同一檔案、不同欄位 |
-| M8 | `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` | 讀 `profiles.kyc_status` / `isOpen`、`gated`、「保母休息中」 | **由 SD-SUPPLY 改寫**（同一次發布，SD-SUPPLY §8.4；`ReferralService` 候選條件為公開 `&& kycPassed() && !suspended()`，即舊行為「已認證且未停權」）。本 SD 只負責檢查清單：合併前 `grep` 確認 main 程式碼無任何讀寫 `profiles.kyc_status`、`Profile.kycStatus`、`isOpen` 的地方，且無 `"VERIFIED".equals(standing.kycStatus())` 類比對 |
-| M10 | `AuthService` | 建 profile 時寫 `kycStatus`；`deactivateAccount` 無 KYC 處理 | 移除 `kycStatus` 寫入；`deactivateAccount` 同交易呼叫 `KycAccountLifecycle.onAccountClosed`（過渡，CQ-10） |
+| M8 | `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` | 讀 `profiles.kyc_status` / `isOpen`、`gated`、「保母休息中」 | **由 SD-SUPPLY 改寫**（同一次發布，SD-SUPPLY §8.4；`ReferralService` 候選條件見 SD-SUPPLY §2.5，本 SD 不重述）。本 SD 只負責檢查清單：合併前 `grep` 確認 main 程式碼無任何讀寫 `profiles.kyc_status`、`Profile.kycStatus`、`isOpen` 的地方，且無 `"VERIFIED".equals(standing.kycStatus())` 類比對 |
+| M10 | `AuthService` | 建 profile 時寫 `kycStatus`；`deactivateAccount` 無 KYC 處理 | 移除 `kycStatus` 寫入；`deactivateAccount` 同交易呼叫 `KycAccountLifecycle.onAccountClosed`（過渡，CQ-10）；它是目前唯一寫 `users.is_deleted=true` 的正式路徑（KT3 共用同一註銷核心），新增註銷路徑時同樣須呼叫（§2.3.2） |
 | M11 | `PaymentService`（收款帳號建 profile） | 寫 `kycStatus("UNVERIFIED")` | 移除 |
 | M12 | `AdminKycController` 信用分數、`SitterTrustScoreDto.kycStatus` | 逐筆 `userRepository.findById`（N+1）讀 profile kycStatus | 只把 `kycStatus` 改為 `SitterStandingQuery.getAll`；其餘留待 PRD-020 |
 | M13 | `NotificationListener`、`KycReviewedEvent`、`SitterSuspendedEvent`、`SitterUnsuspendedEvent` | `@Async AFTER_COMMIT` 呼叫 `createNotification`（失敗不補） | 三個 handler 與事件刪除，改交易內 `enqueue` |
@@ -813,7 +820,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 - 時間顯示 Asia/Taipei `YYYY/MM/DD HH:mm`（PRD-017 AC-2.1）。
 - 錯誤一律經 `getApiError(e)` 讀 `code`（SD-ORDER §9.2）。
 
-**錯誤碼文案（PRD-017 §7 建議文案；SD-FRONTEND-SPEC 尚無錯誤碼對照表，先以本表為準）**
+**錯誤碼文案（PRD-017 §7 建議文案；模組錯誤碼文案由各模組 SD §9 定義、SD-FRONTEND-SPEC 只放共通碼，與 SD-SUPPLY R-5(3) 一致，回寫見 §14 SD-FRONTEND-SPEC 列；PRD-017 §7「由 SD-FRONTEND-SPEC 錯誤碼對照表定案」的字面列核准後小修，§14 PRD-017 列）**
 
 | code | 保母端 | ADMIN 端 |
 |------|-------|---------|
@@ -843,9 +850,9 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `KycSubmitFailureIntegrationTest` | AC-1.6 兩情境；稽核 0 列 |
 | `KycSignedUrlIntegrationTest` | AC-3.2（`X-Goog-Expires=300`、只回最新一筆、`kyc_records` 與 `idempotency_records` 不含 `X-Goog-`）、AC-3.5；舊資料（格式 NULL）簽名帶 `application/octet-stream` + `attachment` |
 | `KycSummaryIntegrationTest` | K9：五種狀態的欄位輸出（`rejectReason` 只在最新紀錄 `REJECTED`、`suspendReason` 只在 `SUSPENDED`）；回應字串不含 `http` / `X-Goog-`；GCS 簽名替身拋例外時仍 200；不呼叫簽名 |
-| `KycAccessControlIntegrationTest` | AC-1.8、AC-3.3、AC-3.4；每支端點 SEC-AZ-1 適用案例；拒絕回應不含網址；§6.2 清單內每支舊端點（含 `POST /api/sitter/kyc`）帶有效 token 皆 404、無 token 401（Q-8）；已註銷保母 K4–K8 404（CQ-13） |
+| `KycAccessControlIntegrationTest` | AC-1.8、AC-3.3、AC-3.4；每支端點 SEC-AZ-1 適用案例；拒絕回應不含網址；§6.2 清單內每支舊端點（含 `POST /api/sitter/kyc`）帶有效 token 皆 404、無 token 401（Q-8）；已註銷保母 K4–K8 404、K3 不列（CQ-13；同一保母兩邊結果一致） |
 | `KycAdminReviewIntegrationTest` | AC-2.1（排序、`size=101`）、AC-2.2、AC-2.3、AC-2.6 情境 1、2、5 |
-| `SitterSuspensionIntegrationTest` | AC-2.4（真 E31 / E1 / E6 / F3；飼主通知去重、`COMPLETED` 不通知、公開設定不變）、AC-2.5、AC-2.6 情境 3、4；無紀錄的 VERIFIED 可停權 / 解除 |
+| `SitterSuspensionIntegrationTest` | AC-2.4（真 E31 / E1 / E6 / F3；飼主通知去重、`COMPLETED` 不通知、公開設定不變）、AC-2.5、AC-2.6 情境 3、4；無紀錄的 VERIFIED 可停權 / 解除；飼主通知顯示名稱三案例（真 `UserDisplayQuery`）：只有公開名稱 → 公開名稱、只有帳號名稱 → 帳號名稱、兩者皆空 →「您預約的保母」 |
 | `KycAdminConcurrencyIntegrationTest` | AC-2.7（核准 vs 退件、解除 vs 解除、停權 vs 停權：各恰一個 200、另一個 409，稽核與通知恰 1 組）；鎖逾時 409 `ORDER_BUSY`；`@Version` 防線（繞過鎖直接併發更新） |
 | `KycAuditAtomicityIntegrationTest` | AC-2.8 情境 1；EX-19（停權時 enqueue 例外 → 500，standing、稽核、通知 0） |
 | `KycNotificationIntegrationTest` | AC-2.8 情境 2；`mandatory`、類別、文案參數、保母已關閉所有可關閉類別仍 `PENDING` |
@@ -853,9 +860,9 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `KycFileRetentionCronIntegrationTest` | AC-3.6 三情境（秒級邊界）、AC-3.7；共用舊物件鍵不刪；重跑 `processed=0`；自動觸發跳過測試帳號 |
 | `KycOrphanCleanupIntegrationTest` | 未引用物件刪除；有效認領（`locked_until > now`）時不刪；`PROCESSING` 但 `locked_until` 已過 → 照刪；24 小時門檻；交錯：KC2 列出物件後、查認領前 K1 提交 → 不刪（latch 控制） |
 | `SitterStandingQueryIntegrationTest` | 無列 → `UNVERIFIED`；`SUSPENDED` 原值；`getAll` 單一查詢、> 200 拋 `IllegalStateException` |
-| `KycTestDataEndpointsIntegrationTest` | KT1 形狀、KT2、KC1 / KC2 `sitterId` 範圍與非測試帳號 404、cleanup 刪稽核列與物件；cleanup 遇非測試保母引用測試 ADMIN 時清空 `reviewed_by` / `suspended_by`、稽核列引用時跳過該帳號 |
+| `KycTestDataEndpointsIntegrationTest` | KT1 形狀、KT1 對已註銷測試保母仍 200 且 `accountClosedAt` 有值（KY-55）、KT2、KC1 / KC2 `sitterId` 範圍與非測試帳號 404、cleanup 刪稽核列與物件；cleanup 遇非測試保母引用測試 ADMIN 時清空 `reviewed_by` / `suspended_by`、稽核列引用時跳過該帳號 |
 | `NotificationEmailDispatchScopeIntegrationTest`（SD-NOTIFY 過渡，本次發布） | C11 `?recipientUserId=`：只處理該收件者；非測試帳號 404；與 `orderId` 交集；KYC mandatory 通知 → `SUPPRESSED_TEST` |
-| `KycMigrationIntegrationTest` | expand 遷移回填（樣本見 §5.1 回填說明，含兩種不一致狀態、`is_deleted`、大寫副檔名）後 §3.2 不變式成立且可提交；§5.1.1 重新同步可重跑且不覆寫有稽核者；contract 遷移在 SD-SUPPLY expand 之後執行成功、`is_open` 已不存在時不失敗 |
+| `KycMigrationIntegrationTest` | expand 遷移回填（樣本見 §5.1 回填說明，含兩種不一致狀態、`is_deleted`、大寫副檔名）後 §3.2 不變式成立且可提交；§5.1.1 重新同步可重跑且不覆寫有稽核者、規則 (d) 補齊舊路徑註銷的 `account_closed_at`；**從空 DB 依版號跑完全部遷移**（含 `_10`、`_20`、`_21`、`_30`）成功，且 SD-SUPPLY `_20` 回填時 `is_open` 仍存在（`_30` 排在 `_20` 之後）；contract 在 `is_open` 已不存在時不失敗 |
 | ArchUnit `TrustModuleBoundaryArchTest` | `kyc_*` Repository 只准本模組使用；`KycTestSupport` 只准 test-data / cleanup 呼叫；全域 `AuditAppendOnlyArchTest` 涵蓋 `KycAuditLogRepository` |
 | `LogRedactionIntegrationTest`（GLOBAL 既有，補案例） | K2 / K4 簽名後 log 不含 `X-Goog-Signature=` |
 
@@ -928,7 +935,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | Q-6 | 是：`cleanup-e2e-journeys` 硬刪測試帳號的 `kyc_audit_logs`、`kyc_standings`、`kyc_records` 與物件（`KycTestSupport.purgeForUsers` 原生 SQL，ArchUnit 限呼叫者） |
 | Q-7 | 忽略回 200；K2 不宣告任何 query 參數 |
 | Q-8 | 帶有效 token → 404 `NOT_FOUND`（GLOBAL 未映射路徑 `NoResourceFoundException` → 404）；無 token → 401。§6.2 所有舊端點（含 `POST /api/sitter/kyc`，因 K2 改在 `/me`）一致 404，KY-14 不需改 |
-| TS-J05 Q-2 | 已決（使用者 2026-12-07）：公開檔案顯示名稱，退回帳號顯示名稱；規則由 SD-SUPPLY `PublicProfileQuery.findDisplayName` 實作，兩者皆空 →「您預約的保母」（§2.4） |
+| TS-J05 Q-2 | 已決（使用者 2026-12-07）：公開檔案顯示名稱，退回帳號顯示名稱；規則為 SD-SUPPLY DN-1，完整退回由 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames` 實作，兩者皆空 →「您預約的保母」（§2.4） |
 | TS-J05 Q-4 | 已決（使用者 2026-12-07）：C11 接受 `?recipientUserId=`（限測試帳號，§7.2、§10.2）；J5-10 / J5-21 / J5-31 在讀 KT1 前呼叫一次，斷言維持 `emailStatus=SUPPRESSED_TEST`，不需放寬 |
 | TS-J05 Q-7 | 已決（使用者 2026-12-07）：T4 / T5 只看認證狀態，不要求有紀錄（§3.3） |
 
@@ -958,6 +965,8 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | 18 | 滾動部署空窗 | 可重跑的重新同步 SQL（部署清單 + contract 第一段） | 只偵測不修復：舊 revision 寫入的 `PENDING` 會造成卡死；在新程式讀取時即時修補：讀取路徑要寫入、且要讀即將刪除的舊欄位 |
 | 19 | 舊資料（格式未知）簽名 | `application/octet-stream` + `attachment`，前端顯示下載連結 | 不帶 `response-content-type`：GCS 回舊程式存的客戶端 `Content-Type`，可能是 `text/html`（U-7）；不回 `files`：遷移前待審紀錄 ADMIN 無法審核 |
 | 20 | 已註銷保母 | `isActiveSitter` 為否即 404（K1–K9），K3 不列 | 另開「有 profile、不論註銷」查詢給 ADMIN：SD-IDENTITY 要多一個語意相近的方法；已註銷帳號的證件會在下一次 KC1 刪除，審核 / 停權已無意義 |
+| 21 | contract 遷移版號 | 大於第一次發布所有版號（`V20261207_30`），維持 Flyway `outOfOrder=false` | 預分 `_11`（第 1 輪做法）：全新 DB 會先刪 `is_open` 使 SD-SUPPLY `_20` 回填失敗，正式站第二次發布時 `_11` 小於已套用的 `_20` 被標 ignored、驗證失敗；開 `spring.flyway.out-of-order=true`：全站遷移順序不再由版號決定，全新 DB 與正式站的執行順序可能不同，只為一支遷移不值得 |
+| 22 | 已註銷的判斷來源 | 權威 = SD-IDENTITY 帳號狀態；本模組 `account_closed_at` 為鏡像，hook + 重新同步規則 (d) 維持不變式 | K3 改用 `findSummaries.closed` 過濾：分頁計數與內容不一致；K4–K8 改讀 `account_closed_at`：仍需 `isActiveSitter` 判斷 profile 存在，兩次查詢且語意分裂 |
 
 ## 12. 待釐清事項
 
@@ -966,15 +975,15 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | CQ-1 | **SD-ORDER 修訂**（Approved 文件的介面變更）：新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders(sitterId)`；`SitterStanding.kycStatus` 改回五值原值、`verified()` 改名 `kycPassed()`；`TransitionalSubscriptionQuery` 停權來源改 `SitterStandingQuery`；§10.4 `sitter-setup` 改寫 `kyc_standings` | 核准後修訂，SD-ORDER 狀態維持 Approved（清單見 §14） | 已決（使用者 2026-12-07 採預設） |
 | CQ-2 | **SD-NOTIFY 過渡變更**：`NotificationCommand` 加 `category`、5 個範本、`NotificationQueryForTest.findByIds`、C11 可選 `?recipientUserId=` | 本 SD 發布時一併實作，SD-NOTIFY 撰寫時接手。`?recipientUserId=` 部分已決（使用者 2026-12-07，Q-R1 / TS-J05 Q-4） | Open（其餘項目待 SD-NOTIFY 撰寫時確認接手） |
 | CQ-3 | 飼主停權通知的 PRD-014 偏好類別 | `ORDER_AFFAIR` | 已決（使用者 2026-12-07 採預設） |
-| CQ-4 | 飼主停權通知的標題、連結，及顯示名稱為空時的寫法 | 標題「保母暫停接受新預約」；連結 `/owner/orders`；`findDisplayName` 為 empty 時以「您預約的保母」取代「保母 {顯示名稱}」 | 已決（使用者 2026-12-07 採預設） |
+| CQ-4 | 飼主停權通知的標題、連結，及顯示名稱為空時的寫法 | 標題「保母暫停接受新預約」；連結 `/owner/orders`；`UserDisplayQuery.sitterDisplayNames` 無值（公開名稱與帳號名稱皆空）時以「您預約的保母」取代「保母 {顯示名稱}」 | 已決（使用者 2026-12-07 採預設） |
 | CQ-5 | 保母 KYC 通知標題（PRD 只給內文 / 橫幅字） | 依 §7.2 | 已決（使用者 2026-12-07 採預設） |
 | CQ-6 | PRD-020 保母管理入口未定，ADMIN 如何進入非待審保母的停權頁 | 過渡：`/admin/kyc` 以 sitterId 查詢；PRD-020 改寫時改為 Email 搜尋 / 保母清單 | 已決（使用者 2026-12-07 採預設） |
 | CQ-7 | 遷移前已停權的保母沒有原因 | 回填「遷移前停權，原因未記錄」 | 已決（使用者 2026-12-07 採預設） |
-| CQ-8 | `profiles.is_open` 由誰刪 | 只由本 SD contract（`V20261207_11`）刪，`IF EXISTS`；前置 SD-SUPPLY expand 已執行、SD-SUPPLY 程式不讀該欄（§5.3） | 已決（與 SD-SUPPLY 協調 2026-12-07；SD-SUPPLY 需同步修訂表頭與 contract） |
-| CQ-9 | 與 SD-SUPPLY 同期撰寫的 Flyway 版號衝突 | TRUST `V20261207_10` / `_11`；SUPPLY `V20261207_20` / `_21` | 已決（與 SD-SUPPLY 協調 2026-12-07） |
-| CQ-10 | SD-IDENTITY 未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、帳號註銷 hook 與 KT3 的提供方 | 本次發布過渡實作（`TransitionalSitterAccountQuery` 與 SD-SUPPLY 共用；`AuthService.deactivateAccount` 呼叫 `onAccountClosed`；KT3）；SD-IDENTITY 撰寫時列入其依賴並接手 | Open（待 SD-IDENTITY 撰寫） |
+| CQ-8 | `profiles.is_open` 由誰刪 | 只由本 SD contract（`V20261207_30`）刪，`IF EXISTS`；前置 SD-SUPPLY expand 已執行、SD-SUPPLY 程式不讀該欄（§5.3） | 已決（與 SD-SUPPLY 協調 2026-12-07；SD-SUPPLY 需同步修訂表頭與 contract） |
+| CQ-9 | 與 SD-SUPPLY 同期撰寫的 Flyway 版號衝突 | TRUST `V20261207_10` / `_30`；SUPPLY `V20261207_20` / `_21`；contract 版號必須大於第一次發布已套用的最大版號（§5.1 版號規則） | 已決（與 SD-SUPPLY 協調 2026-12-07；第 2 輪審查 R2-B1 將 TRUST contract 由 `_11` 改 `_30`） |
+| CQ-10 | SD-IDENTITY 未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、`UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回）、帳號註銷 hook 與 KT3 的提供方 | 本次發布過渡實作（`TransitionalSitterAccountQuery` 與 SD-SUPPLY 共用；`TransitionalUserDisplayQuery` 由 SD-SUPPLY 改寫；`AuthService.deactivateAccount` 呼叫 `onAccountClosed`；KT3）；SD-IDENTITY 撰寫時列入其依賴並接手，且寫明「所有註銷路徑都必須同交易呼叫 hook」（§2.3.2） | Open（待 SD-IDENTITY 撰寫） |
 | CQ-11 | 停權與送單 / 飼主清單的跨模組競爭 | 接受，不跨模組加鎖（該訂單仍會在報價時被 403 擋下） | 已決（使用者 2026-12-07 採預設） |
-| CQ-13 | 已註銷保母在 ADMIN 端的行為（PRD-017 未寫） | 視為不存在：K4–K8 回 404、K3 不列；證件於下一次 KC1 刪除（技術決策 20） | Open（採預設，待使用者確認） |
+| CQ-13 | 已註銷保母在 ADMIN 端的行為（PRD-017 未寫） | 視為不存在：K4–K8 回 404、K3 不列；證件於下一次 KC1 刪除（技術決策 20）。兩邊同源（§2.3.2 不變式、§5.1.1 規則 (d)）；KT1 不適用（§6.4） | 已決（使用者 2026-12-07 採預設：已註銷保母在 ADMIN 端視同不存在） |
 
 - 其他已定案（使用者 2026-12-07）：鎖 / 版本衝突用 `ORDER_BUSY`（決策 6）；expand / contract 兩次發布（決策 9）；`sitter-setup` 仍接受 `PENDING_REVIEW` / `REJECTED`（決策 13）；獨立輕量橫幅 API K9（決策 8）。
 
@@ -984,16 +993,19 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 |------|------|------|
 | 2026-12-07 | 建立：依 Approved PRD-017（AC 23 條）設計 KYC 狀態機、`kyc_standings` / `kyc_records` / `kyc_audit_logs`、expand / contract 遷移、K1–K9、KT1–KT3、KC1–KC2、通知與稽核、前端路由與 testid；定案 TS-017 佔位符與 Q-1 ~ Q-8；寫回使用者 2026-12-07 決定（飼主通知顯示名稱、無紀錄 VERIFIED 可停權）。狀態 Draft | PRD-017 核准（使用者 2026-12-07） |
 | 2026-12-07 | 依 `docs/reviews/SD-TRUST.review.md` 第 1 輪修訂（B1–B2、I1–I9、S1–S13 全數處理）：Flyway 版號寫死 `V20261207_10` / `_11`（SD-SUPPLY `_20` / `_21`）；`profiles.is_open` 只由本 SD contract 刪、`IF EXISTS`、補 SD-SUPPLY 前置；回填改為依最新紀錄推導（排序鍵、`is_deleted`、小寫副檔名），唯一索引改為排除已取代紀錄；新增 §5.1.1 可重跑重新同步與 T-D4 修復步驟、T-D1 接受 KYC 頁空窗；依賴改 `SitterAccountQuery.isActiveSitter`、`PublicProfileQuery.findDisplayName`（退回規則歸 SD-SUPPLY）；M8 / M9 改寫歸 SD-SUPPLY；KC2 判斷順序與 GLOBAL `hasActiveClaim`；K2 改為 `/api/sitter/kyc/me` 讓舊端點一致 404；C11 `?recipientUserId=`；TS 重新編碼對照、mock K9、`KycSummaryIntegrationTest`；停權約束拆兩條、舊資料簽名 `octet-stream`、KC1 排序、cleanup FK 防線、測試夾具 M25、bucket ACL 核對；CQ-1、3–9、11 改已決，CQ-12 刪除，新增 CQ-13；新增 §14 需同步修訂清單。狀態維持 Draft | SD-TRUST 審查第 1 輪；使用者 2026-12-07 決定；與 SD-SUPPLY 協調 |
+| 2026-12-07 | 依 `docs/reviews/SD-TRUST.review.md` 第 2 輪修訂（R2-B1、R2-B2、R2-I1、R2-I2、R2-S1–S4 全數處理，與 SD-SUPPLY 同批）：contract 改 `V20261207_30`，版號規則改為「contract 必須大於第一次發布已套用的最大版號」（§5.1、§5.3、T-D1、CQ-8 / CQ-9、決策 21），補「從空 DB 跑完全部遷移」測試；飼主停權通知顯示名稱改依賴 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回的唯一實作），不再呼叫 `PublicProfileQuery.findDisplayName`（§2.2、§2.4、§4.3、§7.2、§10.4、CQ-4），補三案例測試；§5.1.1 新增規則 (d) 同步 `account_closed_at`、§2.3.2 寫明註銷來源與不變式、K3 防線（決策 22）、T-D4 檢查加 (d)；KT1 不檢查 `isActiveSitter`；M8 轉介條件改引用 SD-SUPPLY §2.5；`profiles.version` 說法改為「去留由 SD-IDENTITY 決定」；§8.1 改登記 D5；§9.2 錯誤碼文案歸屬；§14 補 SD-ORDER D5、SD-FRONTEND-SPEC、PRD-017 列並改寫 SD-SUPPLY、SD-IDENTITY 列；CQ-13 改已決。狀態維持 Draft | SD-TRUST 審查第 2 輪；使用者 2026-12-07 決定（CQ-13 採預設） |
 
 ## 14. 需同步修訂的文件（本 SD 核准時一併處理）
 
 | 文件 | 修訂內容 | 依據 |
 |------|---------|------|
-| SD-ORDER（Approved，核准後修訂，CQ-1） | §2.4.2：`SitterStanding.kycStatus` 改回五值原值、`verified()` 改名 `kycPassed()`、回傳說明改引用本 SD §2.3.1；新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders(sitterId)`（`SUPPORTS`、單次 `SELECT DISTINCT owner_id`、主狀態非 `COMPLETED` / `CANCELLED`）；`TransitionalSubscriptionQuery` 停權來源改 `SitterStandingQuery.suspended()`；§10.4 `sitter-setup` 的 `kycStatus` / `suspended` 改為寫 `kyc_standings`（`KycTestSupport.setStanding`）、`provision-account` 不再寫 `profiles.kyc_status`；§11 C11 列補 `?recipientUserId=` | §2.3.1、§2.4、§6.4、§7.2 |
+| SD-ORDER（Approved，核准後修訂，CQ-1） | §2.4.2：`SitterStanding.kycStatus` 改回五值原值、`verified()` 改名 `kycPassed()`、回傳說明改引用本 SD §2.3.1；新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders(sitterId)`（`SUPPORTS`、單次 `SELECT DISTINCT owner_id`、主狀態非 `COMPLETED` / `CANCELLED`）；`TransitionalSubscriptionQuery` 停權來源改 `SitterStandingQuery.suspended()`；§10.4 `sitter-setup` 的 `kycStatus` / `suspended` 改為寫 `kyc_standings`（`KycTestSupport.setStanding`）、`provision-account` 不再寫 `profiles.kyc_status`；§11 C11 列補 `?recipientUserId=`；§8.3 D5 分鐘表登記 KC1 `42 3 * * *`（`/api/internal/cron/kyc/file-retention`）、KC2 `43 4 * * *`（`/api/internal/cron/storage/kyc-orphans`），與 SD-SUPPLY R-13（SC1）同批 | §2.3.1、§2.4、§6.4、§7.2、§8.1 |
 | SD-GLOBAL-SPEC | §2.4 新增 `IdempotencyService.hasActiveClaim(userId, routeTemplate)`（條件 `status='PROCESSING' AND locked_until > now`）；§4.1 `MediaStorageService.listObjects` 回傳含物件建立時間、`generateSignedUrl` 可指定 `response-content-disposition`（`inline` / `attachment`）。建議（非本 SD 阻擋）：§2.6 補 `HttpRequestMethodNotSupportedException` → 405 的對映，避免其他模組錯誤方法落入 500（本 SD 已以決策 16 避開） | §2.4、§5.2、§6.4 |
 | SD-NOTIFY（未撰寫，過渡變更，CQ-2） | `NotificationCommand.category`（預設 `ORDER_AFFAIR`）；5 個範本（§7.2）；`NotificationQueryForTest.findByIds`；C11 可選 `?recipientUserId=`（限 `@e2e-journey.test`，不符 404；與 `orderId` 交集）；SD-NOTIFY 撰寫時接手 | §2.4、§7.2、§10.2 |
-| SD-SUPPLY（同期 Draft） | 依協調結果：expand / contract 改 `V20261207_20` / `_21`；表頭移除 `profiles.is_open`、contract 不刪 `is_open`；提供 `PublicProfileQuery.findDisplayName(UUID)`（含退回規則）與 `findDisplayNames`；§2.4 `SitterStandingQuery` 改引用本 SD §2.3.1 五值語意（只用 `suspended()` / `kycPassed()`）；`ReferralService` 候選條件 `公開 && kycPassed() && !suspended()`；共用 `TransitionalSitterAccountQuery`。另：SC1 排程避開 SD-ORDER C1 同分鐘（審查 X5） | §2.2、§2.4、§5.3、§8.5 M8 / M26 |
-| SD-IDENTITY（未撰寫，CQ-10） | `SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、註銷交易呼叫 `KycAccountLifecycle.onAccountClosed`、KT3 | §2.3.2、§2.4、§6.4 |
+| SD-SUPPLY（同期 Draft） | 已於同批對齊（SD-SUPPLY R-9）：expand / contract `V20261207_20` / `_21`，本 SD contract `_30`，SD-SUPPLY §5.1 寫入同一版號規則，`_20` 回填以 `to_jsonb(p) ->> 'is_open'` 防禦讀取；表頭移除 `profiles.is_open`、contract 不刪 `is_open`；DN-1：`findDisplayName(s)` 只回公開名稱，完整退回唯一實作為 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`；§2.4 `SitterStandingQuery` 引用本 SD §2.3.1 五值語意；`ReferralService` 候選條件以 SD-SUPPLY §2.5（四條件）為準；共用 `TransitionalSitterAccountQuery`；SC1 `58 4 * * *` 不撞 KC1 / KC2 | §2.2、§2.4、§5.1、§5.3、§8.5 M8 / M26 |
+| SD-IDENTITY（未撰寫，CQ-10） | `SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、`UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回，既有介面）、註銷交易呼叫 `KycAccountLifecycle.onAccountClosed`（所有註銷路徑，§2.3.2 不變式）、KT3 | §2.3.2、§2.4、§6.4 |
+| SD-FRONTEND-SPEC | 錯誤碼文案歸屬改為「模組錯誤碼文案由各模組 SD §9 定義，FRONTEND-SPEC 只放共通碼」（與 SD-SUPPLY R-5(3) 同一修訂） | §9.2 |
+| PRD-017（Approved，核准後小修） | §7「錯誤碼文案由 SD-FRONTEND-SPEC 錯誤碼對照表定案」改為「由 SD-TRUST §9.2 定案」（配合 SD-FRONTEND-SPEC 列；SD-SUPPLY R-5(3) 對 PRD-018 §7 同步處理）；由主流程代寫 | §9.2 |
 | SD-ERD | 新增 `kyc_standings`、`kyc_audit_logs`；`kyc_records` 新欄位；移除 `profiles.kyc_status`（值含 `PENDING` 的舊敘述）與 `profiles.is_open` | §5 |
 | NFR-003 | SEC-FILE-2 [4] 與 CQ-18：KYC TTL 定為 300 秒（PRD-017 BR-12）；SEC-FILE-3 [2] 補 KYC 模組碼 `KYC_FILE_TYPE_UNSUPPORTED`、[3] 補舊物件（格式未知）以 `octet-stream` + `attachment` 簽名的例外；SEC-FILE-4 [3] 補 `KYC_FILE_TOO_LARGE`；G-4（KYC 每小時 5 次）標為已移除（PRD-017 BR-21）；G-15 KYC 部分標為由本 SD 解決 | §5.2、§6.6、§11 決策 19 |
 | TS-017 | 佔位符依 §10.3 替換（K2 = `/api/sitter/kyc/me`）；KY-03 以攔截到的 K1 request body 原樣重送；KY-41 SHA-256 改比對攔截到的上傳 bytes（或 KY-11 API 上傳）；§2.5 mock spec 同時 mock K2 與 K9；KYU-06 的 5 MB fixture 改為重繪後仍超過上限的圖；KY-21 / 24 / 33 / 36 讀 KT1 前呼叫 `KC-EMAIL ?recipientUserId=`；KY-33 Q-3 改已決 `ORDER_AFFAIR`；Q-8 維持 404 | §9.2、§10.3、§10.4 |

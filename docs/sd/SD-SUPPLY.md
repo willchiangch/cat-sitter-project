@@ -75,15 +75,15 @@
 |---------------|-------------|-------|------|
 | `PublicProfileQuery`（本 SD 正式實作 `PublicProfileQueryImpl`，取代 `TransitionalPublicProfileQuery`） | `sitterExists(UUID sitterId)`：委派 `SitterAccountQuery.isActiveSitter` | SD-ORDER E1 / E31 404；本 SD SP5 | `SUPPORTS`，唯讀 |
 | 同上 | `isVisible(UUID sitterId)`：有列且 `visibility = 'PUBLIC'` | SD-ORDER `BookingRules`（`UNAVAILABLE` 判斷） | `SUPPORTS` |
-| 同上 | `findDisplayName(UUID sitterId)` → `Optional<String>`：公開檔案顯示名稱（strip 後非空才回；不論 `PUBLIC` / `HIDDEN`）；委派 `findDisplayNames(Set.of(id))` | SD-TRUST 飼主停權通知的「{顯示名稱}」 | `SUPPORTS` |
-| 同上 | `findDisplayNames(Set<UUID> sitterIds)` → `Map<UUID, String>`：只含已儲存顯示名稱者（語意同單筆版）；一次查詢 | SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`；SD-NOTIFY 通知文案 | `SUPPORTS` |
+| 同上 | `findDisplayName(UUID sitterId)` → `Optional<String>`：**只回**公開檔案顯示名稱（strip 後非空才回；不論 `PUBLIC` / `HIDDEN`），不含帳號名稱退回；委派 `findDisplayNames(Set.of(id))` | 只需要公開名稱、不需退回的呼叫端（目前無；需要退回者一律用 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`，DN-1） | `SUPPORTS` |
+| 同上 | `findDisplayNames(Set<UUID> sitterIds)` → `Map<UUID, String>`：只含已儲存顯示名稱者（語意同單筆版）；一次查詢 | SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回的唯一實作，SD-TRUST 飼主停權通知、SD-NOTIFY 通知文案經它取得） | `SUPPORTS` |
 | 同上 | `findVisibleIds(Set<UUID> sitterIds)` → `Set<UUID>`：其中 `visibility = 'PUBLIC'` 者；一次查詢 | 本 SD 過渡改寫的 `FavoriteSitterService`、`ReferralService`（避免逐筆 `isVisible` 的 N+1） | `SUPPORTS` |
 | 同上 | `findCards(Set<UUID> sitterIds)` → `Map<UUID, ProfileCard>`（`displayName`、`avatarUrl`，皆可缺）；固定 1 次查詢 | PRD-019 過渡實作（`FavoriteSitterService`） | `SUPPORTS` |
 | `PublicProfileTestSupport` | `forceVisibility(UUID sitterId, boolean visible, String displayNameIfMissing)`；`listAvatarObjects(UUID sitterId)`；`cleanup(Set<UUID> sitterIds, Set<UUID> testAdminIds)` | SD-ORDER §10.4 `sitter-setup` / cleanup、本 SD ST1 | `REQUIRED` |
 
 `PublicProfileQueryImpl` 只依賴 Repository 與 `SitterAccountQuery`，**不得**依賴 `PublicProfileViewService`：SP5 → `SitterBookabilityQuery`（SD-ORDER）→ `BookingRules` → `PublicProfileQuery`，拆成獨立 bean 才不會形成 bean 循環。
 
-**顯示名稱退回規則（DN-1，本 SD 擁有；TS-JOURNEY-05 Q-2 使用者已決）**：任何對外文案（通知、我的最愛、訂單畫面）要顯示「保母名稱」時，依序取 (1) `PublicProfileQuery.findDisplayName(s)` 的公開檔案顯示名稱；(2) 帳號顯示名稱（SD-IDENTITY `users.full_name`，strip 後非空）；(3) 兩者皆空由呼叫端的固定文案處理（例 SD-TRUST CQ-4）。`findDisplayName(s)` 本身**只回 (1)**，不跨模組查帳號名稱（避免 SD-SUPPLY ↔ SD-IDENTITY 循環依賴）；第 (2) 步由呼叫端以自己已依賴的 SD-IDENTITY 介面補上（SD-TRUST 用 `AccountQuery.fullName`、SD-IDENTITY `UserDisplayQuery` 用 `users.full_name`）。呼叫端不得自訂其他順序，也不得因 `HIDDEN` 而跳過 (1)。
+**顯示名稱退回規則（DN-1，本 SD 擁有；TS-JOURNEY-05 Q-2 使用者已決）**：任何對外文案（通知、我的最愛、訂單畫面）要顯示「保母名稱」時，依序取 (1) `PublicProfileQuery.findDisplayName(s)` 的公開檔案顯示名稱；(2) 帳號顯示名稱（SD-IDENTITY `users.full_name`，strip 後非空）；(3) 兩者皆空由呼叫端的固定文案處理（例 SD-TRUST CQ-4「您預約的保母」）。`findDisplayName(s)` 本身**只回 (1)**；(1)→(2) 的完整退回**只有一份實作**：SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（現行過渡實作 `TransitionalUserDisplayQuery`，本 SD §8.4 改寫為「`findDisplayNames` → 未設定者退回 `users.full_name`」）。需要完整退回的呼叫端（SD-TRUST 飼主停權通知等）一律呼叫 `UserDisplayQuery.sitterDisplayNames`，不自行組合 (1)(2)，讓退回邏輯集中在一處。呼叫端不得自訂其他順序，也不得因 `HIDDEN` 而跳過 (1)。
 
 ### 2.4 跨模組介面簽名
 
@@ -105,7 +105,7 @@
 | SD-ORDER | `SitterBookabilityQuery.evaluate` | `UUID sitterId`、`UUID viewerId`（匿名 null） | `Bookability`（`SELF` / `NOT_VERIFIED` / `UNAVAILABLE` / `PAUSED` / `BOOKABLE`）= 現行 `BookingRules.evaluate(sitterId, viewerId, PlanPolicy.status(sitterId)).bookability()`；不含 404 判斷 | `SUPPORTS` | **新增**（SD-ORDER 核准後修訂 R-1） |
 | SD-TRUST | `SitterStandingQuery.get` / `getAll` | `UUID sitterId` / `Collection<UUID>`（≤ 200） | `SitterStanding`：`kycStatus` 五值（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED` / `SUSPENDED`）、`suspended`、`kycPassed()`（= `VERIFIED` 或 `SUSPENDED`） | `SUPPORTS` | 依 SD-TRUST §2.3.1（相對 SD-ORDER §2.4.2 過渡版改五值、`verified()` 改名 `kycPassed()`）。本 SD：`SupplyLockPolicy` 只讀 `suspended`；`ReferralService` 讀 `kycPassed()` 與 `suspended`；一律不比對字串 `"VERIFIED"` |
 | SD-BILLING | `SubscriptionQuery.current` | `UUID sitterId` | `SubscriptionStatus`（`tier`、`locked`） | `SUPPORTS` | 既有 |
-| SD-IDENTITY | `SitterAccountQuery.isActiveSitter` | `UUID userId` | `boolean`：帳號存在、未註銷、有 SITTER profile | `SUPPORTS` | **新增**；SD-IDENTITY 重建前由 `TransitionalSitterAccountQuery` 實作（讀 `users.is_deleted` 與 `profiles` `type='SITTER'`，即現行 `TransitionalPublicProfileQuery.sitterExists` 的邏輯搬家）。SD-TRUST 同一需求原名 `SitterProfileQuery.exists`，兩 SD 統一用本名稱與語意（已註銷視為不存在），SD-TRUST 修訂時改名 |
+| SD-IDENTITY | `SitterAccountQuery.isActiveSitter` | `UUID userId` | `boolean`：帳號存在、未註銷、有 SITTER profile | `SUPPORTS` | **新增**；SD-IDENTITY 重建前由 `TransitionalSitterAccountQuery` 實作（讀 `users.is_deleted` 與 `profiles` `type='SITTER'`，即現行 `TransitionalPublicProfileQuery.sitterExists` 的邏輯搬家）。SD-TRUST 同用本名稱與語意（已註銷視為不存在），共用同一過渡實作 |
 
 - `SupplyLockPolicy.requireNotLocked(sitterId)`：`SubscriptionQuery.current(sitterId).locked()` **或** `SitterStandingQuery.get(sitterId).suspended()` 任一為真 → `SupplyException(SUBSCRIPTION_LOCKED)`。SD-ORDER 契約已規定 `locked` 含停權，再 OR 一次 `suspended` 是讓本 SD 不依賴 SD-BILLING 何時把停權併入（技術決策 D-6）。
 
@@ -113,7 +113,7 @@
 
 - 定義：候選保母對「與他無關的飼主」會得到 `BOOKABLE` 的必要條件，即 `findVisibleIds` 含該保母 **且** `SitterStandingQuery.kycPassed()` **且** `!suspended` **且** `!SubscriptionQuery.current(id).locked()`。黑名單仍由既有 `gatekeeperService.isBlocked` 先行過濾（不變）；白名單（PRO 門禁）不納入，因轉介對象飼主的白名單評估屬 PRD-010 範圍。
 - 查詢：可見性 `findVisibleIds` 與 KYC `getAll` 各 1 次批次查詢；`SubscriptionQuery.current` 目前無批次版，逐一呼叫（上限 = 信任圈人數，PRD-010 未定上限，CQ-7）。
-- 與 SD-TRUST §8.5 M9 的關係：本條件為最終字串，SD-TRUST M9 改為「若 SD-SUPPLY 同發布則不處理」。
+- 與 SD-TRUST 的關係：本節四條件為**唯一定義**；SD-TRUST §8.5 M8 已指定 `ReferralService` 由本 SD 改寫，並只引用本節、不重述條件。`!suspended` 與 `locked` 重疊（`locked` 含停權），無害（D-6）。
 - 條件依據為 PRD-018 BR-9 / BR-18 與 baseline §2.2；PRD-010 仍為 Draft，其核准版若另定「停權 / 鎖定者隱藏或標註」則以 PRD-010 對應 SD 取代本節（CQ-7）。
 
 ## 3. 狀態機
@@ -243,8 +243,9 @@ sequenceDiagram
 
 ### 5.1 擴張遷移 `V20261207_20__supply_public_profile_expand.sql`
 
-- 版號：SD-TRUST 用 `V20261207_10` / `_11`，本 SD 用 `_20`（expand）/ `_21`（contract），兩 SD 同步約定。實作日若 repo 已有大於本號的版號，改為屆時最大號 + 1 並同步通知 SD-TRUST（Flyway 預設不允許補插較小版號）。
-- 順序約束：本檔回填讀 `profiles.is_open`；SD-TRUST 收縮遷移（刪 `is_open`）的前置條件須含「本檔已套用」。
+- 版號（兩 SD 同步約定，第 2 輪審查修正）：SD-TRUST expand `V20261207_10`、contract `V20261207_30`；本 SD expand `_20`、contract `_21`。第一次發布 `_10`、`_20`；第二次發布 `_21`、`_30`。全新 DB 依版號執行 `_10` → `_20` → `_21` → `_30`。
+- **版號通則**（repo 未設 `spring.flyway.out-of-order`，Flyway `outOfOrder=false`：比已套用最大版號小的待套用遷移會被標 ignored、驗證失敗）：**contract 版號必須大於第一次發布已套用的最大版號**；expand 實作日若 repo 已有大於本號的版號，改為屆時最大號之後並同步 SD-TRUST；contract 實作日亦同（§5.2）。
+- 順序約束：本檔回填讀 `profiles.is_open`；SD-TRUST 收縮遷移（刪 `is_open`）版號大於本檔且前置條件含「本檔已套用」。另一道防線：回填以 `(to_jsonb(p) ->> 'is_open')::boolean` 讀該欄，欄位已不存在時為 NULL → `HIDDEN`，不會因欄位缺失而失敗（例：日後有人調動版號順序）。
 - 只新增表與回填，不刪不改舊欄位：滾動部署期間舊 revision 仍讀 `profiles.*` 舊欄位，不會因 schema 失敗（只會看到部署當下之前的資料，未上線，接受）。
 - `lock_timeout` 沿用 SD-ORDER 遷移作法 `SET lock_timeout = '10s'`。
 
@@ -312,7 +313,7 @@ CREATE INDEX ix_fka_keyword ON forbidden_keyword_audits (keyword_id, created_at)
 -- 5. 回填（只回填文字與公開設定；標籤、區域、頭像不回填，見下）
 INSERT INTO sitter_public_profiles (id, sitter_id, display_name, bio, visibility)
 SELECT gen_random_uuid(), p.user_id, n.name, b.bio,
-       CASE WHEN p.is_visible AND p.is_open AND n.name IS NOT NULL THEN 'PUBLIC' ELSE 'HIDDEN' END
+       CASE WHEN p.is_visible AND (to_jsonb(p) ->> 'is_open')::boolean AND n.name IS NOT NULL THEN 'PUBLIC' ELSE 'HIDDEN' END
 FROM profiles p
 CROSS JOIN LATERAL (SELECT NULLIF(regexp_replace(coalesce(p.display_name, ''),
         '^[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$', '', 'g'), '') AS s) t
@@ -327,6 +328,7 @@ WHERE p.type = 'SITTER';
 | 回填規則 | 理由 |
 |---------|------|
 | `visibility = PUBLIC` 只在舊 `is_visible AND is_open` 且新名稱合法時 | BR-18 移除 `isOpen` 後，舊「可見但未開放接單」的保母不得因此變成可預約 |
+| `is_open` 以 `(to_jsonb(p) ->> 'is_open')::boolean` 讀取 | 防禦：`is_open` 由 SD-TRUST contract 刪除，若該遷移意外先於本檔執行，直接引用 `p.is_open` 會使本檔失敗；`to_jsonb` 在欄位不存在時得 NULL，`CASE` 落到 `HIDDEN`（只會比預期保守）。代價：整列轉 JSONB，`profiles` 列數小，可接受 |
 | 舊名稱 > 20 字、舊自介 > 1000 字 → NULL（不截斷） | 輸入原樣保存原則（BR-4）；系統未上線，影響僅測試帳號 |
 | 標籤、區域不回填 | 舊資料可能違反新規則（每個 ≤ 20 字、無數量上限、縣市寫「台」），DB 無法重現應用層去重；未上線，保母重新儲存即可 |
 | 頭像不回填（`avatar_object_key = NULL`） | 舊頭像在私有 media bucket 以 per-object ACL 公開，新設計只參照公開 bucket；舊物件由部署清單 SD-4 處理（NFR-003 CQ-17 第 (2)(3) 步） |
@@ -345,7 +347,7 @@ DROP TABLE sitter_service_areas;
 ```
 
 - 不刪 `profiles.is_open`（SD-TRUST 刪）、`profiles.version`（本 SD 不使用；版本欄在 `sitter_public_profiles.version`，去留由 SD-IDENTITY 決定）。
-- 下一次發布時若已有大於 `_21` 的版號，依 §5.1 規則改為屆時最大號 + 1。
+- 下一次發布時若已有大於 `_21` 的版號，依 §5.1 版號通則改為屆時最大號 + 1（本檔與 SD-TRUST contract `_30` 無先後依賴）。
 
 ### 5.3 ER
 
@@ -470,7 +472,7 @@ Response 200（`SelfProfileView`；SP2 / SP3 / SP4 成功回應相同）：
 2. 依 code point 移除：`TextRules.isBlankChar` 為真者；`Character.getType` 屬 Unicode 標點（Pc、Pd、Ps、Pe、Pi、Pf、Po）、符號（Sm、Sc、Sk、So）、格式字元（Cf，`Character.FORMAT`）、組合用字元（Mn，`Character.NON_SPACING_MARK`）者。
 3. ASCII `A`–`Z` 轉小寫（PRD「英文轉小寫」字面；非 ASCII 字母不轉）。
 - 例：「ＩＮＪＥＣＴ」→「inject」；「皮-下」「皮 下」→「皮下」；「皮{U+200B}下」「皮{U+FEFF}下」「皮{U+200D}下」→「皮下」（Cf）；「皮{U+034F}下」「皮{U+FE0F}下」→「皮下」（Mn）；「 - - 」→ 空。
-- Cf、Mn 移除為使用者 2026-12-07 決定（CQ-1、CQ-8），超出 PRD-018 BR-13 字面，列 PRD 核准後小修（§11.3 R-12）。Mn 移除只影響比對：NFKC 後中文與常見拉丁字母已是預組字元，不含 Mn；帶重音拉丁字母若 NFKC 無預組形式才會被剝成基底字母，誤判風險可接受。
+- Cf、Mn 移除為使用者 2026-12-07 決定（CQ-1、CQ-8），PRD-018 BR-13 已於 2026-12-07 核准後小修納入（§11.3 R-12，已完成）。Mn 移除只影響比對：NFKC 後中文與常見拉丁字母已是預組字元，不含 Mn；帶重音拉丁字母若 NFKC 無預組形式才會被剝成基底字母，誤判風險可接受。
 
 `TagDedupKey`：NFKC → 移除 `TextRules.isBlankChar` → ASCII 小寫；**不移除標點 / 符號，也不移除 Cf / Mn**（PRD-018 BR-2、CQ-15 字面；使用者 2026-12-07 決定 Cf / Mn 只用於敏感詞比對，CQ-1）。「老貓{U+200B}照護」≠「老貓照護」（只是多一個看似相同的標籤，無安全影響；也避免以 Cf 組成的旗幟 emoji 被誤合併）。「老貓 照護」=「老貓照護」；「Cat」=「cat」=「ＣＡＴ」；「🐱」≠「🐶」；「C++」≠「C」。
 
@@ -625,18 +627,18 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 ### 8.3 同發布範圍
 
-本 SD 與 SD-ORDER R-1（`SitterBookabilityQuery`）、SD-IDENTITY 過渡 `SitterAccountQuery`、SD-TRUST 移除 `PUT /api/sitter/kyc/open` 同一次發布；擴張遷移 §5.1（`_20`）同發布，收縮遷移 §5.2（`_21`）下一次發布。SD-TRUST 刪 `profiles.is_open` 的收縮遷移須在本 SD `_20` 已套用、且本 SD 程式碼不再讀 `is_open` 之後。
+本 SD 與 SD-ORDER R-1（`SitterBookabilityQuery`）、SD-IDENTITY 過渡 `SitterAccountQuery`、SD-TRUST 移除 `PUT /api/sitter/kyc/open` 同一次發布；擴張遷移 §5.1（`_20`）同發布，收縮遷移 §5.2（`_21`）下一次發布。SD-TRUST 刪 `profiles.is_open` 的收縮遷移（`V20261207_30`，版號大於第一次發布所有版號）須在本 SD `_20` 已套用、且本 SD 程式碼不再讀 `is_open` 之後。
 
 ### 8.4 過渡改寫清單（舊呼叫點）
 
 | 檔案 / 類別 | 現況 | 改為 |
 |------------|------|------|
-| `SitterPublicProfileController`、`SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`UpdatePublicProfileRequest`、`PublicProfileException` | 舊 SD-018：`PUT /api/sitter/profile`（無缺鍵判斷）、`POST /avatar`（客戶端副檔名、私有 bucket ACL 公開、`?v=` 網址）、`GET /api/sitter/profile/{sitterId}`（`gated`、`isOpen`、「保母休息中」） | 刪除，改為 §6 SP1–SP5 與新服務類別。**本 SD 負責**；SD-TRUST §8.5 M8 的過渡改寫在同發布下不需處理 |
+| `SitterPublicProfileController`、`SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`UpdatePublicProfileRequest`、`PublicProfileException` | 舊 SD-018：`PUT /api/sitter/profile`（無缺鍵判斷）、`POST /avatar`（客戶端副檔名、私有 bucket ACL 公開、`?v=` 網址）、`GET /api/sitter/profile/{sitterId}`（`gated`、`isOpen`、「保母休息中」） | 刪除，改為 §6 SP1–SP5 與新服務類別。**本 SD 負責**（SD-TRUST §8.5 M8 已指定由本 SD 改寫，SD-TRUST 只做 grep 檢查清單） |
 | `AdminForbiddenKeywordController` | 回舊格式、無正規化重複、無稽核 | SK1–SK3 |
 | `TransitionalPublicProfileQuery` | 讀 `profiles.is_visible` | 刪除，改 `PublicProfileQueryImpl`；`sitterExists` 邏輯搬到 `TransitionalSitterAccountQuery`（SD-IDENTITY） |
-| `TransitionalUserDisplayQuery.sitterDisplayNames` | 讀 `profiles.display_name` | 改呼叫 `PublicProfileQuery.findDisplayNames`，未設定退回 `users.full_name`（DN-1，§2.3） |
-| `FavoriteSitterService`、`FavoriteSitterDto`（PRD-019 未重寫） | `hidden = !isOpen OR !isVisible`、讀 `profiles.avatar_url`、`kycStatus` 讀 profile | **本 SD 負責**（SD-TRUST M9 同發布下不處理）。過渡：`hidden` = 不在 `findVisibleIds` 內（一次批次查詢），名稱與頭像取 `findCards`，KYC 改 `SitterStandingQuery.getAll`（若 DTO 仍輸出 KYC 欄）；PRD-019 增補時改為只回 `bookability`（PRD-018 §9.1 X-1） |
-| `ReferralService.getReferralCandidates`（PRD-010） | `available = isOpen AND "VERIFIED".equals(kycStatus)` | **本 SD 負責**：`available` 依 §2.5 條件（`findVisibleIds` 含 且 `kycPassed()` 且 `!suspended` 且 `!locked`）；黑名單過濾不變；SD-TRUST M9 同發布下不處理 |
+| `TransitionalUserDisplayQuery.sitterDisplayNames` | 讀 `profiles.display_name` | 改呼叫 `PublicProfileQuery.findDisplayNames`，未設定退回 `users.full_name`（strip 後非空），兩者皆空不含該鍵（DN-1，§2.3）。這是 DN-1 完整退回的**唯一實作**，SD-TRUST 飼主停權通知依賴它；整合測試涵蓋「只有公開名稱 / 只有帳號名稱 / 兩者皆空」三案例（與 SD-TRUST `SitterSuspensionIntegrationTest` 同組資料） |
+| `FavoriteSitterService`、`FavoriteSitterDto`（PRD-019 未重寫） | `hidden = !isOpen OR !isVisible`、讀 `profiles.avatar_url`、`kycStatus` 讀 profile | **本 SD 負責**（SD-TRUST §8.5 M8 已指定由本 SD 改寫）。過渡：`hidden` = 不在 `findVisibleIds` 內（一次批次查詢），名稱與頭像取 `findCards`，KYC 改 `SitterStandingQuery.getAll`（若 DTO 仍輸出 KYC 欄）；PRD-019 增補時改為只回 `bookability`（PRD-018 §9.1 X-1） |
+| `ReferralService.getReferralCandidates`（PRD-010） | `available = isOpen AND "VERIFIED".equals(kycStatus)` | **本 SD 負責**：`available` 依 §2.5 條件（`findVisibleIds` 含 且 `kycPassed()` 且 `!suspended` 且 `!locked`）；黑名單過濾不變（SD-TRUST §8.5 M8 已指定由本 SD 改寫，條件只引用 §2.5） |
 | `KycServiceImpl.updateSitterOpenStatus` / `PUT /api/sitter/kyc/open` | `is_open` 開關 | SD-TRUST 刪除（PRD-017 BR-22） |
 | `GcsMediaStorageServiceImpl.uploadAvatar` | 舊 bucket、客戶端 `Content-Type`、per-object 公開 ACL（NFR-003 G-15） | 刪除，改 `PublicObjectStorage` |
 | `E2eTestSetupService`（`sitter-setup.profileVisible`） | `UPDATE profiles SET is_visible` | 改呼叫 `PublicProfileTestSupport.forceVisibility`（§10.2） |
@@ -695,7 +697,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | 本頁 | `testid = public-booking-sitter-bio` → 切換 `public-booking-sitter-bio-toggle`（TS `H-bio-toggle`） |
 | 測試 | Vitest（jsdom 無版面計算，`scrollHeight` / `clientHeight` 恆 0）：stub 兩者驗「溢出 → 顯示切換、未溢出 → 不顯示」、`aria-expanded`、兩段文案；**實際行數**由 TS-018 PM-08（`bio` = 6 行）、PM-09（`bio` = 5 行）在真瀏覽器驗，`bio` 每行須短於最窄 viewport 一行寬（建議每行 ≤ 8 個全形字），避免自動折行使行數漂移（R-8） |
 
-### 9.5 錯誤碼文案（PRD-018 §7；SD-FRONTEND-SPEC 尚無錯誤碼對照表，先定於此）
+### 9.5 錯誤碼文案（PRD-018 §7；模組錯誤碼文案由各模組 SD §9 定義，本節即定案處，R-5(3)）
 
 | code | 文案 | 位置 |
 |------|------|------|
@@ -731,6 +733,8 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | `SupplyTestDataIntegrationTest` | §10.2 | ST1 / ST2 只對測試帳號；`sitter-setup.profileVisible` 自動補名稱；cleanup 後新表無殘留、頭像前綴無物件 |
 | `AnonymousAccessIntegrationTest`（既有，擴充） | GLOBAL §3.4.1 | `GET /api/sitters/*/profile` 匿名 200；舊 `/api/sitter/profile/{id}` 不存在；local profile `GET /local-media/public/**` 匿名可讀、`/local-media/` 其他路徑仍 401 |
 | `ReferralCandidateIntegrationTest`、`FavoriteSitterIntegrationTest`（過渡改寫） | §2.5、§8.4 | 隱藏、KYC 未通過、停權、訂閱鎖定各 → `available=false` / `hidden=true`；四者皆通過 → `true`；查詢次數不隨候選人數線性增加（可見性與 KYC 各 1 次） |
+| `SitterDisplayNameFallbackIntegrationTest`（`TransitionalUserDisplayQuery.sitterDisplayNames` 改寫） | DN-1（§2.3、§8.4） | 只有公開名稱（`HIDDEN` 亦同）→ 公開名稱；只有帳號名稱 → 帳號名稱；兩者皆空（帳號名稱只含空白）→ 不含該鍵；`PublicProfileQuery.findDisplayName` 對「只有帳號名稱」回 empty；批次查詢次數固定 |
+| `SupplyMigrationIntegrationTest` | §5.1 回填 | 從空 DB 依版號跑完全部遷移（含 SD-TRUST `_10` / `_30`）成功；`is_visible AND is_open` 且名稱合法 → `PUBLIC`，其餘 `HIDDEN`；名稱只含 U+2002 / U+3000 → NULL 且 `HIDDEN`；超長名稱 / 自介 → NULL；`is_open` 欄位不存在時回填不失敗且全為 `HIDDEN` |
 | E2E | TS-018、TS-JOURNEY-05 | 見 TS |
 
 ### 10.2 TS 需要的後端支援（併入 SD-ORDER §10.4，需 SD-ORDER 修訂 R-4）
@@ -831,11 +835,11 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | U-2 | D-4 EX-13 的 409 碼 | `ORDER_BUSY` | §3.2、§6.5 |
 | U-3 | D-9 `sitter-setup.profileVisible` | 保留並自動補名稱 | §10.2 |
 | U-4 | §5.1 回填範圍 | 只回填名稱 / 自介；`PUBLIC` 僅在舊 `is_visible AND is_open` 且名稱合法；標籤、區域、頭像、超長名稱 / 自介不回填 | §5.1 |
-| U-5 | 敏感詞正規化移除 Cf（CQ-1） | 移除；超出 PRD-018 BR-13 字面 → PRD 核准後小修 | §6.3、R-12 |
-| U-6 | 敏感詞正規化移除 Mn（CQ-8） | 移除（變體選擇符、U+034F 等）；PRD 核准後小修 | §6.3、R-12 |
+| U-5 | 敏感詞正規化移除 Cf（CQ-1） | 移除；超出 PRD-018 BR-13 字面 → PRD 核准後小修（已完成） | §6.3、R-12 |
+| U-6 | 敏感詞正規化移除 Mn（CQ-8） | 移除（變體選擇符、U+034F 等）；PRD 核准後小修（已完成） | §6.3、R-12 |
 | U-7 | 標籤去重是否移除 Cf / Mn | 不移除，維持 PRD-018 BR-2 字面 | §6.3 `TagDedupKey` |
 | U-8 | 頭像前端重編碼輸出（CQ-9） | 一律 JPEG 品質 0.9、長邊 1024 px、透明區白底 | §9.2、R-5 |
-| U-9 | SP5 檢視者（CQ-5） | 依 token `userId`（同 E31，不看角色）；偏離 PRD-018 §3「視同匿名」字面 → PRD 核准後小修 | §4.3、R-12 |
+| U-9 | SP5 檢視者（CQ-5） | 依 token `userId`（同 E31，不看角色）；偏離 PRD-018 §3「視同匿名」字面 → PRD 核准後小修（已完成） | §4.3、R-12 |
 | U-10 | SD-ORDER（Approved）變更 | 以核准後修訂處理（R-1、R-2、R-4、R-13） | §11.3 |
 | U-11 | CQ-2 / 3 / 4 / 6 | 採本 SD 建議預設值 | §12 |
 
@@ -843,20 +847,21 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | # | 文件 | 修訂內容 | 性質 |
 |---|------|---------|------|
-| R-1 | SD-ORDER §2.3.5、§2.4.1、§2.4.2 | 新增 `SitterBookabilityQuery.evaluate(sitterId, viewerId)`（包裝 `BookingRules.evaluate` + `PlanPolicy.status`，不含 404），E31 與 SP5 共用；§2.4.2 `PublicProfileQuery` 正式列入 `sitterExists`、`findDisplayName(s)`、`findVisibleIds`，實作改由 SD-SUPPLY（`sitterExists` 委派 SD-IDENTITY `SitterAccountQuery.isActiveSitter`） | 核准後修訂（使用者 2026-12-07 決定） |
+| R-1 | SD-ORDER §2.3.5、§2.4.1、§2.4.2 | 新增 `SitterBookabilityQuery.evaluate(sitterId, viewerId)`（包裝 `BookingRules.evaluate` + `PlanPolicy.status`，不含 404），E31 與 SP5 共用；§2.4.2 `PublicProfileQuery` 正式列入六個方法 `sitterExists`、`isVisible`（SD-ORDER 已在用）、`findDisplayName`、`findDisplayNames`、`findVisibleIds`、`findCards`（與本 SD §2.4.1 一致），實作改由 SD-SUPPLY（`sitterExists` 委派 SD-IDENTITY `SitterAccountQuery.isActiveSitter`） | 核准後修訂（使用者 2026-12-07 決定） |
 | R-2 | SD-ORDER §9.1 `/booking/:sitterId` | (1) 本頁即保母公開檔案頁（PRD-018 BR-9），舊 `/sitter/:sitterId/profile` 轉址至此；(2) 頁首呼叫 SP5、§9.3 `public-booking-sitter-*` testid、Text Clamp；頁首只依 SP5 `bookability`、方案區只依 E31；(3) 送出收到 403 `SUBSCRIPTION_LOCKED` 時保留已選內容、重抓 E31 與 SP5，依 `PAUSED` 顯示「保母目前暫停接受新預約」並停用送出（TS-JOURNEY-05 Q-6） | 核准後修訂（使用者 2026-12-07 決定） |
 | R-3 | SD-GLOBAL-SPEC §3.4（允許的例外）、§3.4.1 白名單；NFR-003 SEC-AZ-2 [3] | `GET /api/sitter/profile/*` → `GET /api/sitters/*/profile`；新增 local 限定 `GET /local-media/public/**`（`LOCAL_ONLY`，頭像 img 標籤匿名讀）；`AnonymousEndpoints` 註解的條數同步 | 已決（U-1），回寫 |
 | R-4 | SD-ORDER §10.4 | `provision-account` 不建公開檔案列；`sitter-setup.profileVisible` 新語意與 `publicDisplayName`；cleanup 擴充與「刪 `users` 之前」順序（§10.2） | 核准後修訂（使用者 2026-12-07 決定） |
-| R-5 | SD-FRONTEND-SPEC | (1) 新增 Text Clamp 共用規則（§9.4：5 行、`{testid}-toggle`、「顯示更多」/「隱藏內容」、量測方式、未超過不顯示；Vitest stub 高度、實際行數由 E2E 驗）；(2) §2.7 輸出格式加「頭像：一律 JPEG 品質 0.9、長邊 1024 px、透明區白底」；(3) 錯誤碼文案對照表的歸屬（建議改為「各模組 SD §9 定義」） | 回寫（PRD-018 §9.1 X-7；U-8） |
+| R-5 | SD-FRONTEND-SPEC | (1) 新增 Text Clamp 共用規則（§9.4：5 行、`{testid}-toggle`、「顯示更多」/「隱藏內容」、量測方式、未超過不顯示；Vitest stub 高度、實際行數由 E2E 驗）；(2) §2.7 輸出格式加「頭像：一律 JPEG 品質 0.9、長邊 1024 px、透明區白底」；(3) 錯誤碼文案對照表的歸屬改為「模組錯誤碼文案由各模組 SD §9 定義，FRONTEND-SPEC 只放共通碼」（與 SD-TRUST §14 SD-FRONTEND-SPEC 列同一修訂）；連帶 PRD-018 §7「由 SD-FRONTEND-SPEC 錯誤碼對照表定案」改為「由 SD-SUPPLY §9.5 定案」（核准後小修，主流程代寫；SD-TRUST §14 對 PRD-017 §7 同步處理） | 回寫（PRD-018 §9.1 X-7；U-8） |
 | R-6 | SD-ERD | 新增公開檔案五張表（含 `forbidden_keyword_audits`）；§2.3 `SITTER.tags` / `service_areas` JSONB 描述刪除；`profiles` 過渡欄位標註收縮遷移 | 本 SD 核准時同步 |
-| R-7 | NFR-003 SEC-FILE-3 [1] | 頭像伺服器端白名單定為 JPEG、PNG（前端只送 JPEG）；殘餘風險：API 直送 JPEG 的 EXIF 不剝除（§11.4） | 回寫 |
+| R-7 | NFR-003 SEC-FILE-3 [1]、G-15 | SEC-FILE-3 [1]：頭像伺服器端白名單定為 JPEG、PNG（前端只送 JPEG）；殘餘風險：API 直送 JPEG 的 EXIF 不剝除（§11.4）。G-15 頭像部分（`uploadAvatar` 採用客戶端 `Content-Type`、per-object 公開 ACL）標記為由本 SD 解決（伺服器判定格式、公開 bucket，§6.3 SP3、§8.4）；KYC 部分由 SD-TRUST §14 標記 | 回寫 |
 | R-8 | TS-018 | PE-18 改 API 直送 `jpg2097152` 斷言大小、UI 只上傳 `jpg500` 斷言成功與 `image/jpeg`；PM-04 mock 持續回 409、斷言恰 2 次請求；PM-08 / PM-09 N = 5、每行短於最窄 viewport；PE-01 / 02 / 28 以 `data-visibility` 斷言；KW 案例補 Cf / Mn 繞過；依 §10.3 回填代號 | 本 SD 核准後 |
 | R-8b | TS-JOURNEY-05、TS-017（`S2` → `EP-SELF`） | 依 §10.3 回填代號；J5-11 區域文字「{city}{district}」、預設頭像 `data-default`；若有依 PRD-018 §3「視同匿名」寫的步驟改為依 token 身分 | 本 SD 核准後 |
-| R-9 | SD-TRUST（752ca6a，修訂中） | 已一致：§2.1 / §6 刪除 `PUT/GET /api/sitter/kyc/open`。需對齊：(1) §5.1 版號用 `_10` / `_11`；(2) §5.3 刪 `is_open` 歸 SD-TRUST，前置條件加「SD-SUPPLY `_20` 已套用」；(3) 第 9、103 行 `SitterProfileQuery.exists` 改 `SitterAccountQuery.isActiveSitter`；(4) 第 105、109 行沿用 `findDisplayName`，退回規則引用本 SD DN-1；(5) §8.5 M8 / M9 改為「SD-SUPPLY 同發布則不處理」，`ReferralService` 條件引用本 SD §2.5；(6) §5.3 第 391 行 `profiles.version` 改「去留由 SD-IDENTITY 決定」；(7) `getAll` 超量例外改 `IllegalStateException` | 協調（兩 SD 同步） |
-| R-10 | SD-IDENTITY（未撰寫） | 提供 `SitterAccountQuery.isActiveSitter`（帳號未註銷且有 SITTER profile；SD-TRUST 同用此名）；`UserDisplayQuery.sitterDisplayNames` 改用 `findDisplayNames` 並依 DN-1 退回；註銷時呼叫 `purgeOnAccountDeletion(sitterId)`（CQ-6，與 SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點）；`profiles.version` 去留 | 協調 |
+| R-8c | TS-JOURNEY-01（`docs/test-scenario/TS-JOURNEY-01-sitter-onboarding.md`） | 步驟 6.5：`PUT /api/sitter/profile` 不再接受 `isVisible`（SP2 忽略未知欄位，visibility 仍 `HIDDEN`）→ 改為 SP2（`displayName` / `bio` / `tags` / `serviceAreas`，不含 visibility）+ SP4 `PUT /api/sitter/profile/visibility {visibility:PUBLIC}`；步驟 8：改開 `/booking/{sitterId}`（舊 `/sitter/{sitterId}/profile` 只轉址），以 `GET /api/sitters/{sitterId}/profile` 斷言 `bookability=BOOKABLE` 與 `displayName`，刪除 `GET /api/sitter/profile/{sitterId}` 與 `gated=false` 斷言；刪除 `isOpen` / `gated` 相關敘述與備註「雙重卡控」舊模型說明（KYC 步驟 2–3、6 由 SD-TRUST §14 處理）；SD-TRUST M23 認領的 `journeys/sitter-onboarding.spec.ts` 同步改寫 | 本 SD 核准後 |
+| R-9 | SD-TRUST | **已對齊**（SD-TRUST 7c04d2f 與第 2 輪修訂同批）：刪除 `PUT/GET /api/sitter/kyc/open`；`is_open` 只由 SD-TRUST contract 刪、前置含本 SD `_20` 已套用；統一 `SitterAccountQuery.isActiveSitter`；`getAll` 超量 `IllegalStateException`；M8（原 M9 已併入）指定由本 SD 改寫、轉介條件只引用本 SD §2.5；`profiles.version` 去留由 SD-IDENTITY 決定。第 2 輪兩項：(1) SD-TRUST contract 改 `V20261207_30`（大於第一次發布所有版號，§5.1 版號通則）；(2) SD-TRUST 飼主停權通知改呼叫 `UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回），不呼叫 `findDisplayName` | 已完成（兩 SD 同步） |
+| R-10 | SD-IDENTITY（未撰寫） | 提供 `SitterAccountQuery.isActiveSitter`（帳號未註銷且有 SITTER profile；SD-TRUST 同用此名）；`UserDisplayQuery.sitterDisplayNames` 改用 `findDisplayNames` 並依 DN-1 退回，作為 DN-1 完整退回的唯一實作（SD-TRUST 依賴）；註銷時呼叫 `purgeOnAccountDeletion(sitterId)`（CQ-6，與 SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點）；`profiles.version` 去留 | 協調 |
 | R-11 | PRD-019 / PRD-020（Draft） | PRD-018 §9.1 X-1、X-2 既有待辦，無新增 | — |
-| R-12 | PRD-018（Approved） | 核准後小修：BR-13 正規化步驟加「移除 Unicode 格式字元（Cf）與組合用字元（Mn）」；§3 角色表 SITTER / ADMIN 檢視他人兩格「視同匿名」改「依 token 身分套判斷（同 E31，不看 `currentRole`）」；補決定紀錄 | 主流程代寫（使用者 2026-12-07 決定） |
-| R-13 | SD-ORDER §8.3 D5 分鐘表 | 登記 SC1 `58 4 * * *` `/api/internal/cron/storage/avatar-orphans` | 核准後修訂（併 R-1） |
+| R-12 | PRD-018（Approved） | 核准後小修：BR-13 正規化步驟加「移除 Unicode 格式字元（Cf）與組合用字元（Mn）」；§3 角色表 SITTER / ADMIN 檢視他人兩格「視同匿名」改「依 token 身分套判斷（同 E31，不看 `currentRole`）」；補決定紀錄 | **已完成**（PRD-018 2026-12-07 變更紀錄，commit 2392998） |
+| R-13 | SD-ORDER §8.3 D5 分鐘表 | 登記 SC1 `58 4 * * *` `/api/internal/cron/storage/avatar-orphans`（與 SD-TRUST §14 的 KC1 `42 3 * * *`、KC2 `43 4 * * *` 同批登記） | 核准後修訂（併 R-1） |
 
 ### 11.4 殘餘風險（已知、接受）
 
@@ -873,10 +878,10 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | CQ-2 | SK1 `q` 用原詞子字串或正規化比對 | 原詞不分大小寫子字串；409 payload 已帶 `existingKeywordId` / `existingKeyword`，`admin-keyword-error` 文案附上既有詞以補足搜尋落差 | 已決（使用者 2026-12-07 採建議值） |
 | CQ-3 | 服務區域是否接受「台」寫法別名 | 不接受，API 直送別名 400 | 已決（使用者 2026-12-07 採建議值） |
 | CQ-4 | 行政區劃變更後舊名稱是否自動遷移 | 不自動，保母重新選取 | 已決（使用者 2026-12-07 採建議值） |
-| CQ-5 | SP5 檢視者判斷 | 依 token `userId`（同 E31，不看角色）；PRD-018 §3 字面核准後小修（R-12） | 已決（使用者 2026-12-07） |
+| CQ-5 | SP5 檢視者判斷 | 依 token `userId`（同 E31，不看角色）；PRD-018 §3 已核准後小修（R-12 已完成） | 已決（使用者 2026-12-07） |
 | CQ-6 | 帳號註銷時頭像物件與公開檔案列 | SD-IDENTITY 註銷流程呼叫 `purgeOnAccountDeletion(sitterId)` 刪物件與列；與 SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點 | 已決（使用者 2026-12-07 採建議值；介面待 SD-IDENTITY 撰寫時落地） |
 | CQ-7 | 轉介候選 `available` 條件（PRD-010 Draft）：停權 / 鎖定 / 隱藏者應「標註不可用」或「從清單隱藏」？信任圈人數上限？ | 本版：列出但 `available=false`（§2.5 四條件）；不設上限。PRD-010 核准後由其 SD 取代 | Open（依 PRD-010 核准） |
-| CQ-8 | 敏感詞正規化是否也移除組合用字元（Mn） | 移除；PRD-018 BR-13 核准後小修（R-12） | 已決（使用者 2026-12-07） |
+| CQ-8 | 敏感詞正規化是否也移除組合用字元（Mn） | 移除；PRD-018 BR-13 已核准後小修（R-12 已完成） | 已決（使用者 2026-12-07） |
 | CQ-9 | 頭像前端重編碼輸出格式 | 一律 JPEG 品質 0.9、長邊 1024 px、透明區白底；SD-FRONTEND-SPEC §2.7 修訂（R-5） | 已決（使用者 2026-12-07） |
 
 ## 13. 變更紀錄
@@ -885,3 +890,4 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 |------|------|------|
 | 2026-12-07 | 建立（Draft）：依 Approved PRD-018（23 條 AC）設計公開檔案 / 標籤 / 服務區域 / 頭像 / 公開隱藏 / 敏感詞；新表 `sitter_public_profiles` 等五張、擴張與收縮遷移；SP1–SP6、SK1–SK3、SC1、ST1–ST2；公開讀取共用 SD-ORDER E31 判斷（新介面 `SitterBookabilityQuery`）；移除 `isOpen` / `gated`；Text Clamp 5 行；TS 代號對照；舊路由 `/sitter/:sitterId/profile` 轉址 `/booking/:sitterId`、預約頁停權後保留內容並重抓 E31（使用者 2026-12-07 決定，列 SD-ORDER 修訂 R-2） | PRD-018 核准；TS-018 / TS-JOURNEY-05 撰寫回饋 |
 | 2026-12-07 | 第 1 輪審查修訂（`docs/reviews/SD-SUPPLY.review.md`）：B1 版號改 `V20261207_20` / `_21`；B2 收縮遷移不刪 `is_open`（歸 SD-TRUST）並寫明順序；B3 正規化後為空的詞跳過 + 測試 + 上線前唯讀核對（D-15）；I1 SC1 改 `58 4 * * *`、路徑 `/cron/storage/avatar-orphans`、納入 `LocalCronSimulator`；I2 補 `findDisplayName`、DN-1 退回規則、統一 `SitterAccountQuery.isActiveSitter`；I3 `SitterPublicProfileServiceImpl` / `FavoriteSitterService` / `ReferralService` 歸本 SD、轉介條件 §2.5；I4 已決事項寫回 §11.2、R 清單重寫、新增 R-12 / R-13；I5 `KeywordNormalizer` 加 Cf / Mn，`TagDedupKey` 不加；I6 頭像 JPEG 0.9 / 1024、邊界值以 API 驗；I7 切換鈕 `role=switch` / `aria-checked` / `data-visibility`；I8 Text Clamp 測試分工；S1–S14 採納（S8 採最小方案、S15 列殘餘風險、S16 併入 CQ-2）；SitterStandingQuery 改依 SD-TRUST 五值 / `kycPassed()` | 審查回饋；使用者 2026-12-07 決定 |
+| 2026-12-07 | 第 2 輪審查修訂（`docs/reviews/SD-SUPPLY.review.md`，R2-B1、R2-B2、R2-I1、R2-S1–S4 全數處理，與 SD-TRUST 同批）：版號改為 SD-TRUST contract `V20261207_30`、本 SD `_20` / `_21` 不變，新增版號通則「contract 版號必須大於第一次發布已套用的最大版號」（§5.1、§5.2、§8.3），回填改以 `(to_jsonb(p) ->> 'is_open')::boolean` 防禦讀取，新增 `SupplyMigrationIntegrationTest`；DN-1 保留 `findDisplayName(s)` 只回公開名稱，完整退回唯一實作指定為 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（SD-TRUST 改依賴它），刪除「避免循環依賴」理由，新增 `SitterDisplayNameFallbackIntegrationTest`；新增 R-8c TS-JOURNEY-01 步驟 6.5 / 8 與備註；R-1 列完整六個方法；R-7 補 NFR-003 G-15 頭像部分；R-9 改已對齊、R-12 改已完成；§2.5、§8.4 的 SD-TRUST M9 引用改為 M8；§2.4.2 SD-IDENTITY 列移除過時的 `SitterProfileQuery.exists` 說法；R-5(3) 與 §9.5 錯誤碼文案歸屬定案（與 SD-TRUST 一致）。狀態維持 Draft | SD-SUPPLY 審查第 2 輪 |
