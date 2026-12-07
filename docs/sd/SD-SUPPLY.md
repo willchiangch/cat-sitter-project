@@ -1,0 +1,832 @@
+# SD-SUPPLY: 保母供給設計文件（本版：公開檔案、標籤、服務區域、頭像、公開 / 隱藏、敏感詞）
+
+| 項目 | 內容 |
+|------|------|
+| 狀態 | Draft |
+| 建立日期 | 2026-12-07 |
+| 涵蓋 PRD | PRD-018（Approved 2026-12-07，含 AC-1.2 情境 4 核准後小修）。`00-SD-PLAN.md` §0 另把 PRD-003、004、019、025 歸本 SD；該四張 PRD 核准後以修訂方式增補，本版不設計，現行程式為過渡實作 |
+| 擁有的 Table | 本版新增 / 接手：`sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`（沿用既有表）、`forbidden_keyword_audits`。過渡期暫留、待收縮遷移刪除：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible`、`profiles.is_open`、`sitter_tags`、`sitter_service_areas`（§5.2）。`service_plans`、問卷、收款帳號、我的最愛待對應 PRD 增補時列入 |
+| 依賴的 SD | SD-ORDER（`SitterBookabilityQuery.evaluate`，E31 的可預約判斷，本 SD 不複製判斷，§2.4.2；需 SD-ORDER 核准後修訂，§11.3 R-1）；SD-TRUST（`SitterStandingQuery.get`：KYC 狀態與停權；本 SD 只讀）；SD-BILLING（`SubscriptionQuery.current`：等級與鎖定）；SD-IDENTITY（`SitterAccountQuery.isActiveSitter`：帳號未註銷且有 SITTER profile）；SD-GLOBAL-SPEC（§2.5 實體基底、§2.6 例外對映、§2.7 空白與字數、§2.8 分頁 / multipart、§4.3 稽核） |
+| 遵守 | `SD-GLOBAL-SPEC.md`、`SD-FRONTEND-SPEC.md`、`docs/sa/00-DOMAIN-BASELINE.md`、`docs/sa/nfr/03-SECURITY.md`（NFR-003） |
+| 取代 | SD-018（本 SD 核准後由使用者改 `Superseded`）；SD-003、004、019 與 SD-007 收款帳號部分待增補後再取代 |
+
+> 共用概念（角色、SaaS 額度、鎖定 / 停權、錯誤碼與判斷順序、時間）一律引用 DOMAIN-BASELINE（下稱 baseline），本文件不重新定義。
+> 禁止貼實作程式碼；類別只寫名稱與一句責任。DDL 為契約的一部分，照寫。
+> 端點代號：`SP1`–`SP6`（公開檔案）、`SK1`–`SK3`（敏感詞）、`SC1`（排程）、`ST1`–`ST2`（測試支援）。TS-018 / TS-JOURNEY-05 的佔位代號對照見 §10.3。
+
+---
+
+## 1. AC 對應實作
+
+> PRD-018 共 **23 條 AC**（子模組 1：8、子模組 2：7、子模組 3：8），全部列出。「列鎖」= §3.2 `PublicProfileRowLocker.getOrCreateForUpdate`（`INSERT ... ON CONFLICT DO NOTHING` 後 `SELECT ... FOR NO KEY UPDATE`，`lock_timeout 3s`）。測試欄為新建整合測試（§10.1），`@DisplayName` 以 `PRD-018 AC-x.y` 開頭。
+
+| PRD | AC | API / 畫面 | Table / 欄位 | 鎖 / 交易 | 測試 |
+|-----|----|-----------|-------------|----------|------|
+| PRD-018 | AC-1.1 整筆覆寫 | SP2 `PUT /api/sitter/profile`；缺鍵與 `null` 分開判斷（§6.3 SP2）；body 的 `sitterId` 等未知欄位忽略 | `sitter_public_profiles.display_name` / `bio`（strip 後空白存 NULL）；`sitter_profile_tags`、`sitter_profile_service_areas` 整組刪除後重建 | 單一交易；列鎖 | `PublicProfileEditIntegrationTest` |
+| PRD-018 | AC-1.2 欄位上限 | SP2 400 `VALIDATION_FAILED`（`field`、`max`、`index`）；標籤去重 `TagDedupKey`（NFKC + 移除空白 + ASCII 小寫，不移除標點 / 符號）；區域對照 `TaiwanDistrictCatalog` | `ck_spp_display_name_len`、`ck_spp_bio_len`、`ck_spt_len`、`ck_spt_order`、`ck_spsa_order`、`ux_spsa_area` 作最後防線 | 驗證在取鎖前（不觸 DB） | `PublicProfileEditIntegrationTest`、`TagDedupKeyTest`、`TaiwanDistrictCatalogTest` |
+| PRD-018 | AC-1.3 頭像檢查 | SP3 `POST /api/sitter/profile/avatar`（multipart `file`）；`MediaInspector` 檔頭判定 JPEG / PNG；≤ 2,097,152 bytes；物件 `Content-Type` 與副檔名由判定格式決定；容器上限 20 MB → 400 | `sitter_public_profiles.avatar_object_key`；公開 bucket `avatars/{sitterId}/{uploadId}.{jpg或png}` | 檢查與上傳在交易外；只有參照更新在交易內 | `SitterAvatarIntegrationTest` |
+| PRD-018 | AC-1.4 頭像 GCS 失敗 | SP3：上傳失敗 → 503 `STORAGE_UNAVAILABLE`；上傳後交易失敗 → 500 `INTERNAL_ERROR` 並 best-effort 刪除新物件，刪不掉交 SC1 | `avatar_object_key` 不變 | 交易 B 回滾 | `SitterAvatarIntegrationTest`（儲存替身注入失敗） |
+| PRD-018 | AC-1.5 鎖定 / 停權 | SP2 / SP3 / SP4（含切到 `HIDDEN`、設成相同值）→ 403 `SUBSCRIPTION_LOCKED`（判斷第 13 步，`SupplyLockPolicy`）；SP1 照常 200；KYC `PENDING_REVIEW` 不擋 | 不寫任何欄位；SP3 不寫 GCS | 檢查在取鎖前 | `PublicProfileEditIntegrationTest`、`SitterAvatarIntegrationTest` |
+| PRD-018 | AC-1.6 權限 | SP1–SP4 `@PreAuthorize("hasRole('SITTER')")` → OWNER / ADMIN 403 `ROLE_MISMATCH`；無 token 401；SITTER 無 profile → 404（`SitterAccountQuery.isActiveSitter`），不建列 | 404 時 `sitter_public_profiles` 不新增列 | 404 判斷在列鎖前 | `SupplyIdentityFromTokenSecurityTest` |
+| PRD-018 | AC-1.7 預設隱藏與切換 | 無列 = `HIDDEN`、顯示名稱未儲存（V1）；SP4 `PUT /api/sitter/profile/visibility`；名稱未儲存切 `PUBLIC` → 422 `PROFILE_INCOMPLETE`（`field=displayName`）；隱藏不影響 SD-ORDER E6 報價（E6 不讀公開狀態） | `sitter_public_profiles.visibility`；`ck_spp_public_needs_name` | 列鎖 | `PublicProfileEditIntegrationTest`（情境 3 以真 E6 驗證） |
+| PRD-018 | AC-1.8 更換頭像 | SP3：交易 B 提交後刪舊物件；刪除失敗仍 200，SC1 `POST /api/internal/cron/avatar-orphans` 清除 | `avatar_object_key` 換新；舊物件不被任何列參照 | 列鎖序列化同一保母的更換 | `SitterAvatarIntegrationTest`、`AvatarOrphanCleanupIntegrationTest` |
+| PRD-018 | AC-2.1 完整檔案（BOOKABLE / PAUSED） | SP5 `GET /api/sitters/{sitterId}/profile`；`bookability` 取自 SD-ORDER `SitterBookabilityQuery`；`SELF` / `PAUSED` / `BOOKABLE` 回五欄；無 `isOpen`、`gated` | 讀 `sitter_public_profiles` + tags + areas | 唯讀 | `PublicProfileViewIntegrationTest` |
+| PRD-018 | AC-2.2 NOT_VERIFIED 不回內容 | SP5 只回 `sitterId`、`bookability` | — | 唯讀 | `PublicProfileViewIntegrationTest` |
+| PRD-018 | AC-2.3 UNAVAILABLE 三成因相同 | SP5 回應只有 `sitterId`、`bookability=UNAVAILABLE`；等級即時查詢（BASIC 時黑名單失效） | — | 唯讀 | `PublicProfileViewIntegrationTest` |
+| PRD-018 | AC-2.4 本人預覽 | SP5 檢視者 = token `userId`，不論 `currentRole`；`SELF` 先於其他判斷 | — | 唯讀 | `PublicProfileViewIntegrationTest` |
+| PRD-018 | AC-2.5 404 | SP5 先呼叫 `SitterAccountQuery.isActiveSitter`（與 E31 同一個 `PublicProfileQuery.sitterExists`）→ 404 `NOT_FOUND` | — | 唯讀 | `PublicProfileViewIntegrationTest` |
+| PRD-018 | AC-2.6 與 E31 一致 | SP5 與 E31 呼叫同一個 `SitterBookabilityQuery.evaluate(sitterId, viewerId)`，無第二份判斷 | — | 唯讀 | `PublicProfileViewIntegrationTest`（五組資料同一呼叫者兩端點比對） |
+| PRD-018 | AC-2.7 自介收合 | `/booking/:sitterId` 頁首 `ClampedText`（5 行，§9.4）；`public-booking-sitter-bio-toggle`「顯示更多」/「隱藏內容」 | — | — | Vitest `ClampedText.test.tsx`；TS-018 PM-08、PM-09 |
+| PRD-018 | AC-3.1 正規化防繞過 | SP2 422 `PROFILE_FORBIDDEN_KEYWORD`（`field`、`keyword` = 詞庫原詞）；`KeywordNormalizer`（NFKC → 移除空白與 Unicode P / S 類 → ASCII 小寫） | 讀 `forbidden_keywords`（每次請求即時讀，不快取） | 同 SP2 交易 | `KeywordNormalizerTest`、`ForbiddenKeywordMatchIntegrationTest` |
+| PRD-018 | AC-3.2 檢查欄位與不改寫 | 檢查顯示名稱、自介、每個標籤（`index` = 請求陣列位置）；服務區域不檢查；儲存值不被正規化 | `bio` 原樣存 | 同上 | `ForbiddenKeywordMatchIntegrationTest` |
+| PRD-018 | AC-3.3 子字串誤判接受 | 子字串比對 | — | 同上 | `ForbiddenKeywordMatchIntegrationTest` |
+| PRD-018 | AC-3.4 不追溯、全欄位重驗 | 新增詞不改既有列；SP2 每次重驗四個文字欄（含未改動欄） | — | 同上 | `ForbiddenKeywordMatchIntegrationTest` |
+| PRD-018 | AC-3.5 ADMIN 新增 | SK2 `POST /api/admin/forbidden-keywords` → 201；strip 1–20 字；正規化後空 → 400；正規化後重複 → 409 `FORBIDDEN_KEYWORD_DUPLICATE`；下一個 SP2 即生效 | `forbidden_keywords`；`forbidden_keyword_audits`（`FORBIDDEN_KEYWORD_ADDED`） | `pg_advisory_xact_lock(SUPPLY_KEYWORD_LOCK)` 序列化新增；稽核同交易（`MANDATORY`） | `ForbiddenKeywordAdminIntegrationTest` |
+| PRD-018 | AC-3.6 ADMIN 刪除與查詢 | SK3 `DELETE /api/admin/forbidden-keywords/{keywordId}` → 204；不存在 404；SK1 `GET ...?q=&size=`，`size` > 100 → 400；**API 清單無敏感詞 PUT / PATCH**（PRD-018 §9.1 X-8） | `forbidden_keyword_audits`（`FORBIDDEN_KEYWORD_DELETED`） | 稽核同交易 | `ForbiddenKeywordAdminIntegrationTest` |
+| PRD-018 | AC-3.7 敏感詞端點權限 | SK1–SK3 `@PreAuthorize("hasRole('ADMIN')")` | — | — | `SupplyIdentityFromTokenSecurityTest` |
+| PRD-018 | AC-3.8 稽核同交易 | `ForbiddenKeywordAuditWriter`（`MANDATORY`）；注入「寫稽核後失敗」→ 500、詞與稽核皆 0 列 | — | 同一交易回滾 | `ForbiddenKeywordAdminIntegrationTest`（`@MockitoSpyBean` 於寫入後拋例外） |
+
+## 2. 模組邊界
+
+### 2.1 負責
+
+- **公開檔案聚合**（PRD-018）：顯示名稱、自介、標籤、服務區域、頭像參照、公開 / 隱藏的全部寫入；保母本人讀取（SP1）與對外讀取（SP5）。
+- **頭像物件**：公開 bucket `avatars/` 前綴的上傳、更換、舊物件刪除與孤兒清除（SC1）。
+- **服務區域清單**：內建台灣縣市行政區清單（§5.4）的單一來源與查詢（SP6）。
+- **敏感詞庫**：詞庫維護（SK1–SK3）、稽核、比對規則（`KeywordNormalizer`、`ForbiddenKeywordMatcher`）。
+- **鎖定 / 停權對公開檔案設定的阻擋**：`SupplyLockPolicy`（PRD-003 / 004 增補時沿用）。
+
+### 2.2 不負責
+
+| 項目 | 歸屬 | 本 SD 的關係 |
+|------|------|-------------|
+| 可預約判斷（`SELF` / `NOT_VERIFIED` / `UNAVAILABLE` / `PAUSED` / `BOOKABLE`）、月額度計數、門禁名單評估 | SD-ORDER（E31）、SD-IDENTITY（門禁） | SP5 只呼叫 `SitterBookabilityQuery.evaluate`；公開 / 隱藏是其輸入（本 SD 提供 `PublicProfileQuery.isVisible`） |
+| KYC 狀態、停權與解除停權（PRD-017 T4 / T5） | SD-TRUST | 只讀 `SitterStandingQuery`；停權**不改寫**本 SD 的 `visibility`（PRD-018 BR-11、PRD-017 BR-4） |
+| 訂閱等級、到期、鎖定 | SD-BILLING | 只讀 `SubscriptionQuery` |
+| 帳號、SITTER profile 是否存在、帳號註銷 | SD-IDENTITY | 只讀 `SitterAccountQuery`；註銷時頭像處理見 CQ-6 |
+| 我的最愛畫面的保母狀態（PRD-019，PRD-018 §9.1 X-1） | 本 SD 增補 PRD-019 時 | 本版只提供 `PublicProfileQuery.findCards` 供過渡實作 |
+| ADMIN 後台入口（PRD-020） | PRD-020 對應 SD | 只呼叫 SK1–SK3 |
+| 預約頁（方案、送單、問卷） | SD-ORDER | 頁首內容（§9.3 `public-booking-sitter-*`）由本 SD 定義，頁面其餘屬 SD-ORDER §9.1 |
+
+### 2.3 對外提供
+
+| Service / 介面 | 方法（責任） | 使用者 | 交易 |
+|---------------|-------------|-------|------|
+| `PublicProfileQuery`（本 SD 正式實作 `PublicProfileQueryImpl`，取代 `TransitionalPublicProfileQuery`） | `sitterExists(UUID sitterId)`：委派 `SitterAccountQuery.isActiveSitter` | SD-ORDER E1 / E31 404；本 SD SP5 | `SUPPORTS`，唯讀 |
+| 同上 | `isVisible(UUID sitterId)`：有列且 `visibility = 'PUBLIC'` | SD-ORDER `BookingRules`（`UNAVAILABLE` 判斷） | `SUPPORTS` |
+| 同上 | `findDisplayNames(Set<UUID> sitterIds)` → `Map<UUID, String>`：只含已儲存顯示名稱者；一次查詢 | SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（未儲存時退回帳號名稱，TS-JOURNEY-05 Q-2 已決）；SD-TRUST / SD-NOTIFY 通知文案 | `SUPPORTS` |
+| 同上 | `findCards(Set<UUID> sitterIds)` → `Map<UUID, ProfileCard>`（`displayName`、`avatarUrl`，皆可缺）；固定 1 次查詢 | PRD-019 過渡實作（`FavoriteSitterService`） | `SUPPORTS` |
+| `PublicProfileTestSupport` | `forceVisibility(UUID sitterId, boolean visible, String displayNameIfMissing)`；`listAvatarObjects(UUID sitterId)`；`cleanup(Set<UUID> sitterIds, Set<UUID> testAdminIds)` | SD-ORDER §10.4 `sitter-setup` / cleanup、本 SD ST1 | `REQUIRED` |
+
+`PublicProfileQueryImpl` 只依賴 Repository 與 `SitterAccountQuery`，**不得**依賴 `PublicProfileViewService`：SP5 → `SitterBookabilityQuery`（SD-ORDER）→ `BookingRules` → `PublicProfileQuery`，拆成獨立 bean 才不會形成 bean 循環。
+
+### 2.4 跨模組介面簽名
+
+#### 2.4.1 本 SD 實作、其他 SD 呼叫
+
+| 介面 / 方法 | 參數 | 回傳 | 傳播 | 例外 |
+|------------|------|------|------|------|
+| `PublicProfileQuery.sitterExists` | `UUID sitterId` | `boolean` | `SUPPORTS` | 無 |
+| `PublicProfileQuery.isVisible` | `UUID sitterId` | `boolean`（無列 → false） | `SUPPORTS` | 無 |
+| `PublicProfileQuery.findDisplayNames` | `Set<UUID>`（≤ 200，超過拋 `IllegalArgumentException`） | `Map<UUID, String>` | `SUPPORTS` | 無 |
+| `PublicProfileQuery.findCards` | `Set<UUID>`（≤ 200） | `Map<UUID, ProfileCard>` | `SUPPORTS` | 無 |
+
+#### 2.4.2 其他 SD 實作、本 SD 呼叫
+
+| 實作 SD | 介面 / 方法 | 參數 | 回傳 | 傳播 | 狀態 |
+|--------|------------|------|------|------|------|
+| SD-ORDER | `SitterBookabilityQuery.evaluate` | `UUID sitterId`、`UUID viewerId`（匿名 null） | `Bookability`（`SELF` / `NOT_VERIFIED` / `UNAVAILABLE` / `PAUSED` / `BOOKABLE`）= 現行 `BookingRules.evaluate(sitterId, viewerId, PlanPolicy.status(sitterId)).bookability()`；不含 404 判斷 | `SUPPORTS` | **新增**（SD-ORDER 核准後修訂 R-1） |
+| SD-TRUST | `SitterStandingQuery.get` | `UUID sitterId` | `SitterStanding`（`kycStatus`、`suspended`） | `SUPPORTS` | 既有（SD-ORDER §2.4.2），本 SD 沿用不改 |
+| SD-BILLING | `SubscriptionQuery.current` | `UUID sitterId` | `SubscriptionStatus`（`tier`、`locked`） | `SUPPORTS` | 既有 |
+| SD-IDENTITY | `SitterAccountQuery.isActiveSitter` | `UUID userId` | `boolean`：帳號存在、未註銷、有 SITTER profile | `SUPPORTS` | **新增**；SD-IDENTITY 重建前由 `TransitionalSitterAccountQuery` 實作（讀 `users.is_deleted` 與 `profiles` `type='SITTER'`，即現行 `TransitionalPublicProfileQuery.sitterExists` 的邏輯搬家） |
+
+- `SupplyLockPolicy.requireNotLocked(sitterId)`：`SubscriptionQuery.current(sitterId).locked()` **或** `SitterStandingQuery.get(sitterId).suspended()` 任一為真 → `SupplyException(SUBSCRIPTION_LOCKED)`。SD-ORDER 契約已規定 `locked` 含停權，再 OR 一次 `suspended` 是讓本 SD 不依賴 SD-BILLING 何時把停權併入（技術決策 D-6）。
+
+## 3. 狀態機
+
+### 3.1 公開 / 隱藏（`sitter_public_profiles.visibility`）
+
+```mermaid
+stateDiagram-v2
+    [*] --> HIDDEN: V1 系統（無列即 HIDDEN；首次寫入時建列）
+    HIDDEN --> PUBLIC: V2 SITTER 本人 SP4（顯示名稱已儲存、未鎖定、未停權）
+    PUBLIC --> HIDDEN: V3 SITTER 本人 SP4（未鎖定、未停權）
+    HIDDEN --> HIDDEN: SP4 設相同值（200）
+    PUBLIC --> PUBLIC: SP4 設相同值（200）
+```
+
+| 轉移 | API | 鎖 | 不符時 |
+|------|-----|----|-------|
+| V1 → `HIDDEN` | 無（讀取時無列視為 `HIDDEN`、`displayName` 缺；SP2 / SP3 / SP4 首次寫入以 `getOrCreateForUpdate` 建列，DB 預設 `HIDDEN`） | `INSERT ... ON CONFLICT (sitter_id) DO NOTHING` | — |
+| V2 `HIDDEN` → `PUBLIC` | SP4 | 列鎖 | 422 `PROFILE_INCOMPLETE`（`field=displayName`）→ 403 `SUBSCRIPTION_LOCKED` |
+| V3 `PUBLIC` → `HIDDEN` | SP4 | 列鎖 | 403 `SUBSCRIPTION_LOCKED` |
+| 相同值 | SP4 | 列鎖 | 未鎖定 → 200 不改列；鎖定 → 403（BR-7「一律」優先於「相同值不視為錯誤」） |
+
+- 停權（PRD-017 T4）、解除停權（T5）、訂閱逾期**不寫**本欄位。
+- 不變式「`PUBLIC` 必有顯示名稱」由 DB `ck_spp_public_needs_name` 守護；SP2 不能把顯示名稱清空（必填），所以一旦公開就不會變回無名稱。
+- 不屬 baseline 狀態機，**不寫 `order_logs`、不寫稽核**（PRD-018 CQ-16 已決）。
+
+### 3.2 寫入鎖
+
+| 項目 | 規則 |
+|------|------|
+| 鎖鍵 | `sitter_public_profiles` 中該保母的那一列（`sitter_id` 唯一） |
+| 取法 | `PublicProfileRowLocker.getOrCreateForUpdate(sitterId)`：`SET LOCAL lock_timeout = '3s'` → `INSERT ... ON CONFLICT (sitter_id) DO NOTHING` → `SELECT ... FOR NO KEY UPDATE`（不擋 tags / areas 的 FK `KEY SHARE`） |
+| 逾時 | 55P03 → `AbstractModuleExceptionHandler` → 409 `ORDER_BUSY` + `Retry-After: 1`（SD-GLOBAL-SPEC §2.6） |
+| 範圍 | SP2、SP3 交易 B、SP4、`forceVisibility`。讀取（SP1、SP5、`PublicProfileQuery`）不加鎖 |
+| 理由 | 同一保母兩個 SP2 交錯「整組刪除 + 重建」會使標籤混成兩次請求的聯集或撞唯一約束（資料錯誤，非單純後寫者勝）；兩個 SP3 交錯會讓「刪舊物件」刪到對方剛寫入的參照。列鎖成本低且只鎖單列 |
+| `@Version` | `sitter_public_profiles` 繼承 `VersionedEntity`，只作最後防線；衝突 → 409 `ORDER_BUSY`（PRD-018 EX-13 的碼，技術決策 D-4）。不接受客戶端 `version`（baseline CQ-35） |
+| 與 ADMIN 的併發 | 鎖定 / 停權、敏感詞新增與 SP2 / SP3 / SP4 之間不加跨表鎖：檢查與寫入在同一交易，最壞情況等價於「儲存先於停權 / 新增詞」完成，不產生錯誤資料（§11 D-7） |
+
+## 4. 流程
+
+### 4.1 SP2 整筆覆寫
+
+1. Controller `@PreAuthorize("hasRole('SITTER')")`（401 / 403 `ROLE_MISMATCH` 在此）。
+2. `PublicProfileCommandService.save`（`@Transactional`，單一短交易）：
+   1. `SitterAccountQuery.isActiveSitter(token)` 否 → 404（不建列）。
+   2. `ProfileSaveRequestParser` 以 `JsonNode` 解析，依 §6.3 SP2 規則檢查（缺鍵、`null`、型別、strip 後字數、標籤數量與每個標籤、區域數量與清單）→ 400，回第一個不合格欄位（順序 `displayName` → `bio` → `tags` → `serviceAreas`）。
+   3. 標籤去重（`TagDedupKey`，保留第一個）、區域去重（完全相同的 (縣市, 行政區) 保留第一個）。
+   4. `ForbiddenKeywordMatcher.findFirstHit`：當下 `SELECT id, keyword FROM forbidden_keywords`（不快取）→ 依 §6.3 命中選擇規則 → 422 `PROFILE_FORBIDDEN_KEYWORD`。比對對象為 strip 後、去重**前**的值（`index` 指請求陣列位置）。
+   5. `SupplyLockPolicy.requireNotLocked` → 403 `SUBSCRIPTION_LOCKED`。
+   6. 列鎖；寫 `display_name`、`bio`；刪除該列所有 tags / areas，依去重後順序重建（`sort_order` 0 起）。
+   7. commit；回 200（同 SP1 回應）。
+3. 無稽核、無通知、無外部 I/O。
+
+### 4.2 SP3 上傳 / 更換頭像
+
+```mermaid
+sequenceDiagram
+    participant FE as 前端
+    participant SEC as Security filter
+    participant API as SitterPublicProfileController
+    participant SVC as SitterAvatarService（非交易協調者）
+    participant DB as PostgreSQL
+    participant GCS as 公開 bucket
+    FE->>SEC: POST /api/sitter/profile/avatar（JWT，multipart file）
+    SEC->>SEC: 401；multipart 由容器解析（> 20 MB / 21 MB → 400，早於 403 / 404，可接受）
+    SEC->>API: @PreAuthorize SITTER（否則 403 ROLE_MISMATCH）
+    API->>SVC: upload(token userId, file)
+    Note over SVC,DB: 交易 A（readOnly，短）
+    SVC->>DB: isActiveSitter → 否則 404
+    SVC->>SVC: 缺 file → 400；MediaInspector 讀檔頭：非 JPEG/PNG → 422 AVATAR_FILE_TYPE_UNSUPPORTED；> 2,097,152 → 422 AVATAR_FILE_TOO_LARGE
+    SVC->>DB: SupplyLockPolicy（訂閱 / 停權）→ 403 SUBSCRIPTION_LOCKED
+    Note over SVC,DB: 交易 A 結束（不持有連線進入 I/O）
+    SVC->>GCS: put avatars/{sitterId}/{uploadId}.{ext}，Content-Type = 判定格式（交易外）
+    alt GCS 失敗
+        SVC-->>FE: 503 STORAGE_UNAVAILABLE（頭像不變）
+    end
+    Note over SVC,DB: 交易 B
+    SVC->>DB: 列鎖 getOrCreateForUpdate
+    SVC->>DB: 記下舊 key，avatar_object_key = 新 key
+    Note over SVC,DB: commit
+    alt 交易 B 失敗
+        SVC->>GCS: best-effort 刪新物件（失敗交 SC1）
+        SVC-->>FE: 500 INTERNAL_ERROR
+    end
+    SVC->>GCS: 舊 key 存在則刪除（失敗只記 WARN，交 SC1）
+    SVC-->>FE: 200（同 SP1 回應，avatarUrl = 新網址）
+```
+
+- 不提供「移除頭像」端點（PRD-018 BR-20、§9.1 X-8）。
+- 重送 = 再更換一次（EX-14，無冪等鍵）：列鎖使兩次更換依序執行，每次刪除前一個參照，最終只留一個物件。
+- 交易 A 與交易 B 之間被停權：不重驗，視為上傳先於停權完成（D-7）。
+
+### 4.3 SP5 對外讀取
+
+```mermaid
+sequenceDiagram
+    participant FE as 預約頁 / 匿名
+    participant API as PublicSitterProfileController（permitAll，Optional JWT）
+    participant SVC as PublicProfileViewService
+    participant ORD as SD-ORDER SitterBookabilityQuery
+    participant DB as PostgreSQL
+    FE->>API: GET /api/sitters/{sitterId}/profile
+    API->>SVC: get(sitterId, TokenContext.tryGetUserId())
+    Note over SVC,DB: @Transactional(readOnly)
+    SVC->>DB: PublicProfileQuery.sitterExists → 否則 404 NOT_FOUND
+    SVC->>ORD: evaluate(sitterId, viewerId)（與 E31 同一實作）
+    alt NOT_VERIFIED / UNAVAILABLE
+        SVC-->>FE: 200 { sitterId, bookability }（不讀檔案表）
+    else SELF / PAUSED / BOOKABLE
+        SVC->>DB: 讀 sitter_public_profiles + tags + areas（3 次查詢；無列 → 空檔案）
+        SVC-->>FE: 200 完整檔案
+    end
+```
+
+- query / body 的 `viewerId` 等參數一律不宣告、被忽略（TS-018 PV-E01）。
+- 檢視者 = token `userId`，不論 `currentRole`（AC-2.4；SITTER / ADMIN 檢視他人的門禁判斷完全依 E31 實作，CQ-5）。
+- `NOT_VERIFIED` / `UNAVAILABLE` 的回應物件只有兩個鍵，由固定的 `LimitedPublicProfileView` 輸出，三種 `UNAVAILABLE` 成因走同一條程式路徑，不可能夾帶成因。
+
+### 4.4 SK2 新增敏感詞
+
+1. `@PreAuthorize("hasRole('ADMIN')")`。
+2. `ForbiddenKeywordService.add`（`@Transactional`）：解析 `keyword`（缺 / 非字串 → 400）→ strip → 空 → 400 → > 20 code point → 400（`max=20`）→ `KeywordNormalizer` 後為空 → 400（`reason=NORMALIZED_EMPTY`）→ `pg_advisory_xact_lock(SUPPLY_KEYWORD_LOCK)`（常數鍵，見 §8.1）→ 讀全部詞逐一正規化比對 → 相同 → 409 `FORBIDDEN_KEYWORD_DUPLICATE` → INSERT（`created_by` = token）→ `ForbiddenKeywordAuditWriter.write(ADDED, ...)`（`MANDATORY`）→ commit → 201。
+3. SK3 刪除：`DELETE ... WHERE id = ? RETURNING keyword` 0 列 → 404；寫 `DELETED` 稽核；204。兩個 ADMIN 同時刪同一詞：後者 0 列 → 404。
+4. 不快取：SP2 每次在自己的交易內讀詞庫，任一 Cloud Run 實例在 ADMIN commit 後開始的 SP2 都看得到（TS-018 §4「跨實例不快取」以「程式中無記憶體快取」+ 整合測試驗證）。
+
+## 5. 資料模型
+
+### 5.1 擴張遷移 `V20261207_10__supply_public_profile_expand.sql`（版號暫定）
+
+- 版號：沿用 `V{yyyyMMdd}_{nn}` 慣例，實作日決定日期；與同批 SD-TRUST 遷移由主流程分配不同序號，避免撞號。
+- 只新增表與回填，不刪不改舊欄位：滾動部署期間舊 revision 仍讀 `profiles.*` 舊欄位，不會因 schema 失敗（只會看到部署當下之前的資料，未上線，接受）。
+- `lock_timeout` 沿用 SD-ORDER 遷移作法 `SET lock_timeout = '10s'`。
+
+```sql
+-- 1. 公開檔案（一保母一列；無列 = HIDDEN、名稱未儲存）
+CREATE TABLE sitter_public_profiles (
+    id                 UUID PRIMARY KEY,
+    sitter_id          UUID NOT NULL REFERENCES users(id),
+    display_name       VARCHAR(20),          -- NULL = 尚未儲存；PG varchar(n) 以字元（code point）計
+    bio                VARCHAR(1000),        -- strip 後為空存 NULL
+    avatar_object_key  VARCHAR(200),         -- 公開 bucket 物件鍵，不存完整網址
+    visibility         VARCHAR(10) NOT NULL DEFAULT 'HIDDEN',
+    version            INT NOT NULL DEFAULT 0,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ux_spp_sitter UNIQUE (sitter_id),                                         -- 一保母一列；ON CONFLICT 目標
+    CONSTRAINT ck_spp_visibility CHECK (visibility IN ('PUBLIC', 'HIDDEN')),
+    CONSTRAINT ck_spp_public_needs_name CHECK (visibility = 'HIDDEN' OR display_name IS NOT NULL), -- BR-8 最後防線
+    CONSTRAINT ck_spp_display_name_len CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 20),
+    CONSTRAINT ck_spp_bio_len CHECK (bio IS NULL OR char_length(bio) BETWEEN 1 AND 1000),
+    CONSTRAINT ck_spp_avatar_key CHECK (avatar_object_key IS NULL OR avatar_object_key LIKE 'avatars/%')
+);
+CREATE UNIQUE INDEX ux_spp_avatar_key ON sitter_public_profiles (avatar_object_key) WHERE avatar_object_key IS NOT NULL;
+-- 理由：SC1 以物件鍵批次反查是否仍被參照；同一物件不得被兩列參照
+
+-- 2. 標籤（整組取代；保留送出順序）
+CREATE TABLE sitter_profile_tags (
+    id          UUID PRIMARY KEY,
+    profile_id  UUID NOT NULL REFERENCES sitter_public_profiles(id) ON DELETE CASCADE,
+    sort_order  SMALLINT NOT NULL,
+    tag         VARCHAR(10) NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ux_spt_order UNIQUE (profile_id, sort_order),   -- 順序唯一；同時是讀取索引
+    CONSTRAINT ck_spt_order CHECK (sort_order BETWEEN 0 AND 9), -- 最多 10 個
+    CONSTRAINT ck_spt_len CHECK (char_length(tag) BETWEEN 1 AND 10)
+);
+-- 不建 tag 唯一：去重鍵（NFKC + 去空白 + ASCII 小寫）只在應用層計算，DB 無法等價重現
+
+-- 3. 服務區域（值來自 §5.4 清單；整組取代）
+CREATE TABLE sitter_profile_service_areas (
+    id          UUID PRIMARY KEY,
+    profile_id  UUID NOT NULL REFERENCES sitter_public_profiles(id) ON DELETE CASCADE,
+    sort_order  SMALLINT NOT NULL,
+    city        VARCHAR(10) NOT NULL,
+    district    VARCHAR(10) NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ux_spsa_order UNIQUE (profile_id, sort_order),
+    CONSTRAINT ux_spsa_area UNIQUE (profile_id, city, district), -- 重複項合併的最後防線
+    CONSTRAINT ck_spsa_order CHECK (sort_order BETWEEN 0 AND 29)   -- 最多 30 項
+);
+-- 不建 (city, district) 查詢索引：PRD-018 不做依區域搜尋
+
+-- 4. 敏感詞稽核（append-only，與異動同交易）
+CREATE TABLE forbidden_keyword_audits (
+    id                UUID PRIMARY KEY,
+    action            VARCHAR(30) NOT NULL,
+    keyword_id        UUID NOT NULL,            -- 不設 FK：刪除後仍須保留稽核
+    keyword           VARCHAR(50) NOT NULL,     -- 當時的詞（原詞）
+    operator_user_id  UUID NOT NULL REFERENCES users(id),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_fka_action CHECK (action IN ('FORBIDDEN_KEYWORD_ADDED', 'FORBIDDEN_KEYWORD_DELETED'))
+);
+CREATE INDEX ix_fka_keyword ON forbidden_keyword_audits (keyword_id, created_at); -- ST2 依詞 id 查
+
+-- 5. 回填（只回填文字與公開設定；標籤、區域、頭像不回填，見下）
+INSERT INTO sitter_public_profiles (id, sitter_id, display_name, bio, visibility)
+SELECT gen_random_uuid(), p.user_id, n.name, b.bio,
+       CASE WHEN p.is_visible AND p.is_open AND n.name IS NOT NULL THEN 'PUBLIC' ELSE 'HIDDEN' END
+FROM profiles p
+CROSS JOIN LATERAL (SELECT NULLIF(regexp_replace(coalesce(p.display_name, ''),
+        '^[[:space:]　 ]+|[[:space:]　 ]+$', '', 'g'), '') AS s) t
+CROSS JOIN LATERAL (SELECT CASE WHEN char_length(t.s) <= 20 THEN t.s END AS name) n
+CROSS JOIN LATERAL (SELECT CASE WHEN char_length(nullif(regexp_replace(coalesce(p.bio, ''),
+        '^[[:space:]　 ]+|[[:space:]　 ]+$', '', 'g'), '')) <= 1000
+        THEN nullif(regexp_replace(coalesce(p.bio, ''),
+        '^[[:space:]　 ]+|[[:space:]　 ]+$', '', 'g'), '') END AS bio) b
+WHERE p.type = 'SITTER';
+```
+
+| 回填規則 | 理由 |
+|---------|------|
+| `visibility = PUBLIC` 只在舊 `is_visible AND is_open` 且新名稱合法時 | BR-18 移除 `isOpen` 後，舊「可見但未開放接單」的保母不得因此變成可預約 |
+| 舊名稱 > 20 字、舊自介 > 1000 字 → NULL（不截斷） | 輸入原樣保存原則（BR-4）；系統未上線，影響僅測試帳號 |
+| 標籤、區域不回填 | 舊資料可能違反新規則（每個 ≤ 20 字、無數量上限、縣市寫「台」），DB 無法重現應用層去重；未上線，保母重新儲存即可 |
+| 頭像不回填（`avatar_object_key = NULL`） | 舊頭像在私有 media bucket 以 per-object ACL 公開，新設計只參照公開 bucket；舊物件由部署清單 SD-4 處理（NFR-003 CQ-17 第 (2)(3) 步） |
+| `forbidden_keywords` 不改 schema | 沿用 `id`、`keyword VARCHAR(50) UNIQUE`、`created_by`、`created_at`；正規化重複判斷在應用層（§4.4），既有 > 20 字的舊詞仍參與比對 |
+
+### 5.2 收縮遷移 `V{後續}__supply_public_profile_contract.sql`（下一次發布）
+
+前置條件（全部滿足才可合併）：擴張版已部署且無舊 revision；程式碼無任何 `is_open` / `is_visible` / `profiles.display_name` / `profiles.bio` / `profiles.avatar_url` / `sitter_tags` / `sitter_service_areas` 參照（含 SD-TRUST 移除 `PUT /api/sitter/kyc/open`、`ReferralService`、`FavoriteSitterService`、`TransitionalUserDisplayQuery`、`E2eTestSetupService`，清單見 §8.4）；`Profile` 實體已移除對應欄位（GLOBAL §2.5 `ddl-auto: validate`）。
+
+```sql
+ALTER TABLE profiles DROP COLUMN is_open, DROP COLUMN is_visible,
+    DROP COLUMN display_name, DROP COLUMN bio, DROP COLUMN avatar_url;
+DROP TABLE sitter_tags;
+DROP TABLE sitter_service_areas;
+```
+
+### 5.3 ER
+
+```mermaid
+erDiagram
+    USERS ||--o| SITTER_PUBLIC_PROFILES : "sitter_id"
+    SITTER_PUBLIC_PROFILES ||--o{ SITTER_PROFILE_TAGS : "profile_id"
+    SITTER_PUBLIC_PROFILES ||--o{ SITTER_PROFILE_SERVICE_AREAS : "profile_id"
+    USERS ||--o{ FORBIDDEN_KEYWORDS : "created_by"
+    USERS ||--o{ FORBIDDEN_KEYWORD_AUDITS : "operator_user_id"
+```
+
+實體基底（GLOBAL §2.5）：`sitter_public_profiles` → `VersionedEntity`；`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords` → 不繼承基底、自管欄位（整組取代 / 不可修改）；`forbidden_keyword_audits` → 不繼承基底，Repository 繼承 `AppendOnlyRepository`。不做軟刪除。
+
+### 5.4 內建台灣縣市行政區清單
+
+| 項目 | 規則 |
+|------|------|
+| 來源 | 內政部「全國行政區域代碼」（鄉鎮市區層級）；22 個縣市、368 個鄉鎮市區（2014-12-25 起現行行政區劃） |
+| 檔案 | `backend/src/main/resources/supply/taiwan-districts.json`，唯一來源；格式 `{ "version": "2014-12-25", "cities": [ { "city": "臺北市", "districts": ["中正區", "大同區", ...] }, ... ] }`，順序依內政部代碼 |
+| 寫法 | 一律用內政部正式寫法「臺」（臺北市、臺中市、臺南市、臺東縣、雲林縣臺西鄉、臺東縣臺東市）；**不接受別名**：「台北市」→ 400 `VALIDATION_FAILED`（`field=serviceAreas`、`index`）。前端只從 SP6 下拉取值，不會送出別名 |
+| 比對 | 以 (縣市, 行政區) **成對**驗證：同名行政區分屬不同縣市（例：臺北市中正區 / 基隆市中正區、新竹市東區 / 嘉義市東區 / 臺南市東區）；縣市與行政區各自 strip 後完全相同才算命中 |
+| 載入 | `TaiwanDistrictCatalog` 啟動時載入為不可變集合（靜態資料，不是可變業務資料，不違反「不快取」）；檔案缺漏或格式錯 → 啟動失敗 |
+| 更新 | 行政區劃變更時改檔案並發布；已儲存的舊名稱照常顯示，保母下一次 SP2 會因不在清單而 400，需重新選取（CQ-4） |
+| 前端取得 | SP6（§6.3），前端與 E2E spec 都從 SP6 取，不另放常數檔 |
+| 測試 | `TaiwanDistrictCatalogTest`：縣市數 22、行政區總數 368；不含任何以「台」開頭的縣市；臺北市大安區、新北市板橋區、基隆市中正區、臺北市中正區皆存在 |
+
+## 6. API 契約
+
+### 6.1 共通規則
+
+| 項目 | 規則 |
+|------|------|
+| 身分 | 一律 `TokenContext.getUserId()`；SP1–SP4 不收任何 `sitterId`，多送忽略（NFR-003 SEC-INPUT-2.3）。SP5 路徑 `sitterId` 是操作對象（GLOBAL §3.4 允許的例外）；SK3 路徑 `keywordId` 是 ADMIN 操作對象 |
+| 角色 | `@PreAuthorize` 標在 Controller；被拒 → 403 `ROLE_MISMATCH`（GLOBAL §2.6） |
+| 方案 | PRD-018 四級相同，**不用 `@RequirePlan`**；鎖定 / 停權由 `SupplyLockPolicy` 在判斷第 13 步呼叫（同 SD-ORDER §6.1 理由：`@RequirePlan` 在方法進入前執行會早於 400 / 422，違反判斷順序） |
+| 欄位驗證 | DTO 不掛 `@Valid`；SP2、SP4、SK2 body 以 `JsonNode` 接收，由 Service 在第 6 步驗證（需要分辨缺鍵與 `null`，PRD-018 BR-5）。JSON 無法解析、multipart 解析失敗 / 超過容器上限 → 進方法前 400（早於 404 / 403，可接受，同 SD-ORDER §6.1） |
+| 未知欄位 | 忽略，回 200（`FAIL_ON_UNKNOWN_PROPERTIES=false`）；SP2 多帶 `visibility`、`avatarUrl`、`sitterId`、`version` 皆不影響（TS-018 §5-5 已答） |
+| 冪等 | 無 `Idempotency-Key`（PRD-018 EX-14：整筆覆寫與切換重送結果相同；頭像重送 = 再次更換；SK2 重送由正規化重複 409 擋下；SK3 重送 404） |
+| null 欄位 | 回應中值為 null 的欄位不輸出（GLOBAL §2.6）；`tags`、`serviceAreas` 在完整檔案中一律輸出陣列（可為 `[]`） |
+| 去頭尾空白 / 字數 | GLOBAL §2.7（`TextRules`，含 U+3000、U+00A0）；字數 = strip 後 code point 數 |
+| 分頁（SK1） | `page`（0 起，預設 0）、`size`（預設 20、上限 100，GLOBAL §2.8 `PageParams`，超過 → 400 `field=size`、`max=100`）；回應 `{ "content": [], "page", "size", "totalElements" }` |
+| multipart | 全域容器上限：單檔 `max-file-size=20MB` = 20 × 1,048,576 = 20,971,520 bytes（Spring `DataSize` 的 MB 為 2^20）；請求 `max-request-size=21MB` = 22,020,096 bytes；超過 → 400 `VALIDATION_FAILED`。頭像 2,097,152 bytes 上限由 SP3 自行檢查 → 422 |
+| 錯誤格式 | `{ code, message, payload, traceId, timestamp }`（GLOBAL §2.6）；`message` 只用固定文案 |
+| 例外 | 模組例外 `application/exception/SupplyException`（`SupplyErrorCode`）；`SupplyExceptionHandler extends AbstractModuleExceptionHandler`，`@RestControllerAdvice(basePackageClasses = interfaces/controller/supply)`。取代舊 `PublicProfileException` |
+
+**判斷順序代號**（baseline §3.7；本模組無冪等、無「非當事人」情境）：
+
+| 代號 | 檢查 | 拋出位置 |
+|------|------|---------|
+| S1 | 401 `UNAUTHENTICATED` | `authenticationEntryPoint`（需登入端點）；SP5 為 permitAll，不會 401 |
+| S2 | 403 `ROLE_MISMATCH` | `@PreAuthorize` |
+| S3 | 404 `NOT_FOUND`（保母帳號 / SITTER profile 不存在、已註銷；SK3 詞不存在） | Service，`SupplyException(NOT_FOUND)` |
+| S4 | 400 `VALIDATION_FAILED` | `ProfileSaveRequestParser` / `VisibilityRequestParser` / `KeywordRequestParser` / `PageParams` |
+| S5 | 409 模組狀態類：`FORBIDDEN_KEYWORD_DUPLICATE`（baseline CQ-83 位置，第 9 步之後） | `ForbiddenKeywordService` |
+| S6 | 422 業務規則：`PROFILE_FORBIDDEN_KEYWORD`、`PROFILE_INCOMPLETE`、`AVATAR_FILE_TYPE_UNSUPPORTED` → `AVATAR_FILE_TOO_LARGE` | Service |
+| S7 | 403 `SUBSCRIPTION_LOCKED` | `SupplyLockPolicy` |
+| S8 | 503 `STORAGE_UNAVAILABLE` | `SitterAvatarService`（GCS 呼叫） |
+| L | 列鎖逾時 / `@Version` → 409 `ORDER_BUSY` + `Retry-After: 1` | `AbstractModuleExceptionHandler` |
+
+### 6.2 總表
+
+| 代號 | Method | Path | `@PreAuthorize` | 方案 | 歸屬檢查 | 冪等 | 成功 |
+|------|--------|------|-----------------|------|---------|------|------|
+| SP1 | GET | `/api/sitter/profile` | `hasRole('SITTER')` | — | token 本人 | — | 200 |
+| SP2 | PUT | `/api/sitter/profile` | `hasRole('SITTER')` | 鎖定 / 停權 403 | token 本人 | 不需 | 200 |
+| SP3 | POST | `/api/sitter/profile/avatar`（multipart，part 名 `file`） | `hasRole('SITTER')` | 鎖定 / 停權 403 | token 本人 | 不需 | 200 |
+| SP4 | PUT | `/api/sitter/profile/visibility` | `hasRole('SITTER')` | 鎖定 / 停權 403 | token 本人 | 不需 | 200 |
+| SP5 | GET | `/api/sitters/{sitterId}/profile` | permitAll（Optional JWT，匿名白名單） | — | 無（公開讀；依 `bookability` 決定內容） | — | 200 |
+| SP6 | GET | `/api/service-areas` | `isAuthenticated()` | — | 無 | — | 200 |
+| SK1 | GET | `/api/admin/forbidden-keywords` | `hasRole('ADMIN')` | — | — | — | 200 |
+| SK2 | POST | `/api/admin/forbidden-keywords` | `hasRole('ADMIN')` | — | — | 不需 | 201 |
+| SK3 | DELETE | `/api/admin/forbidden-keywords/{keywordId}` | `hasRole('ADMIN')` | — | — | 不需 | 204 |
+| SC1 | POST | `/api/internal/cron/avatar-orphans` | `X-Internal-Secret`（GLOBAL §3.7） | — | — | 可重跑 | 200 |
+| ST1 | GET | `/api/internal/test-data/sitters/{sitterId}/avatar-objects` | `X-Internal-Secret`；只對 `@e2e-journey.test` 帳號 | — | — | — | 200 |
+| ST2 | GET | `/api/internal/test-data/forbidden-keywords/{keywordId}/audits` | 同上；只對操作者為測試帳號的詞 | — | — | — | 200 |
+
+- **刻意不存在的端點**（PRD-018 §9.1 X-8，`/sd-review` 核對）：敏感詞 `PUT` / `PATCH`；`DELETE /api/sitter/profile/avatar` 或任何「移除頭像」；舊 `GET /api/sitter/profile/{sitterId}`（由 SP5 取代）；舊 `PUT /api/sitter/kyc/open`（屬 SD-TRUST 移除，PRD-017 BR-22）。
+
+### 6.3 端點契約
+
+#### SP1 `GET /api/sitter/profile`
+
+Response 200（`SelfProfileView`；SP2 / SP3 / SP4 成功回應相同）：
+
+```json
+{
+  "sitterId": "uuid",
+  "visibility": "HIDDEN",
+  "displayName": "小明保母",
+  "avatarUrl": "https://storage.googleapis.com/{avatarBucket}/avatars/{sitterId}/{uploadId}.png",
+  "bio": "你好，我是小明。",
+  "tags": ["怕生貓"],
+  "serviceAreas": [ { "city": "新北市", "district": "板橋區" } ]
+}
+```
+
+- 無列 → `{ "sitterId", "visibility": "HIDDEN", "tags": [], "serviceAreas": [] }`（`displayName`、`avatarUrl`、`bio` 不輸出）；讀取**不建列**。
+- 鎖定 / 停權仍 200（BR-7）。錯誤：S1、S2、S3。
+
+#### SP2 `PUT /api/sitter/profile`
+
+**Request**
+
+| 欄位 | 型別 | 必填 | 規則（依序檢查，回第一個不合格欄位） |
+|------|------|------|------|
+| `displayName` | string | 鍵必填，不可 null | 缺鍵 / null / 非字串 → 400 `field=displayName`；strip 後空 → 400 `field=displayName`；> 20 → 400 `field=displayName`、`max=20` |
+| `bio` | string 或 null | 鍵必填，值可 null | 缺鍵 / 非字串非 null → 400 `field=bio`；strip 後空或 null → 存 NULL；> 1000 → 400 `field=bio`、`max=1000` |
+| `tags` | string[] | 鍵必填，不可 null | 缺鍵 / null / 非陣列 → 400 `field=tags`；長度 > 10（去重前）→ 400 `field=tags`、`max=10`；第 i 個非字串、strip 後空、> 10 字 → 400 `field=tags`、`index=i`（`max=10` 於超長時）；通過後以 `TagDedupKey` 去重保留第一個，順序不變，儲存 strip 後原文（不轉小寫） |
+| `serviceAreas` | `{ city, district }[]` | 鍵必填，不可 null | 缺鍵 / null / 非陣列 → 400 `field=serviceAreas`；長度 > 30（去重前）→ 400 `field=serviceAreas`、`max=30`；第 i 項不是物件、`city` / `district` 非字串或不在 §5.4 清單 → 400 `field=serviceAreas`、`index=i`；通過後完全相同的項目合併保留第一個 |
+
+**敏感詞（S6，400 全部通過後）**：
+
+- 檢查順序：`displayName` → `bio` → `tags[0..n-1]`（請求陣列順序，去重前）；`serviceAreas` 不檢查。
+- 每欄以 `KeywordNormalizer` 正規化後，與每個詞的正規化結果做子字串比對（`String.indexOf`）。
+- **多詞命中只回一個**（PRD-018 BR-13 交 SD 定）：取欄位順序第一個命中的欄位；欄位內取命中起點（正規化文字中的位置）最小者；起點相同取正規化後較長的詞；再相同取原詞 code point 字典序較小者。例：`bio`「皮下{k}與住宿{k}」→ `keyword`「皮下{k}」。
+- 422 `PROFILE_FORBIDDEN_KEYWORD`，payload `{ "field": "bio", "keyword": "皮下" }`；標籤另帶 `"index": 2`。`keyword` 為詞庫中儲存的原詞。
+
+`KeywordNormalizer` 規則（比對專用，不改寫儲存值）：
+1. `java.text.Normalizer` NFKC。
+2. 依 code point 移除：`TextRules.isBlankChar` 為真者；`Character.getType` 屬 Unicode 標點（Pc、Pd、Ps、Pe、Pi、Pf、Po）或符號（Sm、Sc、Sk、So）者。
+3. ASCII `A`–`Z` 轉小寫（PRD「英文轉小寫」字面；非 ASCII 字母不轉）。
+- 例：「ＩＮＪＥＣＴ」→「inject」；「皮-下」「皮 下」→「皮下」；「 - - 」→ 空。
+- 格式字元（Cf，例：U+200B 零寬空白）目前**不移除**，可能被用來繞過，見 CQ-1。
+
+`TagDedupKey`：NFKC → 移除 `TextRules.isBlankChar` → ASCII 小寫；**不移除標點 / 符號**（PRD-018 CQ-15）。「老貓 照護」=「老貓照護」；「Cat」=「cat」=「ＣＡＴ」；「🐱」≠「🐶」；「C++」≠「C」。
+
+錯誤（依序）：S1 → S2 → S3（404）→ S4（400）→ S6 422 `PROFILE_FORBIDDEN_KEYWORD` → S7 403 `SUBSCRIPTION_LOCKED` → L 409 `ORDER_BUSY`。Response 200 同 SP1。
+
+#### SP3 `POST /api/sitter/profile/avatar`
+
+| 項目 | 規則 |
+|------|------|
+| Request | `multipart/form-data`，part `file`（單檔）；`@RequestPart(required = false)`，缺 → 400 `field=file`；多個 `file` part 只取第一個 |
+| 格式判定 | `MediaInspector` 只讀檔頭：JPEG（`FF D8 FF`）、PNG（`89 50 4E 47 0D 0A 1A 0A`）；其他（含 HTML、SVG、WebP、GIF）→ 422 `AVATAR_FILE_TYPE_UNSUPPORTED`；不採信客戶端 `Content-Type` 與檔名（NFR-003 SEC-FILE-3，頭像白名單 = JPEG、PNG） |
+| 大小 | 格式通過後 `size > 2,097,152` → 422 `AVATAR_FILE_TOO_LARGE`（payload `maxBytes=2097152`）；兩者同時不符回格式錯誤 |
+| 物件 | 鍵 `avatars/{sitterId}/{uploadId}.{ext}（ext = jpg 或 png）`（`uploadId` 每次新 UUID；副檔名由判定格式決定，JPEG 一律 `.jpg`）；`Content-Type` = `image/jpeg` / `image/png`；公開 bucket（§8.1）；Cache-Control 沿用 GCS 公開物件預設（`public, max-age=3600`） |
+| 交易 | 見 §4.2：檢查在交易 A（唯讀），上傳在交易外，參照更新在交易 B（列鎖）；B 提交後刪舊物件 |
+| Response 200 | 同 SP1（`avatarUrl` = 新網址） |
+| 錯誤（依序） | S1 → 400（multipart 容器上限，進方法前）→ S2 → S3 → 400 `field=file` → 422 `AVATAR_FILE_TYPE_UNSUPPORTED` → 422 `AVATAR_FILE_TOO_LARGE` → 403 `SUBSCRIPTION_LOCKED` → 503 `STORAGE_UNAVAILABLE` → L 409 `ORDER_BUSY`；交易 B 非預期失敗 → 500 `INTERNAL_ERROR` |
+
+#### SP4 `PUT /api/sitter/profile/visibility`
+
+- Request：`{ "visibility": "PUBLIC" | "HIDDEN" }`；缺 / null / 其他值 → 400 `field=visibility`。
+- 處理：列鎖 → 目標 `PUBLIC` 且 `display_name IS NULL` → 422 `PROFILE_INCOMPLETE`（payload `field=displayName`）→ `SupplyLockPolicy` → 403 → 值不同才更新。
+- 錯誤（依序）：S1 → S2 → S3 → S4 → S6 422 `PROFILE_INCOMPLETE` → S7 403 `SUBSCRIPTION_LOCKED` → L。Response 200 同 SP1。
+- 列鎖取在 422 判斷之前（需在鎖內讀名稱）；被拒時交易回滾，`getOrCreate` 建的列一併回滾，不留下列。
+
+#### SP5 `GET /api/sitters/{sitterId}/profile`
+
+完整（`SELF` / `PAUSED` / `BOOKABLE`）：
+
+```json
+{
+  "sitterId": "uuid",
+  "bookability": "BOOKABLE",
+  "displayName": "公開保母",
+  "avatarUrl": "https://storage.googleapis.com/{avatarBucket}/avatars/{sitterId}/{uploadId}.jpg",
+  "bio": "第一行\n第二行",
+  "tags": ["老貓照護", "餵藥"],
+  "serviceAreas": [ { "city": "臺北市", "district": "大安區" }, { "city": "新北市", "district": "板橋區" } ]
+}
+```
+
+受限（`NOT_VERIFIED` / `UNAVAILABLE`）：`{ "sitterId": "uuid", "bookability": "UNAVAILABLE" }`（只有這兩鍵；三種 `UNAVAILABLE` 成因相同）。
+
+- 永不輸出 `isOpen`、`gated`、`visibility`、`kycStatus`、`suspended`；不以「保母休息中」代替名稱（BR-9、BR-18）。
+- `SELF` 且從未儲存 → `{ sitterId, bookability: "SELF", tags: [], serviceAreas: [] }`。
+- 路徑 `sitterId` 格式錯 → 400（進方法前）；錯誤：404 `NOT_FOUND`（不存在、已註銷、只有 OWNER profile）。
+- 匿名白名單改為 `GET /api/sitters/*/profile`（取代 `GET /api/sitter/profile/*`，§11.3 R-3）。
+
+#### SP6 `GET /api/service-areas`
+
+Response 200：`{ "version": "2014-12-25", "cities": [ { "city": "臺北市", "districts": ["中正區", "大同區", "..."] } ] }`；內容 = §5.4 檔案。任何已登入角色可讀（E2E spec 以測試帳號 token 取得）。
+
+#### SK1 `GET /api/admin/forbidden-keywords?q=&page=&size=`
+
+- `q`：可選；strip 後空視為無篩選；> 20 字 → 400 `field=q`、`max=20`；以原詞做不分大小寫子字串搜尋（`ILIKE`，`%`、`_`、`\` 先跳脫），不套正規化。
+- 排序：`created_at` 倒序、`id` 倒序。
+- Response 200：`{ "content": [ { "keywordId", "keyword", "createdAt" } ], "page", "size", "totalElements" }`。
+- 錯誤：S1、S2、400（`size`、`page` < 0、`q`）。
+
+#### SK2 `POST /api/admin/forbidden-keywords`
+
+- Request：`{ "keyword": " 注射 " }`。
+- Response 201：`{ "keywordId", "keyword": "注射", "createdAt" }`。
+- 錯誤（依序）：S1 → S2 → 400 `field=keyword`（缺 / 非字串 / strip 後空 / > 20 字帶 `max=20` / 正規化後空帶 `reason=NORMALIZED_EMPTY`）→ 409 `FORBIDDEN_KEYWORD_DUPLICATE`（payload `existingKeywordId`、`existingKeyword`）。
+
+#### SK3 `DELETE /api/admin/forbidden-keywords/{keywordId}`
+
+- 204 無 body；不存在（含已刪除）→ 404 `NOT_FOUND`；寫稽核 `FORBIDDEN_KEYWORD_DELETED`（`keyword` = 刪除前原詞）。
+
+#### SC1 `POST /api/internal/cron/avatar-orphans?sitterId=`
+
+- Cloud Scheduler 每日 03:00 Asia/Taipei；`X-Internal-Secret`。
+- 處理：列出公開 bucket `avatars/` 前綴（帶 `sitterId` 時只列 `avatars/{sitterId}/`，且該帳號必須是測試帳號，否則 404）→ 每頁最多 1,000 個物件，以 `ux_spp_avatar_key` 批次反查（每頁 1 次 `= ANY(:keys)` 查詢）→ 未被參照且 `timeCreated ≤ now − app.supply.avatar-orphan-grace`（預設 `PT1H`，給「已上傳、交易 B 尚未提交」留餘裕）→ 以 generation 前置條件刪除。單次最多刪 `app.supply.avatar-orphan-max-deletes`（預設 500）。
+- 自動觸發時跳過 `@e2e-journey.test` 帳號的前綴之外不做排除（測試物件同樣是孤兒，一併清）。
+- Response 200：`{ "scanned", "deleted", "skippedRecent", "failed" }`；單一物件刪除失敗計入 `failed` 不中止；可重跑。
+
+#### ST1 `GET /api/internal/test-data/sitters/{sitterId}/avatar-objects`
+
+Response 200：`{ "objects": [ { "objectKey", "contentType", "sizeBytes", "createdAt" } ] }`（列出 `avatars/{sitterId}/` 下所有物件，含未被參照者）；非測試帳號 → 404。
+
+#### ST2 `GET /api/internal/test-data/forbidden-keywords/{keywordId}/audits`
+
+Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keyword", "createdAt" } ] }`（`created_at` 升冪）；該詞的任何稽核列操作者不是測試帳號 → 404。
+
+### 6.4 例外類別與對映
+
+| 例外 | 對映 |
+|------|------|
+| `SupplyException(code)` | `SupplyExceptionHandler` → 依 §6.5 |
+| `AuthorizationDeniedException`（`@PreAuthorize`） | 全域 → 403 `ROLE_MISMATCH` |
+| `MaxUploadSizeExceededException`、`MultipartException`、`HttpMessageNotReadableException`、`MethodArgumentTypeMismatchException` | 全域 → 400 `VALIDATION_FAILED` |
+| 55P03 / 40P01、`ObjectOptimisticLockingFailureException` | `AbstractModuleExceptionHandler` → 409 `ORDER_BUSY` + `Retry-After: 1` |
+| `DataIntegrityViolationException` 23505 於 `ux_spp_sitter`（理論上不會發生，ON CONFLICT 已處理） | 409 `ORDER_BUSY` |
+| `DataIntegrityViolationException` 23514（CHECK 違反，例 `ck_spp_public_needs_name`） | 500 `INTERNAL_ERROR` + ERROR log（程式錯誤，不得對映可重試碼） |
+| `StorageUnavailableException`（GCS 上傳 I/O 失敗） | 503 `STORAGE_UNAVAILABLE` |
+
+### 6.5 錯誤碼總表（本 SD 使用）
+
+| # | HTTP | code | 來源 | payload | 端點 |
+|---|------|------|------|---------|------|
+| 1 | 400 | `VALIDATION_FAILED` | baseline | `field`、`max`、`index`、`reason`、`maxBytes` 依情境 | SP2–SP4、SK1–SK2、SP3 容器上限 |
+| 2 | 401 | `UNAUTHENTICATED` | baseline | — | SP1–SP4、SP6、SK1–SK3 |
+| 3 | 403 | `ROLE_MISMATCH` | baseline | — | SP1–SP4、SK1–SK3 |
+| 4 | 403 | `SUBSCRIPTION_LOCKED` | baseline | — | SP2–SP4 |
+| 5 | 404 | `NOT_FOUND` | baseline | — | SP1–SP5、SK3、SC1 / ST1 / ST2（非測試帳號） |
+| 6 | 409 | `ORDER_BUSY` | baseline（列鎖逾時、`@Version`，PRD-018 EX-13） | — | SP2–SP4 |
+| 7 | 409 | `FORBIDDEN_KEYWORD_DUPLICATE` | 模組（PRD-018 建議名定案） | `existingKeywordId`、`existingKeyword` | SK2 |
+| 8 | 422 | `PROFILE_FORBIDDEN_KEYWORD` | 模組（定案） | `field`、`keyword`、`index`（標籤） | SP2 |
+| 9 | 422 | `PROFILE_INCOMPLETE` | 模組（定案） | `field=displayName` | SP4 |
+| 10 | 422 | `AVATAR_FILE_TYPE_UNSUPPORTED` | 模組（定案） | — | SP3 |
+| 11 | 422 | `AVATAR_FILE_TOO_LARGE` | 模組（定案） | `maxBytes=2097152` | SP3 |
+| 12 | 503 | `STORAGE_UNAVAILABLE` | baseline | — | SP3 |
+| 13 | 500 | `INTERNAL_ERROR` | 全域 | — | 任一（非預期） |
+
+## 7. 副作用
+
+| 觸發 | 稽核（與主交易同交易） | 事件（AFTER_COMMIT） | 通知 | 失敗處理 |
+|------|------------------------|--------------------|------|---------|
+| SK2 新增 | `forbidden_keyword_audits`：`FORBIDDEN_KEYWORD_ADDED`、`keyword_id`、`keyword`（strip 後原詞）、`operator_user_id`、`created_at`（UTC）；`ForbiddenKeywordAuditWriter` 傳播 `MANDATORY` | 無 | 無 | 主交易失敗 → 詞與稽核皆 0 列（AC-3.8） |
+| SK3 刪除 | 同上，`FORBIDDEN_KEYWORD_DELETED` | 無 | 無 | 同上 |
+| SP2 / SP4 | 不寫（PRD-018 CQ-16 已決）；不寫 `order_logs`（非訂單動作） | 無 | 無 | — |
+| SP3 更換 | 不寫 | 無（舊物件刪除在協調者於交易 B 提交後同步執行，不用事件） | 無 | 舊物件刪除失敗 → WARN（只記 `objectKey`）→ SC1；交易 B 失敗 → 刪新物件，失敗 → SC1 |
+
+- 本模組沒有通知與寄信（PRD-018 EX-19）。
+- 稽核 Repository 繼承 `AppendOnlyRepository`（GLOBAL §4.3、NFR-003 SEC-AUDIT-3）；無 API 可改刪稽核；`AuditAppendOnlyArchTest` 納入本表。
+
+## 8. 外部服務、設定與部署
+
+### 8.1 外部服務與設定
+
+| 服務 / 設定 | 用途 | Mock 開關 | 失敗處理 | 設定 / Secret |
+|------------|------|----------|---------|--------------|
+| GCS 公開 bucket | 保母頭像（全站唯一公開檔案類型，NFR-003 CQ-17） | `@Profile("local")` → 本機目錄實作 `LocalPublicObjectStorage`（沿用 local media 目錄與 local-only GET 路徑）；整合測試以替身注入失敗 | 上傳失敗 503；刪除失敗交 SC1 | `app.supply.avatar-bucket`（prod 無預設值，`APP_SUPPLY_AVATAR_BUCKET`）；`app.supply.avatar-public-base-url`（預設 `https://storage.googleapis.com/{bucket}/`） |
+| 儲存介面 | `PublicObjectStorage`：`put(key, bytes, contentType)`、`delete(key, generation)`、`list(prefix, pageToken)`、`publicUrl(key)`；GCS 實作 `GcsPublicObjectStorage` 不設 per-object ACL（公開由 bucket IAM 決定） | 同上 | — | — |
+| 頭像上限 | — | — | — | `app.supply.avatar-max-bytes=2097152` |
+| 孤兒清除 | SC1 | 測試可設 `grace=PT0S` | 單筆失敗計數 | `app.supply.avatar-orphan-grace=PT1H`、`app.supply.avatar-orphan-max-deletes=500` |
+| 敏感詞新增鎖 | `pg_advisory_xact_lock` 常數鍵 | — | — | `SUPPLY_KEYWORD_LOCK`（程式常數 bigint，與既有 advisory 鍵空間不重疊，於 `AdvisoryLockKeys` 登記） |
+
+- 後端不呼叫任何使用者可控主機（GLOBAL §3.6）；`avatarUrl` 由設定的 base URL + 物件鍵組成，不存完整網址。
+
+### 8.2 部署清單（只列，不在本文件執行；雲端變更需使用者當次同意）
+
+| # | 項目 | 驗證 |
+|---|------|------|
+| SD-1 | 建公開 bucket（asia-east1），啟用 UBLA，IAM `allUsers:roles/storage.objectViewer`；不啟用 public access prevention（NFR-003 CQ-17 第 (1) 步） | 匿名 `curl` 新上傳物件 200、`Content-Type` 為判定格式 |
+| SD-2 | runner SA（`cat-sitter-runner`）對公開 bucket 有 `storage.objects.create` / `delete` / `list` / `get` | SC1 手動觸發一次 `failed=0` |
+| SD-3 | Cloud Run 環境變數 `APP_SUPPLY_AVATAR_BUCKET` | 未設 → 啟動失敗 |
+| SD-4 | 舊 media bucket `avatars/` 下的舊頭像物件移除 `allUsers` ACL 或刪除（CQ-17 第 (2)(3) 步前置） | `isPubliclyReadable` 全為 false |
+| SD-5 | Cloud Scheduler job：`POST /api/internal/cron/avatar-orphans`，每日 03:00 Asia/Taipei，帶 `X-Internal-Secret` | Cloud Logging 有每日一筆執行紀錄 |
+
+### 8.3 同發布範圍
+
+本 SD 與 SD-ORDER R-1（`SitterBookabilityQuery`）、SD-IDENTITY 過渡 `SitterAccountQuery`、SD-TRUST 移除 `PUT /api/sitter/kyc/open` 同一次發布；擴張遷移 §5.1 同發布，收縮遷移 §5.2 下一次發布。
+
+### 8.4 過渡改寫清單（舊呼叫點）
+
+| 檔案 / 類別 | 現況 | 改為 |
+|------------|------|------|
+| `SitterPublicProfileController`、`SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`UpdatePublicProfileRequest`、`PublicProfileException` | 舊 SD-018：`PUT /api/sitter/profile`（無缺鍵判斷）、`POST /avatar`（客戶端副檔名、私有 bucket ACL 公開、`?v=` 網址）、`GET /api/sitter/profile/{sitterId}`（`gated`、`isOpen`、「保母休息中」） | 刪除，改為 §6 SP1–SP5 與新服務類別 |
+| `AdminForbiddenKeywordController` | 回舊格式、無正規化重複、無稽核 | SK1–SK3 |
+| `TransitionalPublicProfileQuery` | 讀 `profiles.is_visible` | 刪除，改 `PublicProfileQueryImpl`；`sitterExists` 邏輯搬到 `TransitionalSitterAccountQuery`（SD-IDENTITY） |
+| `TransitionalUserDisplayQuery.sitterDisplayNames` | 讀 `profiles.display_name` | 改呼叫 `PublicProfileQuery.findDisplayNames`，未設定退回 `users.full_name` |
+| `FavoriteSitterService`（PRD-019 未重寫） | `hidden = !isOpen || !isVisible`、讀 `profiles.avatar_url` | 過渡：`hidden = !PublicProfileQuery.isVisible`，名稱與頭像取 `findCards`；PRD-019 增補時改為只回 `bookability`（PRD-018 §9.1 X-1） |
+| `ReferralService`（PRD-010，SD-TRUST） | 候選保母條件 `isOpen && VERIFIED` | 改 `PublicProfileQuery.isVisible && VERIFIED`（由 SD-TRUST 同批改寫；列為依賴） |
+| `KycServiceImpl.updateSitterOpenStatus` / `PUT /api/sitter/kyc/open` | `is_open` 開關 | SD-TRUST 刪除（PRD-017 BR-22） |
+| `GcsMediaStorageServiceImpl.uploadAvatar` | 舊 bucket、客戶端 `Content-Type`、per-object 公開 ACL（NFR-003 G-15） | 刪除，改 `PublicObjectStorage` |
+| `E2eTestSetupService`（`sitter-setup.profileVisible`） | `UPDATE profiles SET is_visible` | 改呼叫 `PublicProfileTestSupport.forceVisibility`（§10.2） |
+| `E2eJourneyDataCleanupService` | 只刪 `profiles.avatar_url` 指向的物件 | §10.2 cleanup 擴充 |
+| 前端 `PublicSitterProfilePage`（`/sitter/:sitterId/profile`） | 獨立公開頁 | 刪除頁面，路由轉址 `/booking/:sitterId`（§9.1） |
+| 前端 `SitterProfileSettings`、`AdminForbiddenKeywords` | 舊 testid、`sitter-profile-toggle-visible` | §9 新契約與 testid |
+
+## 9. 前端
+
+### 9.1 路由
+
+| 路由 | 角色 | 呼叫端點 | 載入 | 空 | 錯誤 | 無權限 | 主要 testid |
+|------|------|---------|------|----|------|-------|------------|
+| `/sitter/profile-settings`（沿用；TS `R-EDIT`） | SITTER | SP1、SP2、SP3、SP4、SP6 | 表單骨架；SP6 未回前區域下拉停用 | 新保母：欄位空白、`sitter-profile-hidden-hint`、預設頭像 | 欄位錯誤顯示在欄位旁（§9.5）；頁面層錯誤 `sitter-profile-page-error`；SP1 404「找不到保母資料」 | 非 SITTER 角色：「請切換至保母身分」 | §9.3 |
+| `/admin/forbidden-keywords`（沿用；TS `R-ADMIN-KW`，入口屬 PRD-020） | ADMIN | SK1、SK2、SK3 | 列表骨架 | 「尚無敏感詞」（`admin-keyword-empty`） | `admin-keyword-error` | 非 ADMIN 不顯示選單；直接開啟顯示「無權限」 | §9.3 |
+| `/booking/:sitterId` 頁首（頁面屬 SD-ORDER §9.1） | 匿名 / 任一角色 | SP5（與 E31 並行） | 頁首骨架 | 自介 / 標籤 / 區域缺 → 該區塊不渲染；無頭像 → 預設頭像 | SP5 404「找不到此保母」 | — | `public-booking-sitter-*`（§9.3） |
+| `/sitter/:sitterId/profile`（舊） | 任何人 | 無 | — | — | — | — | `<Navigate replace>` 至 `/booking/:sitterId`（使用者 2026-12-07 決定；只保留 `/booking/{sitterId}`） |
+
+### 9.2 行為
+
+- **編輯頁**：開頁 SP1 + SP6；儲存送 SP2（四欄整筆，不含 `sitterId`、`version`）；成功以回應重新渲染。`visibility = HIDDEN` 時顯示 `sitter-profile-hidden-hint`「您的預約頁目前為隱藏」。
+- **公開 / 隱藏切換**：`sitter-profile-visibility-toggle` 點擊即送 SP4；請求中停用；失敗時切換鈕回到伺服器值並顯示錯誤（422 `PROFILE_INCOMPLETE`「請先填寫顯示名稱並儲存」、403「帳號目前無法變更公開檔案」）。
+- **頭像**：選檔即檢查原檔：非 JPG / PNG →「僅支援 JPG / PNG」；原檔 > 2,097,152 bytes →「圖片不可超過 2 MB」；兩者皆不送出請求（TS-018 PE-23）。通過後依 SD-FRONTEND-SPEC §2.7 重新編碼（維持格式，長邊 ≤ 1024 px），重編碼後 > 2,097,152 bytes 顯示同一文案不送出；再送 SP3，成功更新 `sitter-profile-avatar-img`。無「移除頭像」按鈕。
+- **輸入上限**：依 SD-FRONTEND-SPEC §2.9 不截斷：顯示名稱 > 20、自介 > 1000、標籤 > 10 字或 > 10 個、區域 > 30 項時欄位下方立即顯示錯誤並停用儲存；自介旁註 `sitter-profile-bio-hint`「建議 100–500 字」只提示不擋。
+- **預覽**：`sitter-profile-btn-preview` 以同分頁導向 `/booking/{本人 userId}`（E31 / SP5 回 `SELF`）。
+- **`ORDER_BUSY`**：SP2 / SP4 依 `Retry-After` 自動重試一次（內容相同、整筆覆寫，重試安全），仍失敗顯示「資料已變更，請重新載入」。
+- **預約頁頁首**：`bookability` 為 `NOT_VERIFIED` / `UNAVAILABLE` 時不渲染任何 `public-booking-sitter-*`；文字一律以 React 文字節點輸出（不用 `dangerouslySetInnerHTML`，SEC-WEB-6）；自介 `white-space: pre-wrap`、`overflow-wrap: anywhere`。
+- 錯誤一律經 `getApiError(e)`（SD-ORDER §9.2）解析 `code` / `payload`。
+
+### 9.3 testid（TS 代號對照見 §10.3）
+
+| 畫面 | testid | 說明 |
+|------|--------|------|
+| 編輯頁 | `sitter-profile-input-display-name`、`sitter-profile-input-bio`、`sitter-profile-bio-hint` | 顯示名稱、自介、旁註 |
+| 編輯頁 | `sitter-profile-input-tag`、`sitter-profile-btn-add-tag`、`sitter-profile-tag-{n}`、`sitter-profile-btn-remove-tag-{n}` | `n` 為 0 起的目前清單位置 |
+| 編輯頁 | `sitter-profile-input-city`、`sitter-profile-input-district`、`sitter-profile-btn-add-area`、`sitter-profile-area-{n}`、`sitter-profile-btn-remove-area-{n}` | 縣市 / 行政區下拉（資料來自 SP6） |
+| 編輯頁 | `sitter-profile-input-avatar`、`sitter-profile-avatar-img` | 檔案選擇（隱藏 input）、目前頭像 |
+| 編輯頁 | `sitter-profile-btn-save`、`sitter-profile-btn-preview` | 儲存、「預覽客戶預約畫面」 |
+| 編輯頁 | `sitter-profile-error-{field}`（`displayName`、`bio`、`tags`、`serviceAreas`、`avatar`）、`sitter-profile-page-error` | 欄位錯誤；`tags` / `serviceAreas` 帶 `index` 時渲染在 `sitter-profile-tag-{index}` / `sitter-profile-area-{index}` 列內；頭像相關錯誤（400 / 422 / 503 / 500）一律 `sitter-profile-error-avatar`；其他（403、404、409、500）`sitter-profile-page-error` |
+| 編輯頁 | `sitter-profile-hidden-hint`、`sitter-profile-visibility-toggle` | PRD-018 §4.3 已定（取代舊 `sitter-profile-toggle-visible`） |
+| 預約頁頁首 | `public-booking-sitter-name`、`public-booking-sitter-avatar`、`public-booking-sitter-bio`、`public-booking-sitter-bio-toggle`、`public-booking-sitter-tags`、`public-booking-sitter-tag-{n}`、`public-booking-sitter-areas`、`public-booking-sitter-area-{n}` | 需回寫 SD-ORDER §9.1（R-2） |
+| 敏感詞管理 | `admin-keyword-input-search`、`admin-keyword-btn-search`、`admin-keyword-input-add`、`admin-keyword-btn-add`、`admin-keyword-row-{keywordId}`、`admin-keyword-btn-delete-{keywordId}`、`admin-keyword-dialog-delete-confirm`、`admin-keyword-error`、`admin-keyword-empty`、`admin-keyword-btn-prev`、`admin-keyword-btn-next`、`admin-keyword-page-label` | 沿用舊命名；新增列 / 刪除 / 錯誤 / 空狀態 |
+
+### 9.4 Text Clamp（PRD-018 BR-12、AC-2.7；SD-FRONTEND-SPEC 補規則前以本節為準，§11.3 R-5）
+
+| 項目 | 規則 |
+|------|------|
+| 元件 | 共用 `ClampedText`（`components/ui/`），props：`text`、`lines`（預設 5）、`testid` |
+| 收合行數 | **5 行**（以目前寬度實際渲染行數計，含 `\n` 換行與自動折行） |
+| 判斷 | 套 `-webkit-line-clamp: 5` 後量測 `scrollHeight > clientHeight + 1` 才顯示切換；`ResizeObserver` 於寬度變化時重算；恰好 5 行不顯示切換 |
+| 切換 | `{testid}-toggle` 按鈕，收合時「顯示更多」、展開時「隱藏內容」；`aria-expanded` 同步 |
+| 本頁 | `testid = public-booking-sitter-bio` → 切換 `public-booking-sitter-bio-toggle`（TS `H-bio-toggle`） |
+| 測試 | Vitest：6 行顯示切換、5 行不顯示；TS-018 PM-08（`bio` = 6 行）、PM-09（`bio` = 5 行） |
+
+### 9.5 錯誤碼文案（PRD-018 §7；SD-FRONTEND-SPEC 尚無錯誤碼對照表，先定於此）
+
+| code | 文案 | 位置 |
+|------|------|------|
+| 400 `VALIDATION_FAILED`（SP2） | `field=displayName`：空白「請輸入顯示名稱」、超長「最多 20 字」；`bio`「最多 1000 字」；`tags`：`index` 有值「標籤最多 10 字」/「標籤不可空白」，無 `index`「最多 10 個標籤」；`serviceAreas`：`index` 有值「請重新選擇服務區域」、無「最多 30 個服務區域」 | 欄位旁 |
+| 400（SP3） | 「圖片不可超過 2 MB」 | `sitter-profile-error-avatar` |
+| 403 `ROLE_MISMATCH` | 「請切換至保母身分」/ ADMIN 頁「無權限」 | 頁面層 |
+| 403 `SUBSCRIPTION_LOCKED` | 「帳號目前無法變更公開檔案」 | 頁面層（頭像時在頭像錯誤） |
+| 404（SP1–SP4） | 「找不到保母資料」 | 頁面層 |
+| 404（SP5） | 「找不到此保母」 | 預約頁 |
+| 404（SK3） | 「找不到此敏感詞」 | `admin-keyword-error` |
+| 409 `ORDER_BUSY` | 「資料已變更，請重新載入」 | 頁面層 |
+| 409 `FORBIDDEN_KEYWORD_DUPLICATE` | 「此敏感詞已存在」 | `admin-keyword-error` |
+| 422 `PROFILE_FORBIDDEN_KEYWORD` | 「內容含有禁止輸入之文字：{keyword}」 | `field`（與 `index`）對應欄位旁 |
+| 422 `PROFILE_INCOMPLETE` | 「請先填寫顯示名稱並儲存」 | 頁面層 |
+| 422 `AVATAR_FILE_TYPE_UNSUPPORTED` / `AVATAR_FILE_TOO_LARGE` | 「僅支援 JPG / PNG」/「圖片不可超過 2 MB」 | `sitter-profile-error-avatar` |
+| 503 `STORAGE_UNAVAILABLE`、500 `INTERNAL_ERROR`（SP3） | 「檔案服務暫時無法使用，請稍後再試」 | `sitter-profile-error-avatar` |
+
+## 10. 測試設計
+
+### 10.1 整合 / 單元測試類別
+
+| 類別 | 涵蓋 | 必測 |
+|------|------|------|
+| `PublicProfileEditIntegrationTest` | AC-1.1、1.2、1.5、1.7 | 整筆覆寫與重讀；缺鍵 vs `null`（五種）；`bio` null / `""` / 空白 → NULL；body 多帶他人 `sitterId` 只改自己；上限邊界（20 / 21、1000 / 1001、10 / 11、30 / 31、去重前計數）；去重保留第一個；鎖定與停權各三端點 403 且資料不變、SP1 200；KYC `PENDING_REVIEW` 可編輯；新保母 SP1 為 `HIDDEN`；SP4 422 / 200 / 相同值 / 鎖定時相同值 403；隱藏中真打 SD-ORDER E6 報價成功；判斷順序（400 先於 422、422 先於 403、404 先於 400）；**併發**：兩條執行緒同時 SP2 不同標籤組 → 最終標籤恰為其中一組（不混合），無 500 |
+| `SitterAvatarIntegrationTest` | AC-1.3、1.4、1.5、1.8 | 2,097,152 / 2,097,153；HTML 偽裝 JPEG、SVG 偽裝 PNG、WebP → 422 且儲存替身無新物件；PNG 宣告 JPEG → `.png`、`image/png`；20,971,521 bytes → 400；GCS 失敗 → 503、參照不變；交易 B 失敗 → 500、新物件已刪；更換後舊物件已刪；刪舊失敗仍 200；連續兩次上傳最終前綴下只剩 1 物件；鎖定時 403 且未呼叫儲存 |
+| `AvatarOrphanCleanupIntegrationTest` | AC-1.8 情境 2、AC-1.4 | 未參照且過寬限期 → 刪；寬限期內 → 留；仍被參照 → 留；`sitterId` 範圍；非測試帳號 `sitterId` → 404；單筆失敗不中止 |
+| `PublicProfileViewIntegrationTest` | AC-2.1–2.6 | 五種 `bookability` 的鍵集合（受限回應恰 2 鍵）；`UNAVAILABLE` 三成因回應逐鍵相同（排除 `sitterId`）；BASIC 降級黑名單失效、PRO 白名單失效；SELF 不論 `currentRole`；404 三情境；query `viewerId` 被忽略；同一呼叫者同時刻 SP5 與 E31 `bookability` 相同（五組）；回應不含 `isOpen`、`gated`、`kycStatus` |
+| `ForbiddenKeywordMatchIntegrationTest` | AC-3.1–3.4 | PRD 字面原詞：「可以做皮 下注射」「皮-下」「ＩＮＪＥＣＴ」；`displayName`、`tags` `index=2`；區域不檢查；「Hello，World！」原樣存；「不提供住宿服務」命中；不追溯與全欄位重驗；多詞命中選擇規則；新增詞後同一 JVM 下一請求即生效（無快取） |
+| `ForbiddenKeywordAdminIntegrationTest` | AC-3.5、3.6、3.8 | 201 + 稽核 1 列；空白、「 - - 」、21 字 → 400；「皮 下」「皮-下」對「皮下」→ 409；兩條執行緒同時新增「皮下」與「皮 下」→ 恰一個 201；刪除 204 + 稽核；不存在 404；`q` 搜尋；`size=101` → 400；寫稽核後注入失敗 → 500、詞 0 列、稽核 0 列 |
+| `SupplyIdentityFromTokenSecurityTest` | AC-1.6、AC-3.7、GLOBAL §3.4 | 真 JWT filter chain：SP1–SP4 OWNER / ADMIN 403 `ROLE_MISMATCH`、匿名 401、SITTER 無 profile 404 且未建列；SK1–SK3 SITTER / OWNER 403、匿名 401；SP5 匿名 200；SEC-AZ-1 五案例中「他人 403」不適用（端點無他人資源路徑），於本列註明 |
+| `KeywordNormalizerTest`、`TagDedupKeyTest` | AC-3.1、AC-1.2 | 全形、空白種類（U+3000、U+00A0、Tab、換行）、標點與符號類別、emoji、ASCII 小寫但不轉非 ASCII |
+| `TaiwanDistrictCatalogTest` | AC-1.2 | §5.4 測試項 |
+| `SupplyTestDataIntegrationTest` | §10.2 | ST1 / ST2 只對測試帳號；`sitter-setup.profileVisible` 自動補名稱；cleanup 後新表無殘留、頭像前綴無物件 |
+| `AnonymousAccessIntegrationTest`（既有，擴充） | GLOBAL §3.4.1 | `GET /api/sitters/*/profile` 匿名 200；舊 `/api/sitter/profile/{id}` 不存在 |
+| E2E | TS-018、TS-JOURNEY-05 | 見 TS |
+
+### 10.2 TS 需要的後端支援（併入 SD-ORDER §10.4，需 SD-ORDER 修訂 R-4）
+
+| 項目 | 內容 |
+|------|------|
+| ST1 頭像物件清單 | §6.3 |
+| ST2 敏感詞稽核查詢 | §6.3 |
+| `provision-account` | `roles` 含 SITTER 時**不建** `sitter_public_profiles` 列、不寫任何公開顯示名稱（`displayName` 只進帳號名稱）→ 新保母天然為 `HIDDEN` 且名稱未儲存（TS-018 §5-2(d)） |
+| `sitter-setup.profileVisible` | **保留**（TS-005 / 006 / 007 等 15 份 TS 與現有 journey helper 依賴）。`true`：呼叫 `forceVisibility`，名稱未儲存時以 `publicDisplayName`（新選填欄位）或帳號名稱 strip 後前 20 字補上（皆空則「測試保母」），再設 `PUBLIC`，因此不會產生「公開但無名稱」；`false`：設 `HIDDEN`。TS-018 不使用它（技術決策 D-9） |
+| `sitter-setup.publicDisplayName` | 新增選填，直接寫公開顯示名稱（不做敏感詞檢查，測試資料用） |
+| cleanup 擴充 | 測試保母：刪 `sitter_profile_tags`、`sitter_profile_service_areas`、`sitter_public_profiles`；GCS 刪 `avatars/{sitterId}/` **整個前綴**（含被更換的舊物件與孤兒）。測試 ADMIN（`@e2e-journey.test`）建立的 `forbidden_keywords` 與其 `forbidden_keyword_audits`、以及操作者為測試帳號的稽核列：以專用 JdbcTemplate 刪除（只限 cleanup，不經 `AppendOnlyRepository`）。順序：DB 交易內刪列，commit 後交易外刪 GCS |
+| 已註銷帳號（`S-del`） | 屬 SD-IDENTITY（PRD-000 註銷流程），本 SD 不提供 |
+| SC1 範圍觸發 | `?sitterId=` 僅測試帳號 |
+
+### 10.3 TS 佔位代號 → 定案名稱（TS-018 §0、TS-JOURNEY-05）
+
+| TS 代號 | 定案 |
+|--------|------|
+| `EP-SELF`（含 TS-017 `S2`） | SP1 `GET /api/sitter/profile` |
+| `EP-SAVE` | SP2 `PUT /api/sitter/profile`，body `displayName`、`bio`、`tags`、`serviceAreas` |
+| `EP-AVATAR` | SP3 `POST /api/sitter/profile/avatar`，multipart part `file` |
+| `EP-VIS` | SP4 `PUT /api/sitter/profile/visibility`，body `visibility`（`PUBLIC` 或 `HIDDEN`） |
+| `EP-PUBLIC` | SP5 `GET /api/sitters/{sitterId}/profile` |
+| `EP-KW-LIST` | SK1 `GET /api/admin/forbidden-keywords?q=&page=&size=` |
+| `EP-KW-ADD` | SK2 `POST /api/admin/forbidden-keywords`，body `keyword`，201 |
+| `EP-KW-DEL` | SK3 `DELETE /api/admin/forbidden-keywords/{keywordId}`，**204** |
+| avatar 欄 / visibility 欄 | `avatarUrl` / `visibility` |
+| 服務區域項目鍵 | `{ "city", "district" }` |
+| 詞 id 欄 | `keywordId` |
+| 頭像物件清單 / 敏感詞稽核查詢 | ST1 / ST2 |
+| 稽核動作「新增」/「刪除」 | `FORBIDDEN_KEYWORD_ADDED` / `FORBIDDEN_KEYWORD_DELETED` |
+| `EP-SAVE` `@Version` 衝突的 409 碼 | `ORDER_BUSY`（帶 `Retry-After: 1`） |
+| PRD-018 建議錯誤碼 5 項 | 全部照建議名定案：`PROFILE_INCOMPLETE`、`PROFILE_FORBIDDEN_KEYWORD`、`FORBIDDEN_KEYWORD_DUPLICATE`、`AVATAR_FILE_TYPE_UNSUPPORTED`、`AVATAR_FILE_TOO_LARGE` |
+| `R-EDIT` | `/sitter/profile-settings` |
+| `R-ADMIN-KW` | `/admin/forbidden-keywords` |
+| `T-name`、`T-bio`、`T-bio-hint` | `sitter-profile-input-display-name`、`sitter-profile-input-bio`、`sitter-profile-bio-hint` |
+| `T-tag-input`、`T-tag-add`、`T-tag-{n}`、`T-tag-remove-{n}` | `sitter-profile-input-tag`、`sitter-profile-btn-add-tag`、`sitter-profile-tag-{n}`、`sitter-profile-btn-remove-tag-{n}`（`n` 0 起） |
+| `T-area-city`、`T-area-district`、`T-area-add`、`T-area-{n}`、`T-area-remove-{n}` | `sitter-profile-input-city`、`sitter-profile-input-district`、`sitter-profile-btn-add-area`、`sitter-profile-area-{n}`、`sitter-profile-btn-remove-area-{n}` |
+| `T-avatar-input`、`T-avatar-img` | `sitter-profile-input-avatar`、`sitter-profile-avatar-img` |
+| `T-save`、`T-preview` | `sitter-profile-btn-save`、`sitter-profile-btn-preview` |
+| `T-error-{field}`、`T-page-error` | `sitter-profile-error-{field}`（`displayName`、`bio`、`tags`、`serviceAreas`，另有 `avatar`）、`sitter-profile-page-error` |
+| `H-name`、`H-avatar`、`H-bio`、`H-tags`、`H-areas` | `public-booking-sitter-name`、`public-booking-sitter-avatar`、`public-booking-sitter-bio`、`public-booking-sitter-tags`（每項 `public-booking-sitter-tag-{n}`）、`public-booking-sitter-areas`（每項 `public-booking-sitter-area-{n}`） |
+| `H-bio-toggle` | `public-booking-sitter-bio-toggle`；收合行數 N = 5 |
+| `K-search-input`、`K-search-btn`、`K-add-input`、`K-add-btn` | `admin-keyword-input-search`、`admin-keyword-btn-search`、`admin-keyword-input-add`、`admin-keyword-btn-add` |
+| `K-row-{id}`、`K-delete-{id}`、`K-error` | `admin-keyword-row-{keywordId}`、`admin-keyword-btn-delete-{keywordId}`（確認框 `admin-keyword-dialog-delete-confirm`）、`admin-keyword-error` |
+
+### 10.4 TS-018 §5 待補項目的回覆
+
+| TS-018 §5 | 回覆 |
+|-----------|------|
+| 1 路徑 / 欄名 / 碼 / testid | §10.3 |
+| 2(a) 頭像物件清單 | ST1 |
+| 2(b) 敏感詞稽核查詢 | ST2 |
+| 2(c) cleanup 擴充 | §10.2：整個 `avatars/{sitterId}/` 前綴、測試 ADMIN 的詞與稽核 |
+| 2(d) `provision-account` 新保母 | 不建公開檔案列、不寫公開名稱 → `HIDDEN`、名稱未儲存 |
+| 2(e) `sitter-setup.profileVisible` | 保留；`true` 時自動補名稱（D-9，需使用者確認） |
+| 2(f) 已註銷帳號 | SD-IDENTITY |
+| 2(g) 服務區域清單 | SP6；正式寫法「臺」，不接受「台」 |
+| 5 `EP-SAVE` 多送欄位 | 200 忽略（PE-E05 成立：`visibility` 仍 `HIDDEN`、`avatarUrl` 不存在） |
+| KW-15 多詞命中 | 欄位順序 → 命中位置最前 → 較長詞 → 字典序；「皮下{k}與住宿{k}」回「皮下{k}」 |
+| `big20m1` / 20 MB | 20 MB = 20 × 1,048,576 = 20,971,520 bytes；`big20m1` = 20,971,521 → 400 |
+| 跨實例不快取 | 無記憶體快取，每次 SP2 在交易內讀 `forbidden_keywords`；跨實例在 ADMIN commit 後的下一個請求即生效 |
+| 7 公開頭像邊緣快取 | 同意以 ST1 斷言「物件不存在」；物件預設 `max-age=3600` |
+
+## 11. 技術決策
+
+### 11.1 決策
+
+| # | 決策 | 選擇 | 捨棄方案與理由 |
+|---|------|------|---------------|
+| D-1 | 公開檔案資料放哪 | 新表 `sitter_public_profiles`（一保母一列）+ 標籤 / 區域子表，本 SD 獨佔 | 沿用 `profiles` 欄位：該表同時放 KYC（SD-TRUST）、信用分、收款帳號、角色（SD-IDENTITY），違反「一表一擁有者」，且 `@Version` 會讓 KYC 寫入與檔案編輯互撞 |
+| D-2 | V1「預設隱藏」如何成立 | 無列 = `HIDDEN`，首次寫入 `INSERT ... ON CONFLICT` 建列 | 在 SITTER profile 建立時同步建列：需 SD-IDENTITY 註冊流程、`provision-account`、舊資料全部配合，漏一處就出現「無列」；懶建立讓所有入口天然一致 |
+| D-3 | 公開讀取路徑 | `GET /api/sitters/{sitterId}/profile`，與 `plans`、`questions`、`booking-context` 同一族 | 保留 `GET /api/sitter/profile/{sitterId}`：與本人端點 `/api/sitter/profile` 同前綴易混淆，`/*` 白名單樣式也會碰到日後的本人子資源。代價：改 GLOBAL §3.4.1 與 NFR-003 SEC-AZ-2 白名單（R-3） |
+| D-4 | EX-13 `@Version` / 鎖逾時的 409 碼 | 沿用 baseline `ORDER_BUSY`（`AbstractModuleExceptionHandler` 已統一對映，前端已有自動重試一次的處理） | 新碼 `PROFILE_VERSION_CONFLICT`：需改共用 advice 依模組分流，且語意與 `ORDER_BUSY`（最後防線）相同。缺點是名稱帶 ORDER，於 §6.5 註明 |
+| D-5 | 寫入序列化 | 單列 `FOR NO KEY UPDATE`（`lock_timeout 3s`） | 只靠 `@Version`：標籤 / 區域整組刪除重建在兩交易交錯時會混成聯集，`@Version` 只在主列有變更時才會檢查到；advisory lock：鎖鍵需另算，列鎖已足夠 |
+| D-6 | 鎖定判斷來源 | `SubscriptionQuery.locked` OR `SitterStandingQuery.suspended` | 只看 `locked`：依賴 SD-BILLING 把停權併入（目前過渡實作有，SD-BILLING 重建時可能漏）；OR 的重複成本只有一次唯讀查詢 |
+| D-7 | 寫入與 ADMIN 停權 / 新增詞的併發 | 不加跨模組鎖；同交易內檢查後寫入 | 鎖 SD-TRUST 的保母狀態列或詞庫 advisory 共享鎖：增加跨模組鎖順序與死結面；最壞情況等價於「儲存在停權 / 新增詞之前完成」，不產生錯誤資料 |
+| D-8 | 敏感詞正規化重複判斷 | 應用層讀全部詞比對，新增以 advisory lock 序列化 | DB 存正規化鍵 + 唯一索引：Unicode P / S 類移除無法以 PostgreSQL regex 等價重現，舊詞無法回填；詞庫小（百筆級），每次讀取成本可忽略。詞數若超過 5,000 再評估 Aho-Corasick 與正規化鍵欄位 |
+| D-9 | `sitter-setup.profileVisible` | 保留，名稱未儲存時自動補 | 移除：15 份 TS 與 journey helper 需全部改為先打 SP2 / SP4；設為「名稱未儲存即 400」：同樣破壞既有 TS。自動補名稱仍滿足 DB 不變式，TS-018 照常以真 API 驗 `PROFILE_INCOMPLETE` |
+| D-10 | 服務區域清單形式 | 後端資源檔 + SP6 | DB 參照表 + FK：每次行政區劃變更需遷移，368 列 INSERT 混在 DDL；前端常數檔：前後端兩份來源會漂移 |
+| D-11 | 頭像公開方式 | 獨立 bucket + UBLA + bucket 層 `allUsers:objectViewer`，物件鍵每次新 UUID | per-object ACL：與私有 bucket 將啟用的 UBLA 衝突（NFR-003 CQ-17）；固定鍵加 `?v=` 版本參數：無法區分新舊物件、邊緣快取會回舊圖 |
+| D-12 | 頭像孤兒清除 | SC1 掃描前綴 + 反查參照 + 寬限期 | 「待刪清單」表：交易 B 失敗的情況無法在同交易寫入意圖，仍需掃描；掃描一種機制同時涵蓋兩種孤兒 |
+| D-13 | 檔頭判定 | 沿用 `MediaInspector`（SD-FULFILL）並限白名單 JPEG / PNG；建議實作時搬到 `application/common/media` | 另寫一份 sniffer：重複且容易與 NFR-003 SEC-FILE-3 判定不一致 |
+| D-14 | 擴張 / 收縮兩段遷移 | 本次只新增與回填，下一次發布才刪舊欄 | 同次刪欄：Cloud Run 滾動期間舊 revision 的 `Profile` 實體會因欄位不存在而查詢失敗 |
+
+### 11.2 需要使用者決策的技術選擇（附推薦）
+
+| # | 選擇 | 推薦 |
+|---|------|------|
+| U-1 | D-3 公開讀取改路徑（需改 GLOBAL §3.4.1、NFR-003 SEC-AZ-2 白名單） | 改為 `/api/sitters/{sitterId}/profile` |
+| U-2 | D-4 EX-13 用 `ORDER_BUSY` | 用 `ORDER_BUSY` |
+| U-3 | D-9 `sitter-setup.profileVisible` 保留並自動補名稱 | 保留並自動補 |
+| U-4 | §5.1 回填：標籤、區域、頭像不回填，超長名稱 / 自介不回填（未上線，只影響測試帳號） | 照此 |
+
+### 11.3 需回寫其他文件的項目（本 SD 不改他檔）
+
+| # | 文件 | 修訂內容 | 性質 |
+|---|------|---------|------|
+| R-1 | SD-ORDER §2.3.5、§2.4.1 | 新增 `SitterBookabilityQuery.evaluate(sitterId, viewerId)`（包裝 `BookingRules.evaluate` + `PlanPolicy.status`，不含 404），E31 與 SD-SUPPLY SP5 共用；§2.4.2 `PublicProfileQuery` 正式列入 `sitterExists`（目前為過渡補充方法）並註明實作改由 SD-SUPPLY 委派 SD-IDENTITY | Approved 文件介面變更，需使用者同意（退回 In Review 或核准後修訂） |
+| R-2 | SD-ORDER §9.1 `/booking/:sitterId` | (1) 刪除「保母公開檔案頁『立即預約』對匿名訪客直接導向本頁」字樣，改為「本頁即保母公開檔案頁（PRD-018 BR-9），舊 `/sitter/:sitterId/profile` 轉址至此」；(2) 頁首呼叫 SP5、加入 §9.3 `public-booking-sitter-*` testid 與 Text Clamp；(3) 送出收到 403 `SUBSCRIPTION_LOCKED` 時保留已選內容、重抓 E31（與 SP5），依 `PAUSED` 顯示「保母目前暫停接受新預約」並停用送出（使用者 2026-12-07 決定，TS-JOURNEY-05 Q-6） | 同上 |
+| R-3 | SD-GLOBAL-SPEC §3.4（允許的例外）、§3.4.1 白名單；NFR-003 SEC-AZ-2 [3] | `GET /api/sitter/profile/*` → `GET /api/sitters/*/profile`（若 U-1 採推薦） | 同上 |
+| R-4 | SD-ORDER §10.4 | `provision-account` 不建公開檔案列；`sitter-setup.profileVisible` 新語意與 `publicDisplayName`；cleanup 擴充（§10.2） | 同上 |
+| R-5 | SD-FRONTEND-SPEC | 新增 Text Clamp 共用規則（§9.4：5 行、`{testid}-toggle`、「顯示更多」/「隱藏內容」、量測方式、未超過不顯示）；錯誤碼文案對照表的歸屬（目前不存在，PRD-018 §7 指向它；建議改為「各模組 SD §9 定義」） | PRD-018 §9.1 X-7 |
+| R-6 | SD-ERD | 新增 §2.x 公開檔案五張表；§2.3 `SITTER.tags` / `service_areas` JSONB 描述刪除 | 本 SD 核准時同步 |
+| R-7 | NFR-003 SEC-FILE-3 [1] | 頭像白名單定為 JPEG、PNG | 回寫 |
+| R-8 | TS-018、TS-JOURNEY-05、TS-017（`S2` → `EP-SELF`） | 依 §10.3 回填代號；PM-08 / PM-09 N = 5 | 本 SD 核准後 |
+| R-9 | SD-TRUST（撰寫中） | 刪除 `PUT /api/sitter/kyc/open` 與 `updateSitterOpenStatus`；`ReferralService` 候選條件改用 `PublicProfileQuery.isVisible`；停權不寫本 SD 任何表 | 協調 |
+| R-10 | SD-IDENTITY（未撰寫） | 提供 `SitterAccountQuery.isActiveSitter`；`UserDisplayQuery.sitterDisplayNames` 改用 `findDisplayNames`；註銷時頭像處理（CQ-6） | 協調 |
+| R-11 | PRD-019 / PRD-020（Draft） | PRD-018 §9.1 X-1、X-2 既有待辦，無新增 | — |
+
+## 12. 待釐清事項
+
+| CQ | 問題 | 建議預設值 | 狀態 |
+|----|------|-----------|------|
+| CQ-1 | 敏感詞正規化是否也移除 Unicode 格式字元（Cf：U+200B 零寬空白、U+200D、U+FEFF、U+2060）？PRD-018 BR-13 只寫空白與標點 / 符號，「皮​下」會繞過 | 一併移除 Cf 類字元（只影響比對，不改儲存值）；同時套用到標籤去重鍵 | Open |
+| CQ-2 | 敏感詞搜尋（SK1 `q`）要用原詞子字串還是正規化後比對？ | 原詞不分大小寫子字串（ADMIN 看得到的就是原詞） | Open |
+| CQ-3 | 服務區域是否接受「台北市」等「台」寫法作為別名自動轉「臺」？ | 不接受（前端只從 SP6 選；API 直呼送別名回 400） | Open |
+| CQ-4 | 行政區劃變更後，已儲存的舊名稱在保母下次儲存時會 400，是否需要遷移時自動換新名？ | 不自動；保母重新選取（極少發生，上次變更為 2014 年） | Open |
+| CQ-5 | PRD-018 §3 寫 SITTER / ADMIN 檢視他人公開檔案「視同匿名」，但 E31 以 token `userId` 判斷門禁（不論角色）；AC-2.6 要求兩者一致 | 依 E31 現行判斷（檢視者 = token `userId`）；若要改為非 OWNER 角色一律視同匿名，改 `SitterBookabilityQuery` 一處，兩端點同時生效 | Open |
+| CQ-6 | 帳號註銷（PRD-000）時保母頭像物件與公開檔案列如何處理？PRD-018 未定 | SD-IDENTITY 註銷流程呼叫本 SD `purgeOnAccountDeletion(sitterId)`：刪頭像物件、刪公開檔案列（SP5 已因帳號註銷回 404） | Open |
+
+## 13. 變更紀錄
+
+| 日期 | 變更 | 原因 |
+|------|------|------|
+| 2026-12-07 | 建立（Draft）：依 Approved PRD-018（23 條 AC）設計公開檔案 / 標籤 / 服務區域 / 頭像 / 公開隱藏 / 敏感詞；新表 `sitter_public_profiles` 等五張、擴張與收縮遷移；SP1–SP6、SK1–SK3、SC1、ST1–ST2；公開讀取共用 SD-ORDER E31 判斷（新介面 `SitterBookabilityQuery`）；移除 `isOpen` / `gated`；Text Clamp 5 行；TS 代號對照；舊路由 `/sitter/:sitterId/profile` 轉址 `/booking/:sitterId`、預約頁停權後保留內容並重抓 E31（使用者 2026-12-07 決定，列 SD-ORDER 修訂 R-2） | PRD-018 核准；TS-018 / TS-JOURNEY-05 撰寫回饋 |
