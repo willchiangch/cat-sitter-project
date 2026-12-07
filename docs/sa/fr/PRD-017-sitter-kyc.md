@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 建立日期 | 2026-05-09 |
 | 歸屬 SD | SD-TRUST（見 `docs/sd/00-SD-PLAN.md` §0） |
 | 測試情境 | TS-017 |
@@ -27,7 +27,7 @@
 - **US-3** 身為 ADMIN，我希望依提交先後審核待審證件，核准或附原因退件。
 - **US-4** 身為 ADMIN，我希望對違規保母停權（只擋新生意）、必要時附原因解除停權。
 - **US-5** 身為保母，我希望我的證件只有我與 ADMIN 看得到。
-- **US-6** 身為飼主，我希望我預約的保母被停權時收到通知，並知道已成立的訂單照常進行、待評估的預約無法報價。
+- **US-6** 身為飼主，我希望我預約的保母被停權時收到通知，並知道已報價或已成立的訂單照常進行、待評估的預約無法報價。
 
 ## 3. 角色與權限
 
@@ -72,7 +72,7 @@
 ### 4.4 ADMIN 停權與解除停權（T4、T5）
 
 1. ADMIN 於保母管理（PRD-020 入口）以 `sitterId` 查詢保母認證狀態。
-2. **停權**：ADMIN 必填停權原因（1–300 字，BR-5）。同一交易內鎖定保母認證狀態列後重驗 `VERIFIED` → `SUSPENDED`、存原因、寫稽核；`enqueue` 通知保母（含原因）與該保母所有未結束訂單（主狀態不是 `COMPLETED` / `CANCELLED`，含 `PENDING`）的飼主，每位飼主一則，文案「保母 {顯示名稱} 目前暫停接受新預約；已成立的訂單照常進行，待評估中的預約將無法報價」，不含原因（BR-19）。**不改寫**保母的公開 / 隱藏設定（BR-4）。
+2. **停權**：ADMIN 必填停權原因（1–300 字，BR-5）。同一交易內鎖定保母認證狀態列後重驗 `VERIFIED` → `SUSPENDED`、存原因、寫稽核；`enqueue` 通知保母（含原因）與該保母所有未結束訂單（主狀態不是 `COMPLETED` / `CANCELLED`，含 `PENDING`）的飼主，每位飼主一則，文案「保母 {顯示名稱} 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」，不含原因（BR-19）。**不改寫**保母的公開 / 隱藏設定（BR-4）。
 3. **解除停權**：ADMIN 必填解除原因（`unsuspendReason`，1–300 字，BR-6）。同一交易內重驗 `SUSPENDED` → `VERIFIED`、寫稽核（含原因）、`enqueue` 通知保母「已恢復接受新預約」（不含原因）；**不通知飼主**。不需重新審核；不改寫公開 / 隱藏設定；預約頁依 PRD-005 重新判斷。
 4. 停權的對外效果由各卡依本卡狀態值判斷（BR-3），本卡不重新定義。
 
@@ -123,7 +123,7 @@
 | BR-16 | 稽核：提交、核准、退件、停權、解除停權各寫一筆，與狀態變更同交易（`MANDATORY` 傳播），append-only；內容：操作者（userId）、時間（UTC）、動作碼、保母 id、紀錄 id、前後認證狀態、原因（解除停權原因只存在稽核）。證件實體檔刪除（BR-13）每筆紀錄寫一筆，操作者 `SYSTEM`，與「檔案已刪除時間」同交易，內容含紀錄 id 與刪除事由（被取代逾期 / 帳號註銷）。主交易回滾 → 稽核 0 列 | NFR-003 SEC-AUDIT-1、SEC-AUDIT-2；baseline §3.6；審查第 2 輪 #4 |
 | BR-17 | SaaS 方案：四級（FREE / BASIC / PRO / ULTIMATE）行為相同。訂閱逾期鎖定的保母仍可提交 KYC（KYC 不屬 baseline §2.2 列舉的新生意操作） | baseline §2.1（無 KYC 列）、§2.2；比照 PRD-025 BR-5 |
 | BR-18 | 待審清單只列 `PENDING_REVIEW` 保母的最新紀錄，依提交時間舊到新；`size` 預設 20、上限 100，超過 → 400 `VALIDATION_FAILED`。ADMIN 以 `sitterId` 查詢時只回目前認證狀態與最新一筆紀錄，不回被取代的舊紀錄（歷史另開需求） | NFR-003 SEC-INPUT-5、CQ-27；使用者 2026-12-06（採審查第 1 輪 #14 建議值）；使用者 2026-12-06 決定（CQ-17 只顯示最新一筆） |
-| BR-19 | 通知（交易內 `NotificationService.enqueue()`；Email 由排程寄送，失敗依 baseline §3.6 重試，不回滾）：核准（「實名認證已通過」）、退件（含原因與 KYC 頁連結）、停權（含原因）、解除停權（只寫「已恢復接受新預約」，不含原因）→ 保母，站內 + Email，**不可關閉**（不受 PRD-014 偏好影響）。停權 → 該保母未結束訂單（主狀態非 `COMPLETED` / `CANCELLED`，含 `PENDING`）的飼主，同一飼主不論幾張只發一則，站內必寫、Email 依 PRD-014 偏好，文案「保母 {顯示名稱} 目前暫停接受新預約；已成立的訂單照常進行，待評估中的預約將無法報價」，不含停權原因（停權期間報價 403，PRD-006 BR-14）。解除停權不通知飼主。**生效前提**：「保母本人 KYC 通知不可關閉」須與 baseline §3.6 CQ-73 不可關閉清單修訂於本卡核准時一併核准；baseline 未修訂前，SD-NOTIFY / SD-TRUST 不得依本條實作為不可關閉（§9.1 X-1） | 使用者 2026-12-06 決定 6（KYC 通知不可關閉）；使用者 2026-12-06 決定（維持不可關閉，baseline §3.6 / CQ-73 於核准時一併修訂）；baseline §2.2（通知受影響飼主）；審查第 1 輪 CQ-8 建議值（飼主通知依偏好）；使用者 2026-12-06 決定（CQ-14 採撰寫者文案、CQ-12 不告知解除原因、CQ-13 解除不通知飼主）；飼主文案依 CQ-18（採審查建議值，待使用者核准時確認）；PRD-006 BR-14 |
+| BR-19 | 通知（交易內 `NotificationService.enqueue()`；Email 由排程寄送，失敗依 baseline §3.6 重試，不回滾）：核准（「實名認證已通過」）、退件（含原因與 KYC 頁連結）、停權（含原因）、解除停權（只寫「已恢復接受新預約」，不含原因）→ 保母，站內 + Email，**不可關閉**（不受 PRD-014 偏好影響）。停權 → 該保母未結束訂單（主狀態非 `COMPLETED` / `CANCELLED`，含 `PENDING`）的飼主，同一飼主不論幾張只發一則，站內必寫、Email 依 PRD-014 偏好，文案「保母 {顯示名稱} 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」，不含停權原因（停權期間報價 403，PRD-006 BR-14）。解除停權不通知飼主。**生效前提**：「保母本人 KYC 通知不可關閉」須與 baseline §3.6 CQ-73 不可關閉清單修訂於本卡核准時一併核准；baseline 未修訂前，SD-NOTIFY / SD-TRUST 不得依本條實作為不可關閉（§9.1 X-1） | 使用者 2026-12-06 決定 6（KYC 通知不可關閉）；使用者 2026-12-06 決定（維持不可關閉，baseline §3.6 / CQ-73 於核准時一併修訂）；baseline §2.2（通知受影響飼主）；審查第 1 輪 CQ-8 建議值（飼主通知依偏好）；使用者 2026-12-06 決定（CQ-14 採撰寫者文案、CQ-12 不告知解除原因、CQ-13 解除不通知飼主）；飼主文案依 CQ-18（採審查建議值，待使用者核准時確認）；PRD-006 BR-14 |
 | BR-20 | 提交須帶 `Idempotency-Key`（缺少 → 400 `VALIDATION_FAILED`，`field=Idempotency-Key`）；request hash = 各欄位值 + 兩檔 SHA-256；同 key 同內容 → 回放第一次結果；不同內容 → 422 `IDEMPOTENCY_KEY_REUSED`；處理中 → 409 `IDEMPOTENCY_IN_PROGRESS`；5xx 不記錄、可重試 | baseline §3.6 冪等、§3.7 |
 | BR-21 | 不設 KYC 專屬提交頻率上限；狀態機已限制一個審核週期只能提交一次，其餘由全域限流（SEC-INPUT-6，429 `RATE_LIMITED`）處理 | 使用者 2026-12-06 決定 9 |
 | BR-22 | 移除保母「開放預約」開關（`isOpen`）：保母是否接受新預約只由 PRD-018 公開 / 隱藏決定；本卡不提供開關端點 | 使用者 2026-12-06 決定 2 |
@@ -175,7 +175,7 @@
 - [ ] **AC-2.1 (待審清單)**：Given 保母 A（`submittedAt=2026-12-01T02:00:00Z`）、B（`submittedAt=2026-12-02T01:00:00Z`）為 `PENDING_REVIEW`，C 為 `REJECTED`，When ADMIN 查清單，Then 只列 A、B，順序 A → B，畫面提交時間分別顯示「2026/12/01 10:00」「2026/12/02 09:00」（Asia/Taipei）；When `size=101`，Then 400 `VALIDATION_FAILED`；Given 無待審，Then 顯示「目前沒有待審核的認證申請」。對應：BR-18
 - [ ] **AC-2.2 (核准)**：前提：baseline §3.6 CQ-73 已依 §9.1 X-1 修訂（BR-19 生效前提）。Given 保母 `PENDING_REVIEW`、公開、FREE、訂閱有效、本月 0 張 `CONFIRMED`、無全域白名單，且已在 PRD-014 關閉所有可關閉類別的 Email，When ADMIN 核准其最新紀錄，Then 200，保母 `VERIFIED`、紀錄 `APPROVED`；稽核 1 列（動作 = 核准、前 `PENDING_REVIEW` 後 `VERIFIED`、操作者 = 該 ADMIN）；保母收到「實名認證已通過」站內 1 則並排入 Email 1 封；E31 對匿名回 `bookability=BOOKABLE`（核准前為 `NOT_VERIFIED`）。對應：T2、BR-2、BR-16、BR-19
 - [ ] **AC-2.3 (退件與原因)**：情境 1：When 退件原因為空白或全形空白，Then 400 `VALIDATION_FAILED`（`field=rejectReason`）；When 501 字，Then 400；保母狀態不變。情境 2：When 原因 500 字，Then 200，保母 `REJECTED`、紀錄 `REJECTED` 存該原因；保母收到站內 1 則 + Email 1 封，內容含原因與 KYC 頁連結（不受偏好影響，前提同 AC-2.2）；E31 仍為 `NOT_VERIFIED`；該保母的飼主端任何回應不含退件原因。對應：T3、BR-5、BR-19、EX-10
-- [ ] **AC-2.4 (停權只擋新生意)**：Given 保母（顯示名稱「小明」）`VERIFIED`、公開，有一張 `CONFIRMED` 訂單（飼主 O1）、一張 `COMPLETED` 訂單（飼主 O2）、一張 `PENDING` 訂單（飼主 O3，O3 與該保母只有這一張），When ADMIN 以原因「多次違規」停權，Then 200，保母 `SUSPENDED`、公開 / 隱藏設定仍為公開；E31 回 `bookability=PAUSED`、方案可見；飼主送單 403 `SUBSCRIPTION_LOCKED`；保母依 PRD-008 開始 O1 訂單當日行程 → 成功、行程 `IN_PROGRESS`（PRD-008 BR-6）；保母對 O3 的訂單報價 → 403 `SUBSCRIPTION_LOCKED`、訂單維持 `PENDING`（PRD-006 BR-14）；保母收到含「多次違規」的站內 + Email；O1 與 O3 各收到站內 1 則「保母 小明 目前暫停接受新預約；已成立的訂單照常進行，待評估中的預約將無法報價」，內容不含「多次違規」；O2 未收到。對應：T4、BR-2、BR-3、BR-4、BR-5、BR-19
+- [ ] **AC-2.4 (停權只擋新生意)**：Given 保母（顯示名稱「小明」）`VERIFIED`、公開，有一張 `CONFIRMED` 訂單（飼主 O1）、一張 `COMPLETED` 訂單（飼主 O2）、一張 `PENDING` 訂單（飼主 O3，O3 與該保母只有這一張），When ADMIN 以原因「多次違規」停權，Then 200，保母 `SUSPENDED`、公開 / 隱藏設定仍為公開；E31 回 `bookability=PAUSED`、方案可見；飼主送單 403 `SUBSCRIPTION_LOCKED`；保母依 PRD-008 開始 O1 訂單當日行程 → 成功、行程 `IN_PROGRESS`（PRD-008 BR-6）；保母對 O3 的訂單報價 → 403 `SUBSCRIPTION_LOCKED`、訂單維持 `PENDING`（PRD-006 BR-14）；保母收到含「多次違規」的站內 + Email；O1 與 O3 各收到站內 1 則「保母 小明 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」，內容不含「多次違規」；O2 未收到。對應：T4、BR-2、BR-3、BR-4、BR-5、BR-19
 - [ ] **AC-2.5 (解除停權)**：情境 1：Given 保母 `SUSPENDED`，When ADMIN 解除停權未填原因或原因 301 字，Then 400 `VALIDATION_FAILED`（`field=unsuspendReason`），保母仍 `SUSPENDED`。情境 2：Given 保母 `SUSPENDED`、公開 / 隱藏設定為隱藏，停權時飼主 O1（`CONFIRMED` 訂單）已收到停權通知，When ADMIN 以原因「申訴成立」解除，Then 200，保母 `VERIFIED`、設定仍為隱藏、E31 為 `UNAVAILABLE`；稽核 1 列且原因欄為「申訴成立」；保母收到站內 1 則 + Email 1 封，內容為「已恢復接受新預約」且不含「申訴成立」；保母查詢本人狀態的回應與 KYC 頁皆不含「申訴成立」；O1 在解除後沒有新增任何通知。情境 3：Given 保母 `SUSPENDED`、設定為公開、FREE、訂閱有效、本月 0 張 `CONFIRMED`、無全域白名單，When 解除，Then E31 對匿名為 `BOOKABLE`。對應：T5、BR-4、BR-6、BR-16、BR-19
 - [ ] **AC-2.6 (不允許的轉移與重送)**：以下各情境的 409 皆不新增稽核、不發通知、狀態不變。情境 1：Given 目標紀錄已 `APPROVED` 或已被取代，When ADMIN 核准，Then 409 `KYC_STATE_CONFLICT`，`currentStatus` 為保母當下狀態。情境 2：Given 保母 `REJECTED` 且目標紀錄已 `REJECTED`（保母尚未重提），When 退件，Then 409，`currentStatus=REJECTED`。情境 3：Given 保母 `PENDING_REVIEW` 或 `SUSPENDED`，When 停權，Then 409，`currentStatus` 等於該狀態。情境 4：Given 保母 `VERIFIED`，When 解除停權，Then 409，`currentStatus=VERIFIED`。情境 5：Given ADMIN 核准成功後，When 以同一請求重送（無 `Idempotency-Key`），Then 409、`currentStatus=VERIFIED`，稽核仍 1 列、保母通知仍 1 組；ADMIN 畫面不顯示錯誤、重新載入後顯示「已認證」。對應：§5 不允許表、BR-23、EX-6、EX-20
 - [ ] **AC-2.7 (ADMIN 併發)**：情境 1：Given 保母 `PENDING_REVIEW`，When ADMIN A 核准與 ADMIN B 退件同時送出，Then 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`；保母狀態與紀錄狀態一致（`VERIFIED` + `APPROVED` 或 `REJECTED` + `REJECTED`），稽核恰 1 列、保母通知恰 1 組。情境 2：Given 保母 `SUSPENDED`，When ADMIN A 與 ADMIN B 同時送出解除停權，Then 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`（`currentStatus=VERIFIED`），稽核恰 1 列、保母通知恰 1 組。對應：BR-11、EX-7
@@ -236,12 +236,13 @@
 | CQ-15 | 上傳頁蒐集告知文案（目的、可讀者、保存期限）與帳號註銷後證件的處理 | NFR-008 核准前上傳頁顯示「證件僅供平台實名審核使用，只有您與平台管理員可檢視」；註銷後刪除該保母所有證件實體檔、保留紀錄列 | 已決，暫定（使用者 2026-12-06 決定；NFR-008 核准後覆核文案與期限）→ BR-13、AC-1.1、AC-3.7 |
 | CQ-16 | ADMIN 核准 / 退件 / 停權 / 解除是否需 `Idempotency-Key` | 不需；重送由狀態機擋下回 409 `KYC_STATE_CONFLICT`（payload `currentStatus`），前端遇 `currentStatus` 已等於目標狀態時視為完成並重新載入 | 已決（使用者 2026-12-06 決定）→ BR-23、EX-20、AC-2.6 情境 5 |
 | CQ-17 | ADMIN 詳情是否顯示該保母的歷史紀錄（舊退件紀錄、原因） | 本次只顯示最新一筆與目前認證狀態；歷史另開需求 | 已決（使用者 2026-12-06 決定）→ BR-18、§4.3、AC-3.2 |
-| CQ-18 | 停權通知飼主時，只有 `PENDING`（尚未報價）訂單的飼主文案為何？停權期間無法報價（PRD-006 BR-14），「既有訂單照常進行」對其不成立 | 收件範圍不變（含 `PENDING`），每位飼主一則，單一文案區分兩種訂單：「保母 {顯示名稱} 目前暫停接受新預約；已成立的訂單照常進行，待評估中的預約將無法報價」 | 已決（採審查建議值，待使用者核准時確認）→ BR-19、AC-2.4 |
+| CQ-18 | 停權通知飼主時，只有 `PENDING`（尚未報價）訂單的飼主文案為何？停權期間無法報價（PRD-006 BR-14），「既有訂單照常進行」對其不成立 | 收件範圍不變（含 `PENDING`），每位飼主一則，單一文案區分兩種訂單：「保母 {顯示名稱} 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」 | 已決（使用者 2026-12-07 確認，文案改「已報價或已成立的訂單照常進行」，涵蓋 `PENDING_PAYMENT` 仍可付款，PRD-007 BR-10）→ BR-19、AC-2.4 |
 
 ## 11. 變更紀錄
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-07 | 狀態改 Approved；CQ-18 文案改「已報價或已成立的訂單照常進行」；註銷後證件於下一次每日排程刪除（最長約 1 天）維持，NFR-008 核准後覆核；BR-19「不可關閉」隨 baseline §3.6 / CQ-73 同批修訂生效 | 使用者核准 |
 | 2026-12-06 | 依審查第 2 輪修正：#1 停權通知飼主文案改為區分已成立 / 待評估訂單的單一文案（BR-19、§4.4），AC-2.4 補只有 `PENDING` 訂單的飼主 O3 與報價 403 斷言（CQ-18）；#2 提交交易內條件更新 0 列 → 回滾並刪除已上傳物件回 409（§4.1 步驟 6、BR-10、EX-6），AC-1.3 情境 2 補物件斷言；#3 BR-19「不可關閉」加生效前提（baseline §3.6 CQ-73 須於本卡核准時一併修訂），§9.1 X-1 改寫，AC-2.2 / AC-2.3 註明前提；#4 證件實體檔刪除改為先刪 GCS 後同交易寫標記與 `SYSTEM` 稽核、失敗下次重試（BR-13、BR-16、EX-21），AC-3.6 拆 3 情境；建議 #5 AC-1.7 改可觀察結果；#6 AC-2.1 改 UTC 輸入與顯示字串；#7 AC-2.6 拆情境；#8 ADMIN 詳情統一以 `sitterId`（§4.3、AC-3.3）；#9 AC-2.4 改引用 PRD-008 行為；#10 `BOOKABLE` 斷言 Given 補齊（AC-2.2、AC-2.5）；#11 §9.1 X-5 擴充 TS-JOURNEY-01、TS-001（X-5a、X-5b）；#12 §7 註明錯誤文案由 SD-FRONTEND-SPEC 錯誤碼對照表定案；#13 解除原因欄位改 `unsuspendReason`。寫回使用者 2026-12-06 決定：CQ-12（解除原因不告知保母，BR-6）、CQ-13（解除不通知飼主）、CQ-14（採撰寫文案）、CQ-15（暫定告知文案、註銷後刪除證件實體檔，新增 AC-3.7）、CQ-16（ADMIN 端點不收冪等鍵，新增 BR-23、EX-20、AC-2.6 情境 5）、CQ-17（ADMIN 只看最新一筆，BR-18、AC-3.2）；新增 CQ-18（採審查建議值，待核准時確認）；PRD-020「停權凍結訂閱倒數」列為後續（§9.1 X-3）。AC 22 → 23 條（8 / 8 / 7）。狀態維持 Draft | `docs/reviews/PRD-017-sitter-kyc.review.md` 第 2 輪；使用者 2026-12-06 決定 |
 | 2026-12-06 | 依範本全文重寫，逐項處理審查第 1 輪：#1 表頭改歸屬 SD-TRUST、補相依 PRD 與引用基準、§3 角色權限、§5 轉移表、BR 編號與出處、EX 錯誤碼與文案、AC 子模組、待釐清；#2 `SUSPENDED` 改為 baseline §2.2 停權（E31 `PAUSED`、403 `SUBSCRIPTION_LOCKED`），KYC 未通過只含三狀態，預約頁行為引用 PRD-005（BR-2、BR-3），刪除「預約網頁立即失效」；#3 新增 T1–T5 與不允許轉移表、409 `KYC_STATE_CONFLICT`、紀錄狀態對應；#4 移除 `isOpen`（BR-22），刪除「審核期間開啟接單」例外，改狀態橫幅；#5 退件 / 停權原因必填與長度（BR-5）；#6 不蒐集身分證字號、目視比對（BR-7）；#7 §3 權限表與判斷順序；#8 保母端端點只依 token 定位，AC-3.3 改寫；#9 提交冪等（BR-20）與 ADMIN 併發序列化（BR-11、AC-2.7）；#10 部分上傳清除（BR-10、AC-1.6）；#11 通知事件 / 收件者 / 管道與受影響飼主（BR-19）；#12 稽核（BR-16、AC-2.8）；#13 AC 全改 Given / When / Then 並寫出碼、狀態、testid、文案，預約頁斷言引用 PRD-005；#14 待審清單排序與分頁（BR-18、AC-2.1）；#15 保存期限（BR-13、AC-3.6）與告知文案（CQ-15）；#16 刪除「1-3 個工作天」；#17 移除專屬提交上限（BR-21）；#18 建議碼名 `KYC_FILE_TYPE_UNSUPPORTED` / `KYC_FILE_TOO_LARGE`、缺檔 400；#19 切 3 個子模組（8 / 8 / 6）；#20 統一「保母認證狀態（`kyc_status`）」並另列紀錄狀態。寫回 CQ-1~11 為已決；新增 CQ-12~17（Open）；跨卡衝突列 §9.1。AC 6 → 22 條。狀態維持 Draft | `docs/reviews/PRD-017-sitter-kyc.review.md` 第 1 輪；使用者 2026-12-06 決定 1–10 |
 | 2026-11-22 | 「個資保護」改寫：可讀者改為本人與 ADMIN（取代「僅限管理員」）、私有 bucket、300 秒簽名網址；新增「檔案檢查（後端）」：magic bytes 判斷 JPEG / PNG、≤ 5,242,880 bytes、伺服器設定 `Content-Type` 與副檔名，不符 422（SD-TRUST 模組碼）；例外表補後端檢查、multipart 上限、BOLA、GCS 失敗；AC-5 改寫為 3 個情境，新增 AC-6，AC 5 → 6 條。狀態維持 Draft | NFR-003 核准回寫（§15 U-10、X-2），使用者 2026-11-22 同意 |
