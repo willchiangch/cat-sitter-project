@@ -224,7 +224,7 @@ const isoEq = (actual: string | undefined, expectedMs: number) =>
 
 const statusAndCode = (r: ApiResult) => ({ status: r.status, code: r.error?.code });
 
-test.describe('TS-JOURNEY-02 預約到付款成立', () => {
+test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => {
   test.setTimeout(300_000);
 
   test('§2.1 主線：匿名瀏覽 → 登入送單 → PRO 調價報價 → 上傳憑證 → 核對成立', async ({

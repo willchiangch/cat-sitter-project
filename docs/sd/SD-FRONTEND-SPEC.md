@@ -72,7 +72,7 @@
     - `var(--color-surface)`: 基座底層 (#f6f7f5)。
     - `var(--color-surface-low)`: 次要區塊或分段。
     - `var(--color-surface-lowest)`: 互動卡片或容器 (純白)。
-  - **`--color-primary-container` 底上的文字一律用 `--color-on-primary-container`（2026-10-24，驗收 N18）**：sitter `#5c4300`（對 `#ffbf00` 5.6:1）、client `#00528c`（對 `#b3d4ff` 5.3:1）、admin `#334155`。過去直接用 `--color-primary`：sitter `#765600` 對 `#ffbf00` 只有 4.1:1、client 4.44:1，都未達 AA。適用：日誌頁「暫存草稿」、「已送出 / 已完工 (已送出)」徽章、訂單列表選中分頁、爭議類別選中鈕、門禁設定範圍鈕與鎖頭圖示、預約頁保母頭像佔位。迴歸：`e2e/ui-layout-contrast.spec.ts` N18（保母「暫存草稿」、飼主「進行中」分頁，舊版兩支紅）。2026-11-22 起日誌編輯移到服務執行面板 `/sitter/orders/:orderId/visits/:visitId`（SD-FULFILL §9.1，取代 `/visit-reports/manage/:visitId`），N18 的「暫存草稿」斷言隨 SD-FULFILL 同發布改以新面板為對象。
+  - **`--color-primary-container` 底上的文字一律用 `--color-on-primary-container`（2026-10-24，驗收 N18）**：sitter `#5c4300`（對 `#ffbf00` 5.6:1）、client `#00528c`（對 `#b3d4ff` 5.3:1）、admin `#334155`。過去直接用 `--color-primary`：sitter `#765600` 對 `#ffbf00` 只有 4.1:1、client 4.44:1，都未達 AA。適用：日誌頁「暫存草稿」、「已送出 / 已完工 (已送出)」徽章、訂單列表選中分頁、爭議類別選中鈕、門禁設定範圍鈕與鎖頭圖示、預約頁保母頭像佔位。迴歸：`e2e/ui-layout-contrast.spec.ts` N18（保母「暫存草稿」、飼主訂單列表選中分頁，舊版兩支紅；2026-12-05 起訂單列表預設選中分頁為「評估中」，分頁為評估中 / 進行中 / 歷史，SD-ORDER §9.2）。2026-11-22 起日誌編輯移到服務執行面板 `/sitter/orders/:orderId/visits/:visitId`（SD-FULFILL §9.1，取代 `/visit-reports/manage/:visitId`），N18 的「暫存草稿」斷言隨 SD-FULFILL 同發布改以新面板為對象。
 
 ---
   - **Admin Theme**（2026-10-24，驗收 N7）：`--color-primary` #334155、漸層 `#1e293b → #475569`、`--color-on-primary` #f8fafc（對漸層兩端皆 ≥ 4.5:1）。`RoleContext` 一直會設 `data-theme="admin"`，過去 CSS 沒有這組變數，管理員畫面所有 `.btn-primary` 都是無底色的純文字。
@@ -92,11 +92,11 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
     - **`SitterLedger`「← 上個月」「下個月 →」**：原生 `<button>` 已自帶底色框線，但左右各 1rem 內距、月份欄 `minWidth: 90px`，390px 殼內斷成兩行（驗收 ui 80df3 01）。改 `Button secondary`、`padding 0.5rem 0.875rem`、`whiteSpace: nowrap`、`flexShrink: 0`，列間距 0.75rem、月份 `nowrap`。
     - **其餘 87 顆**是刻意以 inline 完整重設外觀的圖示鈕 / 分頁籤 / 行內文字鈕 / 有色實心鈕（`AppHeader`、`PublicBookingPage` 日曆、`VisitReportManager` 等），不改元件，但它們共同的原生殘留是**字型**：`<button>` 的 UA 樣式不繼承字型（13.33px 系統字）。`global.css` 新增 `button { font-family: inherit; }`，`.btn` / `.btn-primary` / inline `fontFamily` 仍優先。
     - **保母訂單卡行程列**：「10/27/2026（待執行）」與「打卡 / 回報」同列，卡片內只剩約 130px，斷成「待執 / 行）」（驗收 B 27、C 02、D1 21）。改為日期（600 粗）在上、狀態（0.75rem、`--color-on-surface-variant`）在下兩行，各自 `nowrap`，列 `gap: 0.5rem`；狀態不再加全形括號（testid `sitter-order-visit-label` / `-date` / `-status`）。飼主詳情頁行程列維持原格式。
-    - 迴歸：`ui-layout-contrast.spec.ts` 的 L2 六支（`layout.ts` 新增 `textLineCount` / `expectSingleLine` / `buttonLookOf` / `expectProjectButton`：class 含 `btn`、膠囊圓角、Plus Jakarta Sans、secondary 底色無框或 danger-outline 紅框紅字；文字 Range 行框數 = 1；舊版六支皆紅）。
+    - 迴歸：`ui-layout-contrast.spec.ts` 的 L2 六支（2026-12-05 起：保母訂單卡行程列移到保母訂單詳情，L2 改量詳情頁行程列日期與狀態不斷行；帳務月份列量 390px 同一列不換行）（`layout.ts` 新增 `textLineCount` / `expectSingleLine` / `buttonLookOf` / `expectProjectButton`：class 含 `btn`、膠囊圓角、Plus Jakarta Sans、secondary 底色無框或 danger-outline 紅框紅字；文字 Range 行框數 = 1；舊版六支皆紅）。
   - **`<input>` 與按鈕同列時，`<input>` 一律 `minWidth: 0`、按鈕 `whiteSpace: nowrap` + `flexShrink: 0`（2026-10-26 fix-batch14 N5）**：`<input>` 有固有寬度（約 20 字元），`flex: 1` 不會讓它小於這個寬度，K4 讓按鈕吃到 `.btn` 基底後，390px 下旁邊的按鈕被擠成「新 / 增」「搜 / 尋」，三個元素並排時按鈕直接被推出卡片（保母公開檔案「服務行政區」右緣超出約 140px）。三個以上元素並排改 `flexWrap: wrap`。表格表頭 `nowrap`。N5 補截圖的四頁：預約頁「返回上頁（取消新增方案）」（fullWidth、無問題）、保母公開檔案設定（頭像 66×96 橢圓、新增鈕斷行、區域列溢出、開關被擠窄，已修）、管理端敏感詞管理（搜尋鈕斷行、表頭逐字斷行，已修）、管理端訂閱方案管理（查詢 / 覆寫鈕，無問題）。迴歸：`ui-layout-contrast.spec.ts` N5 四支。
   - 卡片角落用 `position:absolute` 疊放的按鈕（例如照護記事本條目的「移除」），旁邊欄位靠 `paddingRight` 讓位時，欄位所在的 flex 子項要 `minWidth: 0`、`<input>` 要 `width: '100%'`，否則 input 預設固有寬度撐破欄位、壓進讓出的空間（2026-10-24 驗收附帶觀察：「移除」疊在標題輸入框右上角 1.5px）。
   - 窄卡片內不要再並排「排序鈕欄 + 輸入欄 + 角落按鈕讓位」：照護記事本條目過去三者並排，390px 下內容欄只剩約 130px，長內容被斷成「…17929437438 / 77」（2026-10-26 驗收 B-08 27 / fix-batch13 K8）。改為排序鈕與「移除」放在條目上方一列（`sitter-carenote-item-toolbar`），`<input>` / `<textarea>` `width: '100%'` 吃滿條目寬度（約 211px）。
-  - 固定尺寸的圓形頭像 / 圖示放在 flex 列裡一律 `flexShrink: 0`，旁邊文字欄 `flex: 1; minWidth: 0`：保母訂單卡日期換兩行時，頭像過去被壓成 36×48 的橢圓（2026-10-26 驗收 D1 18、21 / fix-batch13 K7）。迴歸：`ui-layout-contrast.spec.ts` K7（先斷言日期確實兩行，再量頭像 48×48；舊版寬 36，紅）。
+  - 固定尺寸的圓形頭像 / 圖示放在 flex 列裡一律 `flexShrink: 0`，旁邊文字欄 `flex: 1; minWidth: 0`：保母訂單卡日期換兩行時，頭像過去被壓成 36×48 的橢圓（2026-10-26 驗收 D1 18、21 / fix-batch13 K7）。迴歸：`ui-layout-contrast.spec.ts` K7。2026-12-05 起重建後的訂單卡不再顯示頭像（SD-ORDER §9.2），K7 改量「長飼主名稱換行時狀態徽章仍單行、留在卡片內」；本條通則仍適用其他含頭像的 flex 列（如預約頁保母卡）。
   - 置中標題夾在左右圖示鈕之間（例如預約日曆「2026 年 10 月」）：標題 `whiteSpace: 'nowrap'`、兩側鈕 `flexShrink: 0`。日曆卡在 390px 下約 200px 寬，過去標題斷成「2026年10 / 月」（驗收 B-04 09 / fix-batch13 K8）。迴歸：`ui-layout-contrast.spec.ts` K8 兩支（舊版紅）。
   - 切換鈕的「未選中」狀態不要用 `opacity` 表示：半透明會讓文字與底色一起淡化，`/demo` 管理員主題未選中的切換鈕實際對比度只有 2.84:1。改用白底（`--color-surface-lowest`）+ `--color-primary` 字 + 主色細框，選中的維持 `.btn-primary` 實色漸層，並以 `aria-pressed` 標示目前角色。
   - **頁面容器左右內距統一（2026-10-24，驗收 N17）**：頁面最外層容器一律 `padding: PAGE_PADDING`（`src/components/layout/pageLayout.ts`，`'2rem 1.5rem'`），加上 `<main>` 的 1.5rem，內容左右各內縮 48px（約 294px 寬）。不要為了讓內容變寬而拿掉頁面容器的左右內距：KYC 審核詳情（`1.5rem 0`）與照護記事本管理頁（`1rem 0`）過去這樣做，換頁時左右邊界跳動 24px。需要更寬的區塊（例如 KYC 證件照）改縮小該卡片自身內距。迴歸：`layout.ts` 的 `expectStandardPageInset`（N17 方案設定頁對照、N4 記事本管理頁、`admin-kyc-detail.spec.ts` U1、N17 記事本檢視 / 帳號設定 / 通知中心）。2026-10-25 驗收 A5：飼主記事本檢視（`1rem 0`）、帳號設定與通知中心（`1.5rem 0`）同樣漏改，已改用 `PAGE_PADDING`。同日以量測（全部 mock spec 每張截圖量 `pageContentInset`）確認：已載入狀態仍不是 48px 的有 `/demo`（24，Demo 入口頁置中排版）、`/sitter/gatekeeper`（24，`1rem 0`）、`/preferences`（24），`/sitter/kyc` 左右 48 但上下 0；各頁「載入中 / 錯誤」佔位（`padding: 2rem` 等）為 56 或 72px。這幾項尚未處理（fix-batch12 另外發現）。
@@ -296,6 +296,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-06 | 文件對齊實作（狀態不變）：§2.4 K7（訂單卡已無頭像，改量徽章單行）、L2（行程列移到保母訂單詳情、帳務月份列）、N18（訂單列表分頁改為評估中 / 進行中 / 歷史）的迴歸描述更新，對應 `ui-layout-contrast.spec.ts`（bd3bbf0） | E2E 重寫回饋 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |
 | 2026-12-06 | 依賴升級（狀態不變）：§1 後端版本 Spring Boot 4.0.6 → 4.1.3 | 後端升級 Boot 4.1.3 |

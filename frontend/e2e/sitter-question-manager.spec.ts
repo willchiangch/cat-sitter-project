@@ -1,13 +1,18 @@
 import { test, expect } from '@playwright/test';
 import type { SitterQuestion } from '../src/api/questionApi';
+import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
 
 test.describe('PRD-004 事前問卷設定', () => {
+  // N9：漏 mock 的 /api 請求會被 catch-all 攔下回 501，這裡讓它變紅而不是靜默打到真後端
+  test.afterEach(({ page }) => assertNoUnmockedApi(page));
+
   test.setTimeout(60000);
 
   let questions: SitterQuestion[] = [];
 
   test.beforeEach(async ({ page }) => {
     questions = [];
+    await mockDemoSession(page, 'client');
 
     await page.route('**/api/sitter/questions/sort', async (route) => {
       const body = route.request().postDataJSON() as { questionIds: string[] };

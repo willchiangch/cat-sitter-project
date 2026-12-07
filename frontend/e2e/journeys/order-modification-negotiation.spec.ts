@@ -228,7 +228,7 @@ const logDelta = (before: OrderInspection, after: OrderInspection, t: string) =>
 const notiDelta = (before: OrderInspection, after: OrderInspection, t: string) =>
   countNotifications(after, t) - countNotifications(before, t);
 
-test.describe('TS-JOURNEY-04 訂單變更協商全流程', () => {
+test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, () => {
   test.setTimeout(420_000);
 
   test('T1 主線（增加行程補款 → SETTLED）+ 退款分支（減少行程退款 → SETTLED）', async ({

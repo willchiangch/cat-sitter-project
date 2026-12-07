@@ -191,7 +191,7 @@ const COMPLETE_HINT = '所有行程完成且保母送出照護日誌後，即可
 const careLogNotice = (d: string, name: string) =>
   `${d} ${name} 的照護日誌已由保母回報，快來看看毛孩的近況吧！`;
 
-test.describe('TS-JOURNEY-03 服務執行到結案', () => {
+test.describe('TS-JOURNEY-03 服務執行到結案', { tag: '@journey' }, () => {
   test.setTimeout(420_000);
 
   test('§2.1 主線：開始 → SOP → 結束 → 照片 + 日誌 → 飼主查看 → 第二行程 → 飼主確認結案（訂單 J）', async ({

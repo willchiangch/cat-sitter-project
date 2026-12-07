@@ -28,7 +28,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * 1. 未通過 KYC / 已停權的保母，匿名公開頁必須被模糊化 (gated)
  * 2. 停權只擋新預約與公開頁，不影響停權前就已存在的進行中訂單
  */
-test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', () => {
+test.describe('Journey E: 信任/門禁邊界 (TS-JOURNEY-05)', { tag: '@journey' }, () => {
   test.setTimeout(120000);
 
   test('未通過 KYC 的保母，匿名公開頁應被模糊化', async ({ request, browser }) => {

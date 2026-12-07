@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { step, apiStep } from './support/evidence';
+import { assertNoUnmockedApi, mockSessionApis } from './support/mockSession';
 
 /** LoginPage 掛在 window 上的 Google Identity Services callback（測試直接呼叫，不載入 GIS） */
 type GoogleCredentialWindow = Window & {
@@ -56,6 +57,13 @@ async function captureNavigation(page: Page, pathname: string) {
 }
 
 test.describe('F1 登入送出中防重複送出', () => {
+  // 從匿名登入頁開始、自己控制登入請求，所以用 mockSessionApis（不攔 login、不種 Demo session）。
+  // N9：其餘 /api 一律 catch-all 501，漏 mock 會在這裡變紅，不會打到真後端
+  test.beforeEach(async ({ page }) => {
+    await mockSessionApis(page);
+  });
+  test.afterEach(({ page }) => assertNoUnmockedApi(page));
+
   test('帳密登入：雙擊與送出中按 Enter 只送一次 login，成功後換頁前按鈕維持 disabled', async ({
     page
   }) => {
