@@ -110,7 +110,7 @@
 | BR-9 | 公開檔案頁即預約頁頁首；公開檔案讀取與 SD-ORDER E31 共用 PRD-005 §4.1 的判斷與順序（`SELF` → `NOT_VERIFIED` → `UNAVAILABLE` → `PAUSED` → `BOOKABLE`），同一檢視者、同一時刻兩者的 `bookability` 必須相同。`SELF` / `PAUSED` / `BOOKABLE` 回完整檔案；`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容（顯示名稱、頭像、自介、標籤、區域皆不回）；`UNAVAILABLE` 三種成因回應完全相同。不存在 / 已註銷 → 404 `NOT_FOUND`，先於 `SELF`。回應不含 `isOpen`、`gated`，不再以「保母休息中」代替顯示名稱 | PRD-005 §4.1、BR-7、BR-11、EX-5、EX-15（Approved）；使用者 2026-12-06 決定 2、3；PRD-000 AC-8（註銷 404） |
 | BR-10 | 隱藏、全域黑名單（保母當下 PRO / ULTIMATE 才生效）、全域白名單外（保母當下 ULTIMATE 才生效，匿名也算不在名單內）一律對外呈現 `UNAVAILABLE`，文案「保母目前不開放預約」，不揭露是否被封鎖；等級以當下訂閱即時查詢 | PRD-005 BR-6、BR-7、EX-5；baseline §2.1、§2.2；使用者 2026-12-06 決定 1 |
 | BR-11 | 隱藏只擋新預約，不影響保母既有訂單的報價、核款、行程、日誌與變更；停權與解除停權不改寫公開 / 隱藏設定 | baseline CQ-19（只擋新生意的範圍）；使用者 2026-12-06 決定 1；PRD-017 BR-4 |
-| BR-12 | 預約頁的保母自介過長時以 Text Clamp 收合，「顯示更多」/「隱藏內容」切換；收合行數與 testid 由 SD-FRONTEND-SPEC 定（SD-FRONTEND-SPEC 目前尚無 Text Clamp 規則，列 §9.1 X-7 待補） | frontend-spec 全域規範 5、§共用視圖 3 |
+| BR-12 | 預約頁的保母自介過長時以 Text Clamp 收合，「顯示更多」/「隱藏內容」切換；收合 5 行、切換鈕 testid 為 `{testid}-toggle`（SD-FRONTEND-SPEC §2.10，2026-12-10 補，X-7 已解決） | frontend-spec 全域規範 5、§共用視圖 3 |
 | BR-13 | 敏感詞比對：對輸入與詞庫做同一正規化 —— Unicode NFKC → 移除所有空白字元（SD-GLOBAL-SPEC §2.7 定義）、Unicode 標點 / 符號、格式字元（Cf，如零寬空白）與組合用字元（Mn，如變體選擇符）→ 英文轉小寫；正規化後為空的詞庫詞不參與比對 —— 後做子字串比對；正規化結果只用於比對，不改寫儲存值。檢查欄位：顯示名稱、自介、每個標籤；服務區域來自選單不檢查。命中 → 422 `PROFILE_FORBIDDEN_KEYWORD`（payload `field`、標籤另帶 `index`、`keyword` = 詞庫中的原詞），整筆不儲存；多詞命中時回哪一個由 SD-SUPPLY 定（只回一個）。畫面在該欄位顯示「內容含有禁止輸入之文字：{keyword}」。子字串比對、不做語意判斷，誤判（例：詞庫「住宿」擋下「不提供住宿」）接受 | 使用者 2026-12-06 決定 7；原 PRD-018（命中提示命中字） |
 | BR-14 | 敏感詞不追溯：新增詞後既有檔案不下架、不改寫；保母下一次儲存時四個文字欄全部重驗（含未改動的欄位），命中即擋 | 使用者 2026-12-06 決定 7 |
 | BR-15 | 敏感詞庫規則與 ADMIN API 由本卡定義、詞庫表歸 SD-SUPPLY；PRD-020 只提供後台入口並引用本卡。新增：去頭尾空白後 1–20 字，正規化後為空 → 400 `VALIDATION_FAILED`，正規化後與既有詞相同 → 409 `FORBIDDEN_KEYWORD_DUPLICATE`；刪除：不存在 → 404；查詢：關鍵字搜尋，`size` 預設 20、上限 100，超過 → 400；不提供修改（刪除後新增）。新增 / 刪除後下一個儲存請求即生效，不快取 | 使用者 2026-12-06 決定 7（含採審查第 1 輪 #7 建議值）；NFR-003 SEC-INPUT-5、CQ-27 |
@@ -122,7 +122,7 @@
 
 ## 7. 例外處理
 
-> 「使用者看到」欄為建議文案；錯誤碼對應的畫面文案以 SD-FRONTEND-SPEC 錯誤碼對照表定案。CQ-14 所列文案已由使用者 2026-12-06 決定採用。
+> 「使用者看到」欄為建議文案；錯誤碼對應的畫面文案由 SD-SUPPLY §9.5 定案（模組錯誤碼文案由各模組 SD §9 定義，SD-FRONTEND-SPEC §2.11 只放共通碼；2026-12-10 核准後小修）。CQ-14 所列文案已由使用者 2026-12-06 決定採用。
 
 | # | 情境 | 系統行為 | HTTP / 錯誤碼 | 使用者看到 |
 |---|------|---------|--------------|-----------|
@@ -201,7 +201,7 @@
 | X-4 | PRD-017 | 停權後公開檔案轉 Hidden（舊稿） | 已於 PRD-017 2026-12-06 改寫：停權不改寫公開設定（PRD-017 BR-4） |
 | X-5 | TS-JOURNEY-05 測試 1 步驟 2、測試 2 步驟 1–3 與前置依賴備註；TS-JOURNEY-01 步驟 6、Then 敘述與備註「雙重卡控獨立驗證」；TS-001 | 斷言 `gated=true` / `gated=false`、`displayName="保母休息中"`、`isOpen`；以 `PUT /api/sitter/kyc/open` 開啟接單當前置 | 未認證 → `NOT_VERIFIED` 不回內容；停權 → `PAUSED` 回完整檔案；已認證且公開 → `BOOKABLE` 回完整檔案；刪除 `PUT /api/sitter/kyc/open` 步驟與 `isOpen` 斷言，前置改為設定公開（同 PRD-017 §9.1 X-5、X-5a、X-5b） |
 | X-6 | TS-018 | 依舊 AC-1 ~ AC-7；斷言「保母休息中」、`isVisible` | 本卡核准後依 AC-1.1 ~ AC-3.8 重寫 |
-| X-7 | SD-FRONTEND-SPEC | 無 Text Clamp 規則（收合行數、「顯示更多」/「隱藏內容」testid），BR-12 / AC-2.7 的 Given 無法定值 | SD-FRONTEND-SPEC 補 Text Clamp 共用規則：收合行數（撰寫者建議 5 行，由 SD 定案）、切換按鈕 testid、未超過行數不顯示切換；補齊前 TS 不得自訂行數 |
+| X-7 | SD-FRONTEND-SPEC | 無 Text Clamp 規則（收合行數、「顯示更多」/「隱藏內容」testid），BR-12 / AC-2.7 的 Given 無法定值 | SD-FRONTEND-SPEC 補 Text Clamp 共用規則：收合行數（撰寫者建議 5 行，由 SD 定案）、切換按鈕 testid、未超過行數不顯示切換；補齊前 TS 不得自訂行數；**已解決（2026-12-10，SD-FRONTEND-SPEC §2.10：5 行、`{testid}-toggle`）**|
 | X-8 | SD-SUPPLY（SD 審查核對項） | PRD 不以 HTTP 斷言驗收「不存在的端點」 | SD-SUPPLY API 清單不得含敏感詞 PUT / PATCH（BR-15）與「移除頭像」（BR-20）端點；`/sd-review` 時逐項核對 |
 
 ## 10. 待釐清事項
@@ -229,6 +229,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§7 錯誤碼畫面文案的定案處由「SD-FRONTEND-SPEC 錯誤碼對照表」改為「SD-SUPPLY §9.5」（SD-FRONTEND-SPEC 不維護全站錯誤碼對照表，只放共通碼） | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5(3)） |
 | 2026-12-07 | 核准後小修（狀態維持 Approved）：BR-13 正規化補移除 Cf 與 Mn、正規化後為空的詞不參與比對；§3 SITTER / ADMIN 讀他人公開檔案改為依 token 身分套判斷（同 E31） | 使用者 2026-12-07 決定（SD-SUPPLY 審查第 1 輪） |
 | 2026-12-07 | 核准後小修（狀態維持 Approved）：AC-1.2 情境 4 補 CQ-15 決定所需的「emoji 與 C++ / C 標籤不被合併」斷言 | 使用者 2026-12-07 決定 CQ-15 時已同意補此斷言 |
 | 2026-12-07 | 狀態改 Approved；CQ-15（標籤去重不移除標點 / 符號）、CQ-16（公開檔案異動不寫稽核）採建議值；BR-2 去重規則已依 CQ-15 改寫 | 使用者核准 |

@@ -10,6 +10,15 @@ erDiagram
     SITTER ||--o{ SERVICE_PLAN : "offers"
     SITTER ||--o{ GATEKEEPER_RULE : "configures"
     SITTER ||--o{ TRUST_CIRCLE : "trusts"
+    SITTER ||--o| KYC_STANDING : "kyc_status"
+    SITTER ||--o{ KYC_RECORD : "submits"
+    KYC_STANDING |o--o| KYC_RECORD : "latest_record"
+    KYC_RECORD ||--o{ KYC_AUDIT_LOG : "audited_by"
+    SITTER ||--o| SITTER_PUBLIC_PROFILE : "public_profile"
+    SITTER_PUBLIC_PROFILE ||--o{ SITTER_PROFILE_TAG : "tags"
+    SITTER_PUBLIC_PROFILE ||--o{ SITTER_PROFILE_SERVICE_AREA : "service_areas"
+    USER ||--o{ FORBIDDEN_KEYWORD : "created_by"
+    USER ||--o{ FORBIDDEN_KEYWORD_AUDIT : "operator"
     OWNER ||--o{ FAVORITE_SITTER : "bookmarks"
     PET ||--o{ PET_EDIT_LOG : "tracked_by"
     
@@ -88,12 +97,11 @@ erDiagram
 - **CARE_LOG_MEDIA_UPLOAD**（`care_log_media_uploads`，SD-FULFILL）：日誌媒體直傳 GCS 的上傳槽位；`status`（`PENDING` / `COMPLETED` / `FAILED` / `DISCARDED` / `EXPIRED`）、`received_at`（申請 F16 收到時間，期限判斷基準）、`expires_at`（+30 分鐘）、`object_key`、宣告的類型 / 大小 / SHA-256 / 時長、`failure_*`（存第一次錯誤供回放）、`object_deleted_at`（只在 `expires_at` + 寬限後的最終清除或 PRD-013 刪除時寫入）、`delete_attempts`；無 auditing、無 `version`
 
 ### 2.3 SITTER & PROFILE (含審核與彈性資料)
-- **SITTER**
-  - **`kyc_status`**: VARCHAR (UNVERIFIED, PENDING, VERIFIED, REJECTED, SUSPENDED)
+- **SITTER**（`profiles` `type='SITTER'`；表歸 SD-IDENTITY）
   - **`internal_trust_score`**: INT (內部信用分，預設 100)
-  - **`tags`**: JSONB (專長標籤，如 ["老貓照顧", "餵藥", "剪指甲"])
-  - **`service_areas`**: JSONB (服務區域，如 ["台北市信義區", "台北市大安區"])
   - `bank_account_info`: JSONB (加密存儲)
+  - **已移除 / 遷出**（2026-12-10，SD-TRUST / SD-SUPPLY 核准）：`kyc_status`（舊值含 `PENDING`）遷入 `kyc_standings.kyc_status`（§2.7），`profiles.kyc_status` 與 `profiles.is_open`（接單開關，PRD-017 BR-22 / PRD-018 BR-18 移除）由 SD-TRUST 收縮遷移 `V20261207_30` 刪除；舊 JSONB `tags` / `service_areas` 敘述作廢，改為 `sitter_profile_tags` / `sitter_profile_service_areas`（§2.8）。
+  - **過渡欄位（待 SD-SUPPLY 收縮遷移 `V20261207_21` 刪除）**：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible` 與舊表 `sitter_tags`、`sitter_service_areas`；擴張遷移 `V20261207_20` 起新程式只讀寫 §2.8 新表。`profiles.version` 去留由 SD-IDENTITY 決定。
 - **OWNER**
   - **`address`**: VARCHAR (飼主地址，供保母評估服務距離)
 - **SUBSCRIPTION**
@@ -135,4 +143,33 @@ erDiagram
   - `object_key`: VARCHAR（原 `media_url`；GCS **私有**物件 `{plan_tier}/{date}/{order_id}/{upload_id}.{ext}`，`plan_tier` 取 O2 快照，讀取一律簽名網址 15 分鐘）
   - `caption`: VARCHAR (nullable，≤ 100，上傳後不可改)；`uploaded_by` 即 PRD-022 BR-24 的建立者（媒體不可修改，無 `updated_by`）；`is_purged` / `purged_at`（PRD-013）；刪除為實刪（`version`、`is_deleted` 已移除）
 
+### 2.7 保母實名認證與停權（SD-TRUST，2026-12-10 核准；DDL 以 `SD-TRUST.md` §5 為準）
+- **KYC_STANDING**（`kyc_standings`，新）：保母認證狀態，每位保母至多一列（`ux_kyc_standings_sitter`），無列 = `UNVERIFIED`
+  - `sitter_id`: UUID (FK users)、`kyc_status`: `UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED` / `SUSPENDED`（PRD-017 §5）
+  - `latest_record_id`: UUID (FK `kyc_records`)；停權欄 `suspend_reason`（1–300）、`suspended_at`、`suspended_by`（只在 `SUSPENDED` 時有值，CHECK 約束）
+  - `account_closed_at`: TIMESTAMPTZ（帳號註銷鏡像，供 KC1 / K3；權威來源為 SD-IDENTITY 帳號狀態）
+  - `version`（`@Version`）、`created_at`、`updated_at`
+- **KYC_RECORD**（`kyc_records`，既有，改造）：每次提交一列；`status`: `PENDING` / `APPROVED` / `REJECTED`
+  - 新增欄：`submitted_at`、`front_format` / `selfie_format`（`JPEG` / `PNG`，舊資料無法判定為 NULL）、`superseded_at`（被新提交取代時間）、`files_deleted_at`（證件實體檔已刪）
+  - 唯一索引 `ux_kyc_records_open_pending`（每位保母至多 1 筆未被取代的 `PENDING`）取代 `idx_kyc_sitter_pending_unique`
+  - 收縮遷移刪除 `is_deleted`、`created_by`、`updated_by`、`version`（改 `AuditedEntity`，不做軟刪除）
+  - 物件鍵 `kyc/{sitterId}/{recordId}/id-card-front.{jpg|png}`、`.../selfie.{jpg|png}`（私有）
+- **KYC_AUDIT_LOG**（`kyc_audit_logs`，新，append-only）：`sitter_id`、`record_id`、`action`（`KYC_SUBMITTED` / `KYC_APPROVED` / `KYC_REJECTED` / `SITTER_SUSPENDED` / `SITTER_UNSUSPENDED` / `KYC_FILES_DELETED`）、`operator_type`（`USER` / `SYSTEM`）、`operator_user_id`、`before_status` / `after_status`、`reason`、`deletion_cause`（`SUPERSEDED_EXPIRED` / `ACCOUNT_CLOSED`）、`payload` JSONB、`created_at`
+
+### 2.8 保母公開檔案與敏感詞（SD-SUPPLY，2026-12-10 核准；DDL 以 `SD-SUPPLY.md` §5 為準）
+- **SITTER_PUBLIC_PROFILE**（`sitter_public_profiles`，新）：一保母一列（`ux_spp_sitter`），無列 = `HIDDEN`、名稱未儲存
+  - `sitter_id`: UUID (FK users)、`display_name`（1–20，NULL = 未儲存）、`bio`（1–1000，空白存 NULL）、`avatar_object_key`（公開 bucket `avatars/...`，不存完整網址；部分唯一索引）
+  - `visibility`: `PUBLIC` / `HIDDEN`（預設 `HIDDEN`；`PUBLIC` 必須有 `display_name`）
+  - `version`（`VersionedEntity`）、`created_at`、`updated_at`
+- **SITTER_PROFILE_TAG**（`sitter_profile_tags`，新）：`profile_id`（FK，`ON DELETE CASCADE`）、`sort_order`（0–9，最多 10 個）、`tag`（1–10）；整組取代，去重在應用層
+- **SITTER_PROFILE_SERVICE_AREA**（`sitter_profile_service_areas`，新）：`profile_id`（FK，`ON DELETE CASCADE`）、`sort_order`（0–29，最多 30 項）、`city`、`district`（內建台灣縣市行政區清單，`(profile_id, city, district)` 唯一）
+- **FORBIDDEN_KEYWORD**（`forbidden_keywords`，既有，schema 不變，改歸 SD-SUPPLY）：`keyword`（VARCHAR(50) UNIQUE）、`created_by`、`created_at`；正規化重複判斷在應用層
+- **FORBIDDEN_KEYWORD_AUDIT**（`forbidden_keyword_audits`，新，append-only）：`action`（`FORBIDDEN_KEYWORD_ADDED` / `FORBIDDEN_KEYWORD_DELETED`）、`keyword_id`（不設 FK，刪詞後保留）、`keyword`、`operator_user_id`（FK users）、`created_at`
+
 ---
+
+## 3. 變更紀錄
+
+| 日期 | 變更 | 原因 |
+|------|------|------|
+| 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§1 關聯圖加 KYC 與公開檔案實體；§2.3 移除 `SITTER.kyc_status`（舊值含 `PENDING`）、`tags` / `service_areas` JSONB 敘述，註明 `profiles.kyc_status`、`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，`profiles` 公開檔案過渡欄位與舊表待 SD-SUPPLY 收縮遷移刪除；新增 §2.7 `kyc_standings`、`kyc_records` 新欄位、`kyc_audit_logs`；新增 §2.8 `sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`、`forbidden_keyword_audits` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-ERD 列、SD-SUPPLY R-6） |

@@ -40,13 +40,14 @@
   - **生命週期**：必須與 Transaction 綁定（Transaction-level lock），確保事務結束（Commit/Rollback）時自動釋放，避免 Deadlock。
 
 ### 2.4 冪等（共用機制，2026-11-22，本節擁有 `idempotency_records`）
-> 由 SD-ORDER §3.6.2 定案後移入共用（SD-FULFILL CQ-2）。所有模組重建時沿用；舊 `IdempotencyService.checkAndConsume` / `idempotency_keys`（重複回 409）改名 `LegacyIdempotencyService`，只留給尚未重建的 KYC、照護記事 / 媒體。
+> 由 SD-ORDER §3.6.2 定案後移入共用（SD-FULFILL CQ-2）。所有模組重建時沿用；舊 `IdempotencyService.checkAndConsume` / `idempotency_keys`（重複回 409）改名 `LegacyIdempotencyService`，只留給尚未重建的照護記事 / 媒體（KYC 自 SD-TRUST 起改用本機制，2026-12-10）。
 - **套件與擁有權**：`application/common/idempotency`（`@Idempotent`、`IdempotencyBodyCachingFilter`、`IdempotencyInterceptor`、`IdempotencyService`、`IdempotencyRecordRepository`）。表 `idempotency_records` 歸本規範；DDL 隨 `V20261122_01` 建立。`IdempotencyRecordRepository` 只准本套件依賴（ArchUnit）；任何模組可依賴 `IdempotencyService` 與 `@Idempotent`。
 - **宣告**：冪等端點在 controller 方法上標 `@Idempotent`，不維護寫死的端點清單。範圍 = （token 使用者, HTTP method + 路由樣板, key）；有效期 `IDEMPOTENCY_KEY_TTL_HOURS`（baseline §5）。`@Idempotent` 端點缺 key → 400 `VALIDATION_FAILED`（`field=Idempotency-Key`，判斷順序第 6 步，baseline §3.7）。
 - **讀 body**：`IdempotencyBodyCachingFilter` 在 handler mapping 前執行、看不到 `@Idempotent`，以 `Content-Length` 判斷，**絕不讀超過上限的串流**：(a) 帶 `Idempotency-Key`、Content-Type 為 JSON、且 `Content-Length` 存在且 ≤ 64 KB → 讀成 byte[] 並包成可重讀 wrapper；(b) `Content-Length` > 64 KB → 不讀、不包裝，只設 request attribute `idempotency.bodyTooLarge`；(c) 無 `Content-Length`（chunked）→ 最多讀 64 KB + 1 位元組，未超過則照 (a)，超過則以「已讀前綴 + 剩餘原串流」的 wrapper 交回（非冪等 handler 仍拿到完整 body）並設同一 attribute。`IdempotencyInterceptor` 確認 handler 有 `@Idempotent` 後：有 `bodyTooLarge` → 400 `VALIDATION_FAILED`；實際帶 body 且 Content-Type 既不是 JSON 也不是 multipart → 400 `VALIDATION_FAILED`（`field=Content-Type`），不讀 body；沒有 body 且沒有 Content-Type 的請求（例：E22 / E23 / E25）視為 `{}`；`bodyTooLarge` 回 400 `field=body` 並帶 `maxBytes`。64 KB 上限與 (a)–(c) 只適用 JSON，multipart 不套用（上限由 multipart 全域設定管）；multipart 由 `MultipartFile` 重讀。未帶 header 的請求完全不經處理。
 - **request hash**：SHA-256（路由樣板 + 已解析路徑變數 + 正規化 JSON；multipart = 各欄位值依名稱排序 + 檔案 SHA-256）。JSON 正規化：解析成樹、物件 key 依碼位排序、數字以十進位字串（整數不帶小數點）、字串不 trim、緊湊輸出、空 body 視為 `{}`。**極端指數例外**（使用者 2026-11-22 決定）：非整數數字的 `BigDecimal` scale 超過 ±1000（例 `1e999999999`）時改以科學記號（`BigDecimal.toString()`）輸出，不展開成十進位字串，避免展開十億位數造成 CPU / 記憶體 DoS；輸出仍具決定性（同值同 hash），該請求之後由欄位驗證（§2.8 `AmountRules`）回 400。實作 `IdempotencyRequestHasher`（`PLAIN_SCALE_LIMIT = 1000`）。
 - **三段式**：段 0 `IdempotencyInterceptor` 回放（`COMPLETED`、未過期、同 hash → 回放第一次狀態碼與 body；在 `@PreAuthorize` 之前）；段 1 `IdempotencyService.claim`（自行開短交易，傳播 `NEVER`）：`INSERT ... ON CONFLICT`，每次認領或接手換新 `claim_token`，衝突時 hash 不同 → 422 `IDEMPOTENCY_KEY_REUSED`、處理中（`locked_until` 30 秒內）→ 409 `IDEMPOTENCY_IN_PROGRESS`、逾時 → 條件式 UPDATE 接手；段 0 之後、認領前同 hash 紀錄恰好變 `COMPLETED` → 409 `IDEMPOTENCY_IN_PROGRESS`（客戶端同 key 重試即走回放）；段 2 交易外 I/O（如上傳）；段 3 `IdempotencyService.complete`（`MANDATORY`，在呼叫端的業務交易內，**不要求持有任何業務鎖**）：`UPDATE ... WHERE id AND status='PROCESSING' AND claim_token=:mine`，0 列 → 回滾並回 409 `IDEMPOTENCY_IN_PROGRESS`；失敗 `IdempotencyService.fail`（自行開短交易，`NEVER`，同樣比對 token）：可記錄的業務錯誤（409 / 422，不含 `ORDER_BUSY`、`IDEMPOTENCY_IN_PROGRESS`）→ `COMPLETED` 存錯誤回應；5xx、`ORDER_BUSY`、儲存服務失敗 → 刪紀錄；被接手 → 不動。
 - **回應 body** 不含簽名網址等時效性資料；每個請求同一時間只佔 1 條連線（不用 `REQUIRES_NEW`）。
+- **查詢進行中認領**（2026-12-10，SD-TRUST §2.4、§6.4 KC2）：`IdempotencyService.hasActiveClaim(UUID userId, String routeTemplate)` → `boolean`；條件 `status='PROCESSING' AND locked_until > now`（`now` 取注入 `Clock`），範圍 = 該使用者在該「HTTP method + 路由樣板」下的任一 key；傳播 `SUPPORTS`、單次查詢、唯讀。用途：孤兒物件清除排程判斷「上傳後尚未提交的請求」是否仍在進行（例 KC2 以 `POST /api/sitter/kyc/submissions` 查詢）。刻意用 `locked_until > now` 而非只看 `PROCESSING`：程序崩潰留下的 `PROCESSING` 紀錄在鎖定到期後即不再保護。`IdempotencyRecordRepository` 仍只准本套件依賴，其他模組只能經此方法查詢。
 
 ### 2.5 實體基底（2026-11-22）
 - **重建模組不得使用舊 `BaseEntity`**（含 `is_deleted`、`@CreatedBy` / `@LastModifiedBy`）。舊 `BaseEntity` 只留給尚未重建的模組，重建時移除。
@@ -63,6 +64,7 @@
 - **`message` 不得帶例外原文**（NFR-003 SEC-LOG-2）：錯誤 body 只有上列 5 欄；`message` 只能是固定文案——本專案 `application/exception/*Exception` 建構時傳入的業務文案可用，**框架、JDK、JDBC、Jackson、第三方程式庫例外的 `getMessage()` 一律不得出現在回應**（不得拼接、不得原樣回傳），也不得含堆疊、例外類別名、SQL、約束名、表名、檔案路徑、主機名。細節只進 ERROR / WARN log（帶 traceId）。現況違反處（實作清單）：`GlobalExceptionHandler` 對 `AuthenticationException` 拼接 `ex.getMessage()`、`IllegalArgumentException` / `IllegalStateException` 直接回 `ex.getMessage()`（BCrypt 超過 72 bytes 的例外訊息會原樣外洩），改為 400 `VALIDATION_FAILED` / 500 `INTERNAL_ERROR` 固定文案；未重建模組的 `DataIntegrityViolationException` 400 `DATA_ERROR` 維持固定文案。**過渡例外 `LegacyBusinessException`**（使用者 2026-11-22 決定）：未重建的帳號（`AuthService`、`AuthController`、`WebAuthnService`）、毛孩（`PetService`）、門禁（`GatekeeperService`）模組原以 JDK `IllegalArgumentException` / `IllegalStateException` 表達業務錯誤並回傳其訊息；`GlobalExceptionHandler` 改為對這兩個 JDK 例外回固定文案後，這些呼叫點改拋本專案 `application/exception/LegacyBusinessException`（`invalidParameter` → 400 `INVALID_PARAMETER`、`stateConflict` → 409 `STATE_CONFLICT`），沿用原錯誤碼與原業務文案，對前端行為不變；屬本專案例外，建構時傳入的業務文案可用。各模組重建時改用模組自己的例外，最後一個模組重建完即刪除本類別。IT `ErrorResponseLeakIntegrationTest` 觸發：(a) 訊息含 `SELECT` 的未處理 RuntimeException、(b) SQLSTATE 23514、(c) 不合法 JSON、(d) `AuthenticationException`、(e) `IllegalArgumentException`、(f) 73 bytes 密碼，回應 body 皆不含原例外訊息、約束名與 Jackson 解析訊息。
 - **429 `RATE_LIMITED`**（NFR-003 CQ-28；跨模組碼，baseline §3.7 待 U-5 回寫）：由 §2.8 的限流 filter 直接寫出（不經 `GlobalExceptionHandler`、不列入 baseline 判斷順序），body 同上格式，必帶 `Retry-After`（整數秒，≥ 1）。CORS `exposedHeaders` 已含 `Retry-After`（§3.5）。
 - **鎖與資料完整性**（只在重建模組的 advice 基底 `AbstractModuleExceptionHandler` 生效；未重建模組維持舊對映，重建時改繼承基底）：SQLSTATE 55P03 / 40P01（含 Spring 轉換後的 `CannotAcquireLockException`、`PessimisticLockingFailureException`、`DeadlockLoserDataAccessException`）與 `@Version` 衝突 → 409 `ORDER_BUSY` + `Retry-After: 1`。`DataIntegrityViolationException` **只有 SQLSTATE 23505**（unique violation，含 commit 時的延遲唯一約束）可對映 409（依約束名對應模組碼，未列名者 `ORDER_BUSY`）；23514 / 23502 / 23503 等確定性錯誤一律 500 `INTERNAL_ERROR` 並記 ERROR log，不得對映為可重試碼。
+- **不支援的 HTTP 方法（建議，2026-12-10 列入，未實作）**：`HttpRequestMethodNotSupportedException` 目前未明確對映，路由存在但方法不符的請求可能落入「未處理例外 → 500」。建議 `GlobalExceptionHandler` 對映 405 並帶 `Allow` 標頭；baseline §3.7 尚無對應錯誤碼，新增碼（例 `METHOD_NOT_ALLOWED`）需先回寫 baseline，未回寫前不實作。SD-TRUST 已以路由設計避開（決策 16：K2 用 `/api/sitter/kyc/me`，`/api/sitter/kyc` 本身不映射，舊端點一律 404），不依賴本項。
 - **欄位驗證時點**：需遵守 baseline §3.7 判斷順序的端點，Request DTO 不掛 `@Valid`、必填 header 宣告為非必填，改由 Service 在第 6 步驗證；金額欄以 `BigDecimal` 接收並驗證為整數。
 
 ### 2.7 文字欄位的空白與字數（2026-11-22）
@@ -119,7 +121,7 @@
 ### 3.4 身分一律取自 token（防 BOLA，2026-10-25 fix-batch11）
 - **規範**：「呼叫者是誰」一律以 `TokenContext.getUserId()`（`JwtAuthenticationFilter` 從 JWT `userId` claim 寫入）取得，並在 controller 掛 `@PreAuthorize("hasRole(...)")` 限定角色。**禁止**以 `@RequestParam` / `@PathVariable` / `@RequestBody` 接收「代表呼叫者自己」的身分欄位（`sitterId`、`ownerId`、`userId`、`requesterId`…）再拿它去比對資源歸屬——這些 UUID 會出現在 API 回應（訂單詳情、公開頁），任何已登入者都拿得到。
 - **資源歸屬檢查**：Service 層以 token 身分比對資源擁有者（例：`order.sitter.id == token.userId`），找得到資源但不屬於呼叫者 → `AccessDeniedException` → **403**；資源不存在 → **404**（2026-11-21 依 baseline §1.2 統一，原為 400 / 404）。不可用 `findByIdAndXxxId` 查不到就一律 400，否則分不出越權。
-- **允許的例外**（參數是「操作對象」而非「呼叫者」）：公開查詢（`GET /api/sitters/{sitterId}/plans|questions`、`GET /api/sitter/profile/{sitterId}`）、對象型參數（收藏 / 黑名單 / 轉介的目標 `sitterId` / `ownerId`）、ADMIN 專用端點、配對型路徑（`/api/care-notes/{sitterId}/{ownerId}`、`/api/care-media/{sitterId}/{ownerId}`：其中之一必須等於 token 身分，寫入端點限 `sitterId == token`，且雙方須有過任何狀態的訂單，SD-021 §1.3）。
+- **允許的例外**（參數是「操作對象」而非「呼叫者」）：公開查詢（`GET /api/sitters/{sitterId}/plans|questions|booking-context|profile`；2026-12-10 起公開檔案為 SD-SUPPLY SP5 `GET /api/sitters/{sitterId}/profile`，取代舊 `GET /api/sitter/profile/{sitterId}`）、對象型參數（收藏 / 黑名單 / 轉介的目標 `sitterId` / `ownerId`）、ADMIN 專用端點、配對型路徑（`/api/care-notes/{sitterId}/{ownerId}`、`/api/care-media/{sitterId}/{ownerId}`：其中之一必須等於 token 身分，寫入端點限 `sitterId == token`，且雙方須有過任何狀態的訂單，SD-021 §1.3）。
 - **部署相容**：移除身分參數時，後端不宣告該參數即可——Spring 對未宣告的 query param / Jackson 對未知 JSON 欄位（`FAIL_ON_UNKNOWN_PROPERTIES=false`）都直接忽略，舊前端在「後端已部署、前端未部署」的空窗期仍可運作。部署順序：先後端再前端。
 - **已套用的端點（fix-batch11）**：`POST /api/orders/{id}/confirm|quote|reject`（SITTER）、`/complete|/dispute`（OWNER）——原本 `@RequestParam sitterId/ownerId`；`POST /api/orders/booking`（OWNER）——原本 body `ownerId`。2026-10-25 全 controller 掃描（23 支）後，其餘端點的呼叫者身分都已取自 token；仍收 `sitterId` / `ownerId` 的只剩上列「允許的例外」（`/api/sitter/trust-circle/referral-candidates?ownerId=` 與 `CreateReferralRequest.ownerId` 是 PRD-010 D 主動分享的通知對象）。
 - **沒有身分時 → 401（2026-10-25 fix-batch12 J2）**：`TokenContext.getUserId()` 沒有身分（未帶 token、或 JWT 缺 `userId` claim）時拋 `AuthenticationCredentialsNotFoundException` → `GlobalExceptionHandler` 回 **401**，所有 profile 皆同（過去回全 0 的 dummy UUID，讓 permitAll 路徑 `/api/auth/switch-role|deactivate|logout-all-devices` 與漏掛 `@PreAuthorize` 的端點靜默以 0000 身分執行）。匿名可用、身分可選的端點（公開頁、WebAuthn、auditing、`PlanGatingAspect` 的 fallback）改用 `tryGetUserId()`。內部排程（`/api/internal/**`、`@Scheduled`）不經 `TokenContext.getUserId()`。迴歸：`TokenContextTest`、`TokenContextNoIdentityProdProfileTest`（prod profile）。
@@ -135,7 +137,7 @@
 | GET | `/api/sitters/*/plans` | 公開方案 |
 | GET | `/api/sitters/*/questions` | 公開問卷題目 |
 | GET | `/api/sitters/*/booking-context` | SD-ORDER E31（帶 token 時仍解析身分） |
-| GET | `/api/sitter/profile/*` | 保母公開頁 |
+| GET | `/api/sitters/*/profile` | SD-SUPPLY SP5 保母公開檔案（帶 token 時仍解析身分；2026-12-10 取代 `GET /api/sitter/profile/*`） |
 | POST | `/api/auth/login` | 密碼登入 |
 | POST | `/api/auth/register` | 註冊（寄 OTP） |
 | POST | `/api/auth/register/verify-otp` | 驗證 OTP |
@@ -150,11 +152,12 @@
 | GET | `/actuator/health` | 健康檢查（§6.3） |
 | 任何 | `/error` | 容器錯誤轉發 |
 | PUT | `/local-storage/**` | **只限 local profile**（SD-FULFILL §8.2） |
+| GET | `/local-media/public/**` | **只限 local profile**（`LOCAL_ONLY`）：本機公開物件（保母頭像）以 img 標籤載入、不帶 `Authorization`；`/local-media/` 其他路徑（私有檔案）仍需登入（SD-SUPPLY §8.1，2026-12-10） |
 | GET | `/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**` | **只限非 prod profile**（§6.2） |
 
   SD-IDENTITY 撰寫時若新增或改名匿名 auth 端點（例：ADMIN 註冊連結，NFR-003 CQ-11），同步改本表。`/api/internal/**` 不在白名單，由 `InternalSecretFilter` 認證（§3.7）。
 - **URL 層**：`SecurityConfig` **不得**對整個 `/api/auth/**` 設 `permitAll()`，只逐條放行上表路由；需要身分的 auth 端點（`POST /api/auth/switch-role`、`/deactivate`、`/logout-all-devices`、`/api/auth/webauthn/register/options`、`/register/verify`、`GET /api/auth/webauthn/credentials`、`DELETE /api/auth/webauthn/credentials/*`、日後的改密碼）落入 `anyRequest().authenticated()`，匿名請求由 `authenticationEntryPoint` 回 401 `UNAUTHENTICATED`，不會走到方法層 `@PreAuthorize`（否則會被 §2.6 對映成 403 `ROLE_MISMATCH`）。
-- **AU `EndpointAccessRuleArchTest`**：掃描所有 controller handler，不在上表、不在 `/api/internal/**` 者必須掛 `@PreAuthorize`（類別或方法層），且表達式不得為 `permitAll()`；`SecurityConfig` 內 `permitAll()` 的 matcher 集合必須等於上表（以常數表 `AnonymousEndpoints` 為單一來源，`SecurityConfig` 與 AU 都讀它）。
+- **AU `EndpointAccessRuleArchTest`**：掃描所有 controller handler，不在上表、不在 `/api/internal/**` 者必須掛 `@PreAuthorize`（類別或方法層），且表達式不得為 `permitAll()`；`SecurityConfig` 內 `permitAll()` 的 matcher 集合必須等於上表（以常數表 `AnonymousEndpoints` 為單一來源，`SecurityConfig` 與 AU 都讀它；本表增刪時同步該類別註解中的條數，2026-12-10 起含 `GET /api/sitters/*/profile` 與 local 限定 `GET /local-media/public/**`）。
 - **IT `AnonymousAccessIntegrationTest`**：自 `RequestMappingHandlerMapping` 列舉所有 handler，以匿名請求逐一呼叫，不在白名單者必須 401 `UNAUTHENTICATED`；需要身分的 auth 端點匿名 → 401（不是 403）。
 
 ### 3.5 API 回應資安標頭與 CORS（2026-11-22，NFR-003 SEC-WEB-3、SEC-WEB-4）
@@ -200,6 +203,7 @@
 - **路徑格式**：`/{bucket}/{plan_tier}/{date}/{order_id}/{file_uuid}`。
 - **不可變原則 (Immutability)**：檔案寫入 GCS 後路徑即凍結。若發生方案變更（升/降級），**不進行檔案搬移**。
 - **自動清理**：配合 `PRD-013`，利用 GCS Lifecycle Management 根據路徑前綴自動刪檔。**Lifecycle 規則只能匹配媒體前綴（`/{bucket}/{plan_tier}/...`），`payment-proofs/`、`refund-proofs/`、`kyc/`、`care_media/` 必須排除**（財務憑證與證件永久保存，baseline §5）。真正的存取權限與「已過期」顯示由 DB 欄位控管。
+- **`MediaStorageService` 共用契約補充**（2026-12-10，SD-TRUST §2.4、§5.2、§6.4）：(1) `listObjects(prefix)` 回傳每個物件的物件鍵與**建立時間**（GCS `timeCreated`，`OffsetDateTime`），供孤兒清除排程以年齡門檻篩選（例 KC2 排除 24 小時內建立者）；(2) `generateSignedUrl(key, ttl, contentType, disposition)` 可指定 `response-content-disposition`（`inline` / `attachment`），連同 `response-content-type` 寫入 V4 簽名；正常物件用判定格式 + `inline`（NFR-003 U-7），格式未知的舊物件用 `application/octet-stream` + `attachment`（NFR-003 SEC-FILE-3 [3] 例外）。local 實作（`LocalMediaStorageServiceImpl`）同介面；整合測試替身須能回傳指定的建立時間。保母頭像不走本介面，改用 SD-SUPPLY `PublicObjectStorage`（公開 bucket，§8.1）。
 - **永久儲存路徑例外**：涉及長期客戶關係之檔案（如 PRD-021 照護媒體庫），必須使用獨立的 `/{bucket}/care_media/{sitter_id}_{client_id}/` 路徑，絕對禁止寫入帶有生命週期週期前綴的資料夾，以免遭排程誤刪。
 
 ### 4.2 快照機制 (Snapshot Pattern)
@@ -282,3 +286,4 @@
 | 2026-11-22 | §2.4 補空 body 視為 `{}`、64 KB 只限 JSON、認領前已完成回 409、錯誤欄位名；§2.6 補 traceId 來源、鎖 / 完整性對映只限重建模組；§2.7 空白定義加 U+00A0 | A 階段實作回饋，使用者 2026-11-22 核准 |
 | 2026-11-22 | 實作審查回饋（狀態維持 Approved）：§2.8 非冪等 body 上限註明排除 local profile `PUT /local-storage/**` 直傳路徑 | code review（local 上傳 > 1 MB 被擋） |
 | 2026-12-06 | 依賴升級（狀態不變）：§1.2 Backend 改 Spring Boot 4.1.x（4.1.3；Flyway 12.4、Hibernate 7.4、Spring Security 7.1），支援期註記已升 4.1.3 | Boot 4.0 開源支援 2026-12-31 結束，使用者同意升級 |
+| 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.4 新增 `IdempotencyService.hasActiveClaim(userId, routeTemplate)`（`status='PROCESSING' AND locked_until > now`），註記 KYC 不再使用 `LegacyIdempotencyService`；§2.6 補 `HttpRequestMethodNotSupportedException` → 405 對映的建議（未實作，需先回寫 baseline 錯誤碼）；§3.4 允許的例外與 §3.4.1 匿名白名單 `GET /api/sitter/profile/*` 改 `GET /api/sitters/*/profile`、新增 local 限定 `GET /local-media/public/**`，`AnonymousEndpoints` 註解條數同步；§4.1 `MediaStorageService.listObjects` 回傳含建立時間、`generateSignedUrl` 可指定 `response-content-disposition` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-GLOBAL-SPEC 列、SD-SUPPLY R-3） |
