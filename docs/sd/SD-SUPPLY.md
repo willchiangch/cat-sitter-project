@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-018（Approved 2026-12-07，含 AC-1.2 情境 4 核准後小修）。`00-SD-PLAN.md` §0 另把 PRD-003、004、019、025 歸本 SD；該四張 PRD 核准後以修訂方式增補，本版不設計，現行程式為過渡實作 |
 | 擁有的 Table | 本版新增 / 接手：`sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`（沿用既有表）、`forbidden_keyword_audits`。過渡期暫留、待收縮遷移刪除：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible`、`sitter_tags`、`sitter_service_areas`（§5.2）。`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，本 SD 只移除讀取（§5.2）；`profiles.version` 本 SD 不使用（去留由 SD-IDENTITY 決定）。`service_plans`、問卷、收款帳號、我的最愛待對應 PRD 增補時列入 |
@@ -888,6 +888,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-07 | 建立（Draft）：依 Approved PRD-018（23 條 AC）設計公開檔案 / 標籤 / 服務區域 / 頭像 / 公開隱藏 / 敏感詞；新表 `sitter_public_profiles` 等五張、擴張與收縮遷移；SP1–SP6、SK1–SK3、SC1、ST1–ST2；公開讀取共用 SD-ORDER E31 判斷（新介面 `SitterBookabilityQuery`）；移除 `isOpen` / `gated`；Text Clamp 5 行；TS 代號對照；舊路由 `/sitter/:sitterId/profile` 轉址 `/booking/:sitterId`、預約頁停權後保留內容並重抓 E31（使用者 2026-12-07 決定，列 SD-ORDER 修訂 R-2） | PRD-018 核准；TS-018 / TS-JOURNEY-05 撰寫回饋 |
 | 2026-12-07 | 第 1 輪審查修訂（`docs/reviews/SD-SUPPLY.review.md`）：B1 版號改 `V20261207_20` / `_21`；B2 收縮遷移不刪 `is_open`（歸 SD-TRUST）並寫明順序；B3 正規化後為空的詞跳過 + 測試 + 上線前唯讀核對（D-15）；I1 SC1 改 `58 4 * * *`、路徑 `/cron/storage/avatar-orphans`、納入 `LocalCronSimulator`；I2 補 `findDisplayName`、DN-1 退回規則、統一 `SitterAccountQuery.isActiveSitter`；I3 `SitterPublicProfileServiceImpl` / `FavoriteSitterService` / `ReferralService` 歸本 SD、轉介條件 §2.5；I4 已決事項寫回 §11.2、R 清單重寫、新增 R-12 / R-13；I5 `KeywordNormalizer` 加 Cf / Mn，`TagDedupKey` 不加；I6 頭像 JPEG 0.9 / 1024、邊界值以 API 驗；I7 切換鈕 `role=switch` / `aria-checked` / `data-visibility`；I8 Text Clamp 測試分工；S1–S14 採納（S8 採最小方案、S15 列殘餘風險、S16 併入 CQ-2）；SitterStandingQuery 改依 SD-TRUST 五值 / `kycPassed()` | 審查回饋；使用者 2026-12-07 決定 |
 | 2026-12-07 | 第 2 輪審查修訂（`docs/reviews/SD-SUPPLY.review.md`，R2-B1、R2-B2、R2-I1、R2-S1–S4 全數處理，與 SD-TRUST 同批）：版號改為 SD-TRUST contract `V20261207_30`、本 SD `_20` / `_21` 不變，新增版號通則「contract 版號必須大於第一次發布已套用的最大版號」（§5.1、§5.2、§8.3），回填改以 `(to_jsonb(p) ->> 'is_open')::boolean` 防禦讀取，新增 `SupplyMigrationIntegrationTest`；DN-1 保留 `findDisplayName(s)` 只回公開名稱，完整退回唯一實作指定為 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（SD-TRUST 改依賴它），刪除「避免循環依賴」理由，新增 `SitterDisplayNameFallbackIntegrationTest`；新增 R-8c TS-JOURNEY-01 步驟 6.5 / 8 與備註；R-1 列完整六個方法；R-7 補 NFR-003 G-15 頭像部分；R-9 改已對齊、R-12 改已完成；§2.5、§8.4 的 SD-TRUST M9 引用改為 M8；§2.4.2 SD-IDENTITY 列移除過時的 `SitterProfileQuery.exists` 說法；R-5(3) 與 §9.5 錯誤碼文案歸屬定案（與 SD-TRUST 一致）。狀態維持 Draft | SD-SUPPLY 審查第 2 輪 |

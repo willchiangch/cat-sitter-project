@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-017（Approved 2026-12-07）。`00-SD-PLAN.md` §0 另列 PRD-010（信任圈 / 轉介）、PRD-020（ADMIN 後台）歸本 SD，兩者仍 Draft，核准後再併入本文件；本版只設計 PRD-017 |
 | 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
@@ -991,6 +991,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-07 | 建立：依 Approved PRD-017（AC 23 條）設計 KYC 狀態機、`kyc_standings` / `kyc_records` / `kyc_audit_logs`、expand / contract 遷移、K1–K9、KT1–KT3、KC1–KC2、通知與稽核、前端路由與 testid；定案 TS-017 佔位符與 Q-1 ~ Q-8；寫回使用者 2026-12-07 決定（飼主通知顯示名稱、無紀錄 VERIFIED 可停權）。狀態 Draft | PRD-017 核准（使用者 2026-12-07） |
 | 2026-12-07 | 依 `docs/reviews/SD-TRUST.review.md` 第 1 輪修訂（B1–B2、I1–I9、S1–S13 全數處理）：Flyway 版號寫死 `V20261207_10` / `_11`（SD-SUPPLY `_20` / `_21`）；`profiles.is_open` 只由本 SD contract 刪、`IF EXISTS`、補 SD-SUPPLY 前置；回填改為依最新紀錄推導（排序鍵、`is_deleted`、小寫副檔名），唯一索引改為排除已取代紀錄；新增 §5.1.1 可重跑重新同步與 T-D4 修復步驟、T-D1 接受 KYC 頁空窗；依賴改 `SitterAccountQuery.isActiveSitter`、`PublicProfileQuery.findDisplayName`（退回規則歸 SD-SUPPLY）；M8 / M9 改寫歸 SD-SUPPLY；KC2 判斷順序與 GLOBAL `hasActiveClaim`；K2 改為 `/api/sitter/kyc/me` 讓舊端點一致 404；C11 `?recipientUserId=`；TS 重新編碼對照、mock K9、`KycSummaryIntegrationTest`；停權約束拆兩條、舊資料簽名 `octet-stream`、KC1 排序、cleanup FK 防線、測試夾具 M25、bucket ACL 核對；CQ-1、3–9、11 改已決，CQ-12 刪除，新增 CQ-13；新增 §14 需同步修訂清單。狀態維持 Draft | SD-TRUST 審查第 1 輪；使用者 2026-12-07 決定；與 SD-SUPPLY 協調 |
 | 2026-12-07 | 依 `docs/reviews/SD-TRUST.review.md` 第 2 輪修訂（R2-B1、R2-B2、R2-I1、R2-I2、R2-S1–S4 全數處理，與 SD-SUPPLY 同批）：contract 改 `V20261207_30`，版號規則改為「contract 必須大於第一次發布已套用的最大版號」（§5.1、§5.3、T-D1、CQ-8 / CQ-9、決策 21），補「從空 DB 跑完全部遷移」測試；飼主停權通知顯示名稱改依賴 SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回的唯一實作），不再呼叫 `PublicProfileQuery.findDisplayName`（§2.2、§2.4、§4.3、§7.2、§10.4、CQ-4），補三案例測試；§5.1.1 新增規則 (d) 同步 `account_closed_at`、§2.3.2 寫明註銷來源與不變式、K3 防線（決策 22）、T-D4 檢查加 (d)；KT1 不檢查 `isActiveSitter`；M8 轉介條件改引用 SD-SUPPLY §2.5；`profiles.version` 說法改為「去留由 SD-IDENTITY 決定」；§8.1 改登記 D5；§9.2 錯誤碼文案歸屬；§14 補 SD-ORDER D5、SD-FRONTEND-SPEC、PRD-017 列並改寫 SD-SUPPLY、SD-IDENTITY 列；CQ-13 改已決。狀態維持 Draft | SD-TRUST 審查第 2 輪；使用者 2026-12-07 決定（CQ-13 採預設） |
