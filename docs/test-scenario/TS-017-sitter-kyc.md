@@ -4,14 +4,14 @@
 |------|------|
 | 狀態 | Draft |
 | 對應 PRD | PRD-017（Approved 2026-12-07）；前置資料與跨卡斷言另用到 PRD-005（E31 `bookability`、送單 403）、PRD-006（停權時報價 403）、PRD-008（停權不擋開始行程）、PRD-018（公開 / 隱藏設定）、PRD-003（AC-1.7 儲存方案）、PRD-001（角色切換）、PRD-014（通知偏好）、PRD-000（AC-3.7 帳號註銷，PRD-000 仍 Draft） |
-| 對應 SD | SD-TRUST（**尚未撰寫**：KYC 端點路徑、testid、內部測試端點一律以 §0.2、§0.3、§0.4 的佔位符表示，清單見 §5.1）；SD-ORDER E1、E2、E3、E6、E31、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）；SD-FULFILL F1、F2、F3、FT1；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
+| 對應 SD | SD-TRUST（Approved 2026-12-10：K1–K9、KT1–KT3、KC1–KC2、§9 testid、§10.3 佔位符對照、§10.4 待釐清答覆）；SD-SUPPLY（Approved 2026-12-10：SP1、SP5）；SD-ORDER E1、E2、E3、E6、E31、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）、C11（`?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布）；SD-FULFILL F1、F2、F3、FT1；SD-003（現行 `POST /api/sitter/plans`）；SD-001（`POST /api/auth/switch-role`）；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端）：提交、審核、停權、權限、冪等、併發、證件存取、排程刪除（§2.1–§2.4）；模組（mock 後端，`assertNoUnmockedApi`）：只驗單一畫面文案與前端錯誤處理（§2.5）；故障注入與秒級邊界由後端整合測試覆蓋（§4） |
 | 自動化路徑 | `frontend/e2e/journeys/sitter-kyc.spec.ts`（§2.1–§2.3）；`frontend/e2e/journeys/sitter-kyc-retention.spec.ts`（§2.4）；`frontend/e2e/sitter-kyc-ui.spec.ts`（§2.5，mock） |
 | 自動化狀態 | ⬜ 未自動化 |
 
-> 取代舊版 TS-017（依舊 AC-1 ~ AC-6、`gated` / `isOpen` / 「保母休息中」斷言，PRD-017 §9.1 X-6）。TS 只依 PRD-017、DOMAIN-BASELINE 與既有 Approved SD 撰寫，**未參考程式碼**。
+> 取代舊版 TS-017（依舊 AC-1 ~ AC-6、`gated` / `isOpen` / 「保母休息中」斷言，PRD-017 §9.1 X-6）。TS 只依 PRD-017、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**。
 > PRD-017 卡首規定以「AC-x.y-情境 n」逐列對應，本 TS 的 AC 欄照此寫法。
-> SD-TRUST 未出前，凡 PRD 未命名的路徑、testid、內部端點都不自行命名，用 `K1`、`TID-1`、`KT1` 這類代號；SD-TRUST 核准後由 e2e-author 依 §5.1 對照表替換，不改步驟語意。
+> 2026-12-10 起，原佔位符（`TID-*`、`S1`、`S2`、`RS`、`KC-EMAIL`）已依 SD-TRUST §10.3、SD-SUPPLY §10.3 換成定案 testid / 路徑；`K1`–`K9`、`KT1`–`KT3`、`KC1`–`KC2` 已是 SD-TRUST 的正式端點代號（與 SD-ORDER 的 E1、E31 同一用法），路徑見 §0.2、§0.3。
 
 ---
 
@@ -28,53 +28,79 @@
 | 空白 | 「空白」依 SD-GLOBAL-SPEC §2.7 `strip()`（含全形空白 U+3000） |
 | 字數 | 一律以 Unicode code point 計（BR-5）；`🐱` 算 1 |
 | 「回應一致」 | 比對 `code`、`message`、`payload` 全部鍵與值，排除 `traceId`、`timestamp` |
-| 站內通知文案查法 | 通知類型、`mandatory`、`emailStatus` 以 `KT1` 斷言；標題 / 內文 / 連結由收件者以自己的 token 呼叫站內通知清單 `N1` 核對 |
-| `emailStatus` | 值域沿用 SD-ORDER §10.4：測試帳號應寄者為 `SUPPRESSED_TEST`、偏好關閉為 `SKIPPED_PREFERENCE` |
+| 站內通知文案查法 | 通知 `type`、`mandatory`、`emailStatus`、`linkPath` 以 `KT1.notifications` 斷言；標題 / 內文 / 連結由收件者以自己的 token 呼叫站內通知清單 `N1` 核對 |
+| `emailStatus` | 值域沿用 SD-ORDER §10.4：測試帳號應寄者為 `SUPPRESSED_TEST`、偏好關閉為 `SKIPPED_PREFERENCE`。**讀 `KT1.notifications[].emailStatus` 前，必須先對該收件者呼叫一次 C11 `POST /api/internal/cron/notifications/email-dispatch?recipientUserId={收件者 userId}`**（SD-TRUST §7.2、§10.2；未呼叫前為 `PENDING`） |
 | 計數基準 | 「稽核 +n」「通知 +n」= 該步驟前後各讀一次 `KT1` 的差值，不依賴絕對值 |
+| 前端重新編碼 | 經畫面上傳的檔案會依 SD-FRONTEND-SPEC §2.7 重新編碼（SD-TRUST §9.2），送出的 bytes ≠ fixture。需要比對 bytes 或冪等回放的步驟，一律用攔截到的 K1 request 原文，或改以 API 直接送 fixture（SD-TRUST §10.3） |
 
-### 0.2 業務端點代號（路徑待 SD-TRUST 定）
+### 0.2 業務端點（SD-TRUST §6.2 定案）
 
-| 代號 | 業務動作（PRD-017 §3、§9） | 呼叫者 | 備註 |
-|------|--------------------------|-------|------|
-| `K1` | 保母提交 KYC | SITTER | multipart，欄位 `idCardFront`、`selfie`；標頭 `Idempotency-Key`；201 body `recordId`、`kycStatus`、`submittedAt` |
-| `K2` | 保母查詢本人狀態與最新紀錄 | SITTER | 無任何 id 參數；回 `kycStatus`、最新紀錄（`recordId`、紀錄狀態、`submittedAt`、`rejectReason`、`suspendReason`）、兩張簽名網址 |
-| `K3` | ADMIN 待審清單 | ADMIN | `page`、`size`（預設 20、上限 100） |
-| `K4` | ADMIN 依 `sitterId` 查詢認證狀態與最新紀錄 | ADMIN | 只回最新一筆 |
-| `K5` | ADMIN 依 `recordId` 核准 | ADMIN | 不收 `Idempotency-Key` |
-| `K6` | ADMIN 依 `recordId` 退件 | ADMIN | body `rejectReason` |
-| `K7` | ADMIN 依 `sitterId` 停權 | ADMIN | body `suspendReason` |
-| `K8` | ADMIN 依 `sitterId` 解除停權 | ADMIN | body `unsuspendReason`（PRD 註明欄位名為建議值） |
-| `S1` | 保母新增方案（PRD-003） | SITTER | 路徑待 SD-SUPPLY 定 |
-| `S2` | 保母讀取自己的公開 / 隱藏設定（PRD-018） | SITTER | 路徑待 SD-SUPPLY 定 |
-| `N1` | 站內通知清單 | 收件者本人 | SD-014 §4.1 `GET /api/notifications?role=…`；SD-NOTIFY 重建後以其契約為準 |
-| `RS` | 角色切換（PRD-001） | 雙角色帳號 | 畫面 `btn-role-toggle`；API 路徑待 SD-IDENTITY 定 |
+| 代號 | 定案路徑 | 呼叫者 | 備註 |
+|------|---------|-------|------|
+| `K1` | `POST /api/sitter/kyc/submissions` | SITTER | multipart part `idCardFront`、`selfie`；標頭 `Idempotency-Key`；201 body `recordId`、`kycStatus`、`submittedAt` |
+| `K2` | `GET /api/sitter/kyc/me` | SITTER | 不宣告任何 id 參數（多帶忽略）；回 `kycStatus`、`suspendReason`（只在 `SUSPENDED`）、`latestRecord`（`recordId`、`status`、`submittedAt`、`rejectReason`、`files.idCardFront.url` / `files.selfie.url`、`filesUrlExpiresAt`）；從未提交時 `latestRecord` **不輸出** |
+| `K9` | `GET /api/sitter/kyc/summary` | SITTER | `kycStatus`、`rejectReason`（最新紀錄 `REJECTED` 時）、`suspendReason`（`SUSPENDED` 時）；不含網址。保母端每頁的 `AppHeader` 橫幅（`sitter-kyc-banner`）都會呼叫 |
+| `K3` | `GET /api/admin/kyc/pending?page=&size=` | ADMIN | `content[].recordId` / `sitterId` / `email` / `fullName` / `submittedAt`、`page`、`size`（預設 20、上限 100）、`totalElements` |
+| `K4` | `GET /api/admin/kyc/sitters/{sitterId}` | ADMIN | 只回最新一筆；`latestRecord.recordId` 即「取最新 recordId」 |
+| `K5` | `POST /api/admin/kyc/records/{recordId}/approve` | ADMIN | 無 body；不收 `Idempotency-Key` |
+| `K6` | `POST /api/admin/kyc/records/{recordId}/reject` | ADMIN | body `rejectReason` |
+| `K7` | `POST /api/admin/kyc/sitters/{sitterId}/suspend` | ADMIN | body `suspendReason` |
+| `K8` | `POST /api/admin/kyc/sitters/{sitterId}/unsuspend` | ADMIN | body `unsuspendReason`（欄位名定案） |
+| `SP1` | `GET /api/sitter/profile`（SD-SUPPLY） | SITTER | 原 `S2`；讀 `visibility`（`PUBLIC` / `HIDDEN`） |
+| `SP5` | `GET /api/sitters/{sitterId}/profile`（SD-SUPPLY） | 任何人 | 公開檔案（KY-24） |
+| 方案新增 | `POST /api/sitter/plans`、清單 `GET /api/sitter/plans`（SD-003 現行；PRD-003 尚未重建） | SITTER | 原 `S1` |
+| 角色切換 | `POST /api/auth/switch-role`（SD-001，body `targetRole`） | 雙角色帳號 | 原 `RS`；畫面 `btn-role-toggle` |
+| `N1` | `GET /api/notifications?role=SITTER` 或 `OWNER` | 收件者本人 | SD-014 §4.1；`content[].title` / `content` / `linkUrl` / `type`；SD-NOTIFY 重建後以其契約為準 |
 | E1、E2、E3、E6、E31 | 送單、訂單詳情、飼主訂單列表、報價、預約頁 context | — | SD-ORDER §6.3 |
 | F1、F2、F3 | 行程列表、行程詳情、開始行程 | — | SD-FULFILL §6.3 |
 
-### 0.3 內部測試端點代號（待 SD-TRUST / SD-IDENTITY / SD-NOTIFY 定，皆 `X-Internal-Secret`、只接受測試帳號）
+**已刪除的舊端點**（SD-TRUST §6.2；帶有效 token 一律 404 `NOT_FOUND`、無 token 401）：`PUT/GET /api/sitter/kyc/open`、`POST /api/sitter/kyc`、`GET /api/sitter/kyc/status`、`GET /api/sitter/kyc/media/{mediaType}`、`GET /api/admin/kyc/{recordId}`、`GET /api/admin/kyc/{sitterId}/media/{mediaType}`、`POST /api/admin/kyc/{recordId}/review`、`POST /api/admin/sitters/{sitterId}/suspend`、`POST /api/admin/sitters/{sitterId}/unsuspend`。
 
-| 代號 | 用途 | 需要回傳 / 參數 |
-|------|------|---------------|
-| `KT1` `KYC-INSPECT(sitter)` | 唯讀檢查 | `kycStatus`、`suspendReason`、`profileExists`；`records[]`（`recordId`、`status`、`submittedAt`、`supersededAt`、`filesDeletedAt`、`rejectReason`、`reviewerUserId`、`reviewedAt`、`objectKeys`（front / selfie）、`detectedFormats`）；`audits[]`（`action`、`operator`（userId 或 `SYSTEM`）、`recordId`、`beforeStatus`、`afterStatus`、`reason`、`deletionCause`、`createdAt`）；`storageObjects[]`（私有 bucket 該保母前綴下實際存在的物件鍵，以 GCS list 取得）；`notifications[]`（因該保母 KYC 轉移產生的所有通知，含飼主：`type`、`recipientUserId`、`recipientRole`、`mandatory`、`emailStatus`、`linkPath`、`createdAt`） |
-| `KT2` | KYC 紀錄時間平移 | `recordId`、`target=SUPERSEDED_AT`（必要時 `SUBMITTED_AT`）、`minutes`（負值 = 提前） |
-| `KT3` | 標記帳號已註銷（PRD-000 註銷完成狀態） | `userId`；PRD-000 仍 Draft，提供方待 SD-IDENTITY 定 |
-| `KC1` | 觸發「每日刪除證件實體檔」排程 | `?sitterId=` 只處理該保母；回 `processed`、`skipped`、`failed`；自動觸發時跳過測試帳號（比照 SD-ORDER §6.3 排程規則） |
-| `KC2` | 觸發 KYC 孤兒物件清除排程 | `?sitterId=`；回 `processed` |
-| `sitter-setup` 擴充 | 通知偏好 | `emailPreferences` 需能關閉 PRD-014 **所有可關閉類別**（現只有 `ORDER_AFFAIR`）；待 SD-NOTIFY 定類別鍵 |
+### 0.3 內部測試端點（SD-TRUST §6.4；皆 `X-Internal-Secret`、只接受 `@e2e-journey.test` 帳號，否則 404）
 
-### 0.4 testid
+| 代號 | 定案路徑 | 需要回傳 / 參數 |
+|------|---------|---------------|
+| `KT1` | `GET /api/internal/test-data/kyc/sitters/{sitterId}/inspect` | `sitterId`、`profileExists`、`kycStatus`、`suspendReason`、`accountClosedAt`；`records[]`（`recordId`、`status`、`submittedAt`、`supersededAt`、`filesDeletedAt`、`rejectReason`、`reviewerUserId`、`reviewedAt`、`objectKeys.idCardFront` / `objectKeys.selfie`、`detectedFormats.idCardFront` / `detectedFormats.selfie`），依 `submittedAt` 舊到新；`audits[]`（`action`、`operator`（userId 或 `SYSTEM`）、`recordId`、`beforeStatus`、`afterStatus`、`reason`、`deletionCause`、`createdAt`）；`storageObjects[]`（GCS list `kyc/{sitterId}/`）；`notifications[]`（`notificationId`、`type`、`recipientUserId`、`recipientRole`、`mandatory`、`emailStatus`、`linkPath`、`createdAt`）。不檢查帳號是否已註銷（KY-55） |
+| `KT2` | `POST /api/internal/test-data/kyc/records/{recordId}/shift-time` | body `target`（`SUPERSEDED_AT` / `SUBMITTED_AT`）、`minutes`（負值 = 提前）；204；不寫稽核 |
+| `KT3` | `POST /api/internal/test-data/accounts/{userId}/close` | SD-IDENTITY 擁有，SD-TRUST 本次發布過渡實作；204；有未結束訂單 → 400 `field=userId` |
+| `KC1` | `POST /api/internal/cron/kyc/file-retention?sitterId=` | 回 `job`、`processed`、`skipped`、`failed`、`startedAt`、`finishedAt`；無 `sitterId`（排程自動觸發）時跳過測試帳號 |
+| `KC2` | `POST /api/internal/cron/storage/kyc-orphans?sitterId=` | 回同 KC1 格式，`processed` = 刪除物件數；帶 `sitterId` 時不設 24 小時年齡門檻 |
+| C11 | `POST /api/internal/cron/notifications/email-dispatch?recipientUserId=` | 原 `KC-EMAIL`；只處理該收件者的待寄通知，收件者非測試帳號 → 404 |
+| `sitter-setup` | SD-ORDER §10.4 | `kycStatus`（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED`，不建紀錄）、`suspended`（原因固定「E2E 測試停權」）；`emailPreferences` 需能關閉 PRD-014 **所有可關閉類別**（SD-NOTIFY 擴充，§5 #6） |
 
-PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`、`sitter-kyc-reject-reason`、`sitter-kyc-collection-notice`；SD-FRONTEND-SPEC §4：`btn-role-toggle`。其餘以 `TID-n` 表示，定義見 §5.1。
+**定案值**（SD-TRUST §10.3）
+
+| 項目 | 值 |
+|------|----|
+| 稽核 `action` | 提交 `KYC_SUBMITTED`、核准 `KYC_APPROVED`、退件 `KYC_REJECTED`、停權 `SITTER_SUSPENDED`、解除停權 `SITTER_UNSUSPENDED`、刪除檔案 `KYC_FILES_DELETED` |
+| `deletionCause` | 被取代逾期 `SUPERSEDED_EXPIRED`；帳號註銷 `ACCOUNT_CLOSED` |
+| 通知 `type` | 核准 `KYC_APPROVED`；退件 `KYC_REJECTED`；停權（保母）`SITTER_SUSPENDED`；停權（飼主）`SITTER_SUSPENDED_OWNER`；解除 `SITTER_UNSUSPENDED` |
+| 通知 `linkPath` | 保母四種 `/sitter/kyc`；飼主停權 `/owner/orders` |
+| 通知標題（SD-TRUST §7.2） | 核准「實名認證已通過」；退件「實名認證未通過」；停權（保母）「帳號已暫停接受新預約」；停權（飼主）「保母暫停接受新預約」；解除「已恢復接受新預約」 |
+| 錯誤碼 | `KYC_STATE_CONFLICT`（payload `currentStatus`）、`KYC_FILE_TYPE_UNSUPPORTED`（`field`）、`KYC_FILE_TOO_LARGE`（`field`、`maxBytes=5242880`）；EX-17 = 409 `ORDER_BUSY` + `Retry-After: 1` |
+| 物件鍵 | `kyc/{sitterId}/{recordId}/id-card-front.{jpg 或 png}`、`kyc/{sitterId}/{recordId}/selfie.{jpg 或 png}` |
+
+### 0.4 路由與 testid（SD-TRUST §9.1）
+
+| 畫面 | 路由 | testid |
+|------|------|--------|
+| 保母端全頁橫幅 | — | `sitter-kyc-banner`（點擊導向 `/sitter/kyc`） |
+| 保母 KYC 頁 | `/sitter/kyc` | `sitter-kyc-status-badge`、`sitter-kyc-reject-reason`、`sitter-kyc-collection-notice`、`sitter-kyc-form`、`sitter-kyc-input-id-card-front`、`sitter-kyc-input-selfie`、`sitter-kyc-btn-submit`、`sitter-kyc-input-id-card-front-error`、`sitter-kyc-input-selfie-error`、`sitter-kyc-error`、`sitter-kyc-image-id-card-front`、`sitter-kyc-image-selfie`、`sitter-kyc-btn-reload` |
+| ADMIN 待審清單 | `/admin/kyc` | `admin-kyc-pending-row-{sitterId}`、`admin-kyc-pending-row-{sitterId}-email`、`admin-kyc-pending-row-{sitterId}-full-name`、`admin-kyc-pending-row-{sitterId}-submitted-at`、`admin-kyc-pending-empty`、`admin-kyc-pending-btn-prev-page`、`admin-kyc-pending-btn-next-page`、`admin-kyc-lookup-input-sitter-id`、`admin-kyc-lookup-btn-submit` |
+| ADMIN 保母認證詳情（審核 + 停權 / 解除合併） | `/admin/kyc/sitters/{sitterId}` | `admin-kyc-sitter-status-badge`、`admin-kyc-sitter-email`、`admin-kyc-sitter-full-name`、`admin-kyc-sitter-submitted-at`、`admin-kyc-sitter-image-id-card-front`、`admin-kyc-sitter-image-selfie`、`admin-kyc-sitter-reject-reason`、`admin-kyc-sitter-suspend-reason`、`admin-kyc-sitter-btn-approve`、`admin-kyc-sitter-input-reject-reason`、`admin-kyc-sitter-btn-reject`、`admin-kyc-sitter-input-suspend-reason`、`admin-kyc-sitter-btn-suspend`、`admin-kyc-sitter-input-unsuspend-reason`、`admin-kyc-sitter-btn-unsuspend`、`admin-kyc-sitter-input-reject-reason-error`、`admin-kyc-sitter-input-suspend-reason-error`、`admin-kyc-sitter-input-unsuspend-reason-error`、`admin-kyc-sitter-error`、`admin-kyc-sitter-btn-reload`、`admin-kyc-sitter-no-record` |
+| 共用 | — | `btn-role-toggle`（SD-FRONTEND-SPEC §4） |
+
+詳情頁動作區依 `kycStatus`：`PENDING_REVIEW` → 核准 / 退件；`VERIFIED` → 停權；`SUSPENDED` → 解除停權；其他無動作。
 
 ## 1. 前置資料
 
-> 不寫死 UUID。每個 test 自己 provision、可獨立重跑。`PENDING_REVIEW` / `REJECTED` 一律走真實 `K1` / `K6` 造出（需要真紀錄與物件）；`VERIFIED` / `SUSPENDED` 只在步驟不需要紀錄時才用 `sitter-setup`。
+> 不寫死 UUID。每個 test 自己 provision、可獨立重跑。`PENDING_REVIEW` / `REJECTED` 一律走真實 `K1` / `K6` 造出（需要真紀錄與物件；`sitter-setup` 雖仍接受這兩值但不建紀錄，SD-TRUST 決策 13）；`VERIFIED` / `SUSPENDED` 只在步驟不需要紀錄時才用 `sitter-setup`（無紀錄的 `VERIFIED` 可停權 / 解除，SD-TRUST §3.3）。
 
 ### 1.1 帳號
 
 | 代號 | 角色 | 建立方式 | 狀態 |
 |------|------|---------|------|
-| `S-new` | SITTER | `roles=[SITTER]`；`sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30` | `UNVERIFIED`（預設） |
+| `S-new` | SITTER | `roles=[SITTER]`；`sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30` | `UNVERIFIED`（預設，無 `kyc_standings` 列） |
 | `S-nokey` | SITTER | 同 `S-new` | `UNVERIFIED` |
 | `S-ver` | SITTER | 同 `S-new`，`kycStatus=VERIFIED` | `VERIFIED`（無紀錄） |
 | `S-sus` | SITTER | 同 `S-new`，`kycStatus=VERIFIED`、`suspended=true` | `SUSPENDED`（無紀錄） |
@@ -87,16 +113,17 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | `S-noprof` | SITTER | `roles=[SITTER]`、`sitterProfile=false` | 無保母 profile |
 | `S-lock` | SITTER | 同 `S-new`，`subscriptionExpiresAt=D-1` | `UNVERIFIED`、訂閱鎖定 |
 | `S-A`、`S-B`、`S-C` | SITTER | 同 `S-new` | 待審清單用 |
-| `S-ap` | SITTER | `sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30`、`profileVisible=true`、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關（§0.3 擴充） | `UNVERIFIED` → 經 `SUBMIT` 成 `PENDING_REVIEW`；本月 0 張 `CONFIRMED`、無全域白名單 |
+| `S-ap` | SITTER | `sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30`、`profileVisible=true`、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關（§0.3） | `UNVERIFIED` → 經 `SUBMIT` 成 `PENDING_REVIEW`；本月 0 張 `CONFIRMED`、無全域白名單 |
 | `S-rj` | SITTER | 同 `S-ap` | 經 `SUBMIT` 成 `PENDING_REVIEW` |
-| `S-sm` | SITTER | `displayName="小明"`；`sitter-setup`：`tier=PRO`、`subscriptionExpiresAt=D+30`、`profileVisible=true`、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關 | 經 `SUBMIT` + `APPROVE` 成 `VERIFIED`；訂單見 §1.3 |
+| `S-sm` | SITTER | `displayName="小明"`；`sitter-setup`：`tier=PRO`、`subscriptionExpiresAt=D+30`、`profileVisible=true`（公開顯示名稱未儲存時以帳號名稱「小明」自動補上，SD-SUPPLY §10.2）、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關 | 經 `SUBMIT` + `APPROVE` 成 `VERIFIED`；訂單見 §1.3 |
 | `S-us2` | SITTER | 同 `S-ap`，`kycStatus=VERIFIED` | AC-2.5-情境 3 |
 | `S-cc` | SITTER | 同 `S-new` | 經 `SUBMIT` 成 `PENDING_REVIEW`（ADMIN 併發） |
 | `S-cu` | SITTER | 同 `S-new`，`kycStatus=VERIFIED` | 經 `K7` 成 `SUSPENDED`（ADMIN 併發） |
 | `S-ret` | SITTER | 同 `S-new` | 保存期限（§2.4） |
 | `S-cl` | SITTER | 同 `S-new` | 帳號註銷後刪除（§2.4） |
 | `S-keep` | SITTER | 同 `S-new` | 對照組，經 `SUBMIT` + `APPROVE` 成 `VERIFIED` |
-| `O1`、`O2`、`O3`、`O4` | OWNER | `owner-setup`：各 1 隻貓；`emailPreferences.ORDER_AFFAIR=開` | `S-sm` 的飼主 |
+| `O1`、`O2`、`O4` | OWNER | `owner-setup`：各 1 隻貓；`emailPreferences.ORDER_AFFAIR=開` | `S-sm` 的飼主 |
+| `O3` | OWNER | `owner-setup`：1 隻貓；`emailPreferences.ORDER_AFFAIR=關` | `S-sm` 的飼主（偏好關閉 → `SKIPPED_PREFERENCE`，SD-TRUST §10.4 Q-3） |
 | `owner-X` | OWNER | `owner-setup`：1 隻貓 | 停權後送單 |
 | `owner-Z` | OWNER | `owner-setup`：1 隻貓 | 權限測試用 OWNER token |
 | `admin`、`admin2` | ADMIN | `roles=[ADMIN]` | 兩位 ADMIN（併發） |
@@ -105,11 +132,12 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 
 | 程序 | 步驟 | 結果 |
 |------|------|------|
-| `SUBMIT(S, key?)` | S 以 `K1` 送 `jpg-ok`（`idCardFront`）+ `png-ok`（`selfie`），`Idempotency-Key` = 新 UUID（或指定 key） | 201；記下 `recordId` |
-| `APPROVE(S)` | `admin` 以 `K4` 取 S 最新 `recordId` → `K5` | 200、`VERIFIED` |
-| `REJECT(S, reason)` | 同上 → `K6`（`rejectReason=reason`） | 200、`REJECTED` |
-| `SUSPEND(S, reason)` | `admin` `K7`（`suspendReason=reason`） | 200、`SUSPENDED` |
-| `UNSUSPEND(S, reason)` | `admin` `K8`（`unsuspendReason=reason`） | 200、`VERIFIED` |
+| `SUBMIT(S, key?)` | S 以 API 呼叫 `K1` 送 fixture `jpg-ok`（`idCardFront`）+ `png-ok`（`selfie`），`Idempotency-Key` = 新 UUID（或指定 key） | 201；記下 `recordId` |
+| `APPROVE(S)` | `admin` 以 `K4` 取 S 的 `latestRecord.recordId` → `K5` | 200、`kycStatus=VERIFIED` |
+| `REJECT(S, reason)` | 同上 → `K6`（`rejectReason=reason`） | 200、`kycStatus=REJECTED` |
+| `SUSPEND(S, reason)` | `admin` `K7`（`suspendReason=reason`） | 200、`kycStatus=SUSPENDED` |
+| `UNSUSPEND(S, reason)` | `admin` `K8`（`unsuspendReason=reason`） | 200、`kycStatus=VERIFIED` |
+| `DISPATCH(U)` | C11 `POST /api/internal/cron/notifications/email-dispatch?recipientUserId={U}` | 200；之後才讀 `KT1.notifications[].emailStatus` |
 | 確認鏈 / 結案鏈 | 同 TS-005 §1（E1 → E6 原價報價 → E10 / E11 憑證 → E14 核對；結案鏈另加 FT1 `IN_PROGRESS` → `DONE`（`careLogSubmitted=true`）→ E25） | `CONFIRMED` / `COMPLETED` |
 | `NCOUNT(U)` | U 以自己 token 呼叫 `N1`，回傳通知總數與清單 | — |
 
@@ -130,14 +158,15 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | `png-ok`、`png-ok2` | 約 200 KB 合法 PNG（兩張內容不同） |
 | `html-as-jpg` | 內容為 HTML 文字，上傳時宣告 `Content-Type: image/jpeg`、檔名 `a.jpg` |
 | `svg-as-png` | 內容為 SVG，宣告 `image/png`、檔名 `a.png` |
-| `gif` | 合法 GIF |
+| `gif` | 合法 GIF（前端以檔頭判定、不重繪，KYU-06 格式錯誤用） |
 | `png-as-jpg` | 合法 PNG 位元組，宣告 `image/jpeg`、檔名 `a.jpg` |
-| `jpg-5242880` | 恰 5,242,880 bytes 的合法 JPEG |
-| `jpg-5242881` | 恰 5,242,881 bytes 的合法 JPEG |
+| `jpg-5242880` | 恰 5,242,880 bytes 的合法 JPEG（只用於 API 直送） |
+| `jpg-5242881` | 恰 5,242,881 bytes 的合法 JPEG（只用於 API 直送） |
+| `png-noise-4096` | 長邊 4096 px 的隨機雜訊 PNG；前端無損重繪（維持 PNG、長邊 ≤ 4096）後仍 > 5,242,880 bytes（KYU-06 前端大小限制用，SD-TRUST §10.3） |
 | `bin-20mb1` | 20 × 1,048,576 + 1 bytes（JPEG 檔頭 + 填充） |
 | `bin-10_6mb` | 約 10.6 MB（兩張合計 > 21 MB，單張 < 20 MB） |
 
-清除：`cleanup-e2e-journeys`（SD-ORDER §10.4 跨模組範圍已列 SD-TRUST「KYC」與 KYC 證件 / 自拍 GCS 物件）；KYC 稽核表是否在清除範圍見 §5.1 Q-6。
+清除：`cleanup-e2e-journeys` 呼叫 `KycTestSupport.purgeForUsers`，硬刪測試帳號的 `kyc_audit_logs`、`kyc_standings`、`kyc_records` 與 `kyc/{sitterId}/` 前綴下所有物件（SD-TRUST §6.4、§10.4 Q-6）。
 
 ---
 
@@ -150,55 +179,55 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| KY-01 | AC-1.1-情境 1；AC-1.7-情境 1（`UNVERIFIED` 橫幅）；BR-14 | S-new | 登入後進保母端，開 KYC 頁（`TID-1`） | `sitter-kyc-collection-notice` 文字 =「證件僅供平台實名審核使用，只有您與平台管理員可檢視」且位於上傳表單（`TID-16`）上方；`sitter-kyc-status-badge`「未認證」；`sitter-kyc-banner`「尚未完成實名認證，完成後才能接受預約」；`TID-2`、`TID-3`、`TID-4` 可見；無 `sitter-kyc-reject-reason` | `K2` → 200、`kycStatus=UNVERIFIED`、最新紀錄為 null（或欄位不存在，依 SD-TRUST）、無網址 | 截圖 + API JSON |
-| KY-02 | AC-1.1-情境 2；BR-13；BR-14；BR-16；BR-20 | S-new | 於 `TID-2` 選 `jpg-ok`、`TID-3` 選 `png-ok`，點 `TID-4` | `sitter-kyc-status-badge`「審核中」；`sitter-kyc-banner`「資料審核中，審核結果將以通知告知」；整頁文字不含「工作天」；上傳表單不再顯示 | 攔截頁面發出的 `K1`：multipart 含 `idCardFront`、`selfie`，標頭 `Idempotency-Key` 有值（記為 K）；回應 201，body `kycStatus=PENDING_REVIEW`、有 `recordId`（記為 R-new）、`submittedAt`，不含網址；`KT1`：`kycStatus=PENDING_REVIEW`，`records` 恰 1 筆 R-new `PENDING`；`audits` +1（`action` = 提交、`operator` = S-new userId、`beforeStatus=UNVERIFIED`、`afterStatus=PENDING_REVIEW`、`recordId=R-new`）；`storageObjects` 恰 2 個且 = R-new `objectKeys`；`notifications` +0 | 截圖 + API JSON |
-| KY-03 | AC-1.2-情境 1；EX-8；§3 判斷順序（回放先於 409） | S-new | 以 K、同兩檔（`jpg-ok`、`png-ok`）以 API 重送 `K1` | — | 201，`recordId=R-new`、`submittedAt` 與 KY-02 相同（此時狀態已是 `PENDING_REVIEW`，仍回放不回 409）；`KT1` `records` 仍 1 筆、`audits` 無新增、`storageObjects` 仍 2 個 | API JSON |
-| KY-04 | AC-1.2-情境 2；EX-9 | S-new | 以 K 送 `jpg-ok` + `png-ok2`（換 selfie） | — | 422 `IDEMPOTENCY_KEY_REUSED`；`KT1` `records` 仍 1 筆、`storageObjects` 仍 2 個 | API JSON |
+| KY-01 | AC-1.1-情境 1；AC-1.7-情境 1（`UNVERIFIED` 橫幅）；BR-14 | S-new | 登入後進保母端，開 `/sitter/kyc` | `sitter-kyc-collection-notice` 文字 =「證件僅供平台實名審核使用，只有您與平台管理員可檢視」且位於 `sitter-kyc-form` 上方；`sitter-kyc-status-badge`「未認證」；`sitter-kyc-banner`「尚未完成實名認證，完成後才能接受預約」；`sitter-kyc-input-id-card-front`、`sitter-kyc-input-selfie`、`sitter-kyc-btn-submit` 可見；無 `sitter-kyc-reject-reason` | 頁面發出的 `K2` → 200、`kycStatus=UNVERIFIED`、`latestRecord` 鍵不存在、不含網址；頁面發出的 `K9` → 200、`kycStatus=UNVERIFIED` | 截圖 + API JSON |
+| KY-02 | AC-1.1-情境 2；BR-13；BR-14；BR-16；BR-20 | S-new | 於 `sitter-kyc-input-id-card-front` 選 `jpg-ok`、`sitter-kyc-input-selfie` 選 `png-ok`，點 `sitter-kyc-btn-submit` | `sitter-kyc-status-badge`「審核中」；`sitter-kyc-banner`「資料審核中，審核結果將以通知告知」；整頁文字不含「工作天」；`sitter-kyc-form` 不再顯示 | 攔截頁面發出的 `K1`：保存 request 原文（含 multipart boundary）為 BODY-K、`Content-Type` 標頭為 CT-K，並解析出 `idCardFront` part bytes 為 BYTES-F（以 JPEG magic bytes 開頭）、`selfie` part bytes 為 BYTES-S（以 PNG magic bytes 開頭）；標頭 `Idempotency-Key` 有值（記為 K）；回應 201，body `kycStatus=PENDING_REVIEW`、有 `recordId`（記為 R-new）、`submittedAt`，不含網址；`KT1`：`kycStatus=PENDING_REVIEW`，`records` 恰 1 筆 R-new `PENDING`；`audits` +1（`action=KYC_SUBMITTED`、`operator` = S-new userId、`beforeStatus=UNVERIFIED`、`afterStatus=PENDING_REVIEW`、`recordId=R-new`）；`storageObjects` 恰 2 個且 = R-new 的 `objectKeys.idCardFront`、`objectKeys.selfie`；`notifications` +0 | 截圖 + API JSON |
+| KY-03 | AC-1.2-情境 1；EX-8；§3 判斷順序（回放先於 409） | S-new | 以 API 呼叫 `K1`：`Idempotency-Key`=K、`Content-Type`=CT-K、body = BODY-K 原樣重送（不重新組 multipart，因畫面上傳的 bytes 已重新編碼，與 fixture 不同） | — | 201，`recordId=R-new`、`submittedAt` 與 KY-02 相同（此時狀態已是 `PENDING_REVIEW`，仍回放不回 409）；body 不含網址；`KT1` `records` 仍 1 筆、`audits` 無新增、`storageObjects` 仍 2 個 | API JSON |
+| KY-04 | AC-1.2-情境 2；EX-9 | S-new | 以 K 用 API 送 fixture `jpg-ok` + `png-ok2`（內容與 BODY-K 不同） | — | 422 `IDEMPOTENCY_KEY_REUSED`；`KT1` `records` 仍 1 筆、`storageObjects` 仍 2 個 | API JSON |
 | KY-05 | AC-1.2-情境 3；BR-20；EX-10 | S-nokey | 不帶 `Idempotency-Key` 送合法兩檔 | — | 400 `VALIDATION_FAILED`、`payload.field=Idempotency-Key`；`KT1`：`kycStatus=UNVERIFIED`、`records` 0 筆、`storageObjects` 0 個 | API JSON |
 | KY-06 | AC-1.3-情境 1；§5 不允許表；EX-6 | S-new、S-ver、S-sus | 三位各以新 key 送合法兩檔 | — | 依序 409 `KYC_STATE_CONFLICT`，`payload.currentStatus` = `PENDING_REVIEW`、`VERIFIED`、`SUSPENDED`；三位 `KT1` 的 `records` 數、`audits` 數、`storageObjects` 數、`notifications` 數皆與送出前相同 | API JSON |
-| KY-07 | AC-1.3-情境 2；BR-10；BR-11；EX-18 | S-race | 以兩把不同 key **同時**（`Promise.all`）送 `K1`（兩次都用 `jpg-ok` + `png-ok`）；之後若 `KT1.storageObjects` > 2 則呼叫 `KC2 ?sitterId={S-race}` 再讀 `KT1` | — | 恰一個 201、另一個 409 `KYC_STATE_CONFLICT`（`currentStatus=PENDING_REVIEW`）；`KT1`：`PENDING` 紀錄恰 1 筆、`audits` 恰 1 筆提交；最終 `storageObjects` 恰 2 個且 = 成功紀錄的 `objectKeys`（落敗者若已上傳，其物件已刪除）。註：兩請求未必真正交錯，交錯路徑的確定性驗證見 §4 | API JSON |
-| KY-08 | AC-1.4；BR-5（去頭尾空白）；BR-13；BR-14；T1 | S-rej、admin | 前置：`SUBMIT(S-rej)` 得 R0 → `REJECT(S-rej, "  照片模糊  ")`。S-rej 開 KYC 頁；接著選 `jpg-ok2`、`png-ok2` 點 `TID-4` | 送出前：`sitter-kyc-reject-reason`「照片模糊」（無前後空白）、`sitter-kyc-banner`「實名認證未通過：照片模糊」、`sitter-kyc-status-badge`「未通過」、`TID-2`~`TID-4` 可用；送出後徽章「審核中」 | 送出前 `K2`：`kycStatus=REJECTED`、最新紀錄 `recordId=R0`、`rejectReason="照片模糊"`；送出 `K1` 201（新 `recordId` = R1）、`kycStatus=PENDING_REVIEW`；`KT1`：R0 `status=REJECTED`、`rejectReason="照片模糊"`、`supersededAt` 有值；R1 `PENDING`、`supersededAt` 為空；`audits` +1（提交、`REJECTED` → `PENDING_REVIEW`、`recordId=R1`） | 截圖 ×2 + API JSON |
-| KY-09 | AC-1.5-情境 1；BR-8；EX-11 | S-file | `K1`：`idCardFront=html-as-jpg`、`selfie=png-ok`；再送 `idCardFront=jpg-ok`、`selfie=svg-as-png`；再送 `idCardFront=gif`、`selfie=png-ok`（各用新 key） | — | 三者皆 422 `KYC_FILE_TYPE_UNSUPPORTED`；`KT1`：`kycStatus=UNVERIFIED`、`records` 0 筆、`storageObjects` 0 個、`audits` 0 筆 | API JSON |
-| KY-10 | AC-1.5-情境 2；BR-8；EX-11 | S-file、S-max | S-file `K1`：`idCardFront=jpg-5242881`、`selfie=png-ok`；S-max `K1`：`idCardFront=jpg-5242880`、`selfie=png-ok` | — | S-file 422 `KYC_FILE_TOO_LARGE`，`KT1` `records` 0、`storageObjects` 0；S-max 201、`kycStatus=PENDING_REVIEW` | API JSON |
-| KY-11 | AC-1.5-情境 3；BR-8；BR-12 | S-png | `K1`：`idCardFront=png-as-jpg`、`selfie=jpg-ok`；之後 `K2`，以回傳的身分證正面簽名網址 GET | — | `K1` 201；`KT1` 該紀錄 `detectedFormats.front=PNG`、front 物件鍵以 `.png` 結尾、selfie 以 `.jpg` 或 `.jpeg` 結尾；GET 簽名網址 200、回應標頭 `Content-Type: image/png`、body SHA-256 = `png-as-jpg` 檔 | API JSON |
+| KY-07 | AC-1.3-情境 2；BR-10；BR-11；EX-18 | S-race | 以兩把不同 key **同時**（`Promise.all`）送 `K1`（兩次都用 `jpg-ok` + `png-ok`）；之後若 `KT1.storageObjects` > 2 則呼叫 `KC2 ?sitterId={S-race}` 再讀 `KT1` | — | 恰一個 201、另一個 409 `KYC_STATE_CONFLICT`（`currentStatus=PENDING_REVIEW`）；`KT1`：`PENDING` 紀錄恰 1 筆、`KYC_SUBMITTED` 稽核恰 1 筆；最終 `storageObjects` 恰 2 個且 = 成功紀錄的 `objectKeys`（落敗者若已上傳，其物件已刪除）。註：兩請求未必真正交錯，交錯路徑的確定性驗證見 §4 | API JSON |
+| KY-08 | AC-1.4；BR-5（去頭尾空白）；BR-13；BR-14；T1 | S-rej、admin | 前置：`SUBMIT(S-rej)` 得 R0 → `REJECT(S-rej, "  照片模糊  ")`。S-rej 開 `/sitter/kyc`；接著選 `jpg-ok2`、`png-ok2` 點 `sitter-kyc-btn-submit` | 送出前：`sitter-kyc-reject-reason`「照片模糊」（無前後空白）、`sitter-kyc-banner`「實名認證未通過：照片模糊」、`sitter-kyc-status-badge`「未通過」、`sitter-kyc-input-id-card-front`、`sitter-kyc-input-selfie`、`sitter-kyc-btn-submit` 可用；送出後徽章「審核中」 | 送出前 `K2`：`kycStatus=REJECTED`、`latestRecord.recordId=R0`、`latestRecord.rejectReason="照片模糊"`；`K9` `rejectReason="照片模糊"`；送出 `K1` 201（新 `recordId` = R1）、`kycStatus=PENDING_REVIEW`；`KT1`：R0 `status=REJECTED`、`rejectReason="照片模糊"`、`supersededAt` 有值；R1 `PENDING`、`supersededAt` 不存在；`audits` +1（`KYC_SUBMITTED`、`REJECTED` → `PENDING_REVIEW`、`recordId=R1`） | 截圖 ×2 + API JSON |
+| KY-09 | AC-1.5-情境 1；BR-8；EX-11 | S-file | `K1`：`idCardFront=html-as-jpg`、`selfie=png-ok`；再送 `idCardFront=jpg-ok`、`selfie=svg-as-png`；再送 `idCardFront=gif`、`selfie=png-ok`（各用新 key） | — | 三者皆 422 `KYC_FILE_TYPE_UNSUPPORTED`，`payload.field` 依序 `idCardFront`、`selfie`、`idCardFront`；`KT1`：`kycStatus=UNVERIFIED`、`records` 0 筆、`storageObjects` 0 個、`audits` 0 筆 | API JSON |
+| KY-10 | AC-1.5-情境 2；BR-8；EX-11 | S-file、S-max | S-file `K1`：`idCardFront=jpg-5242881`、`selfie=png-ok`；S-max `K1`：`idCardFront=jpg-5242880`、`selfie=png-ok` | — | S-file 422 `KYC_FILE_TOO_LARGE`、`field=idCardFront`、`maxBytes=5242880`，`KT1` `records` 0、`storageObjects` 0；S-max 201、`kycStatus=PENDING_REVIEW` | API JSON |
+| KY-11 | AC-1.5-情境 3；BR-8；BR-12 | S-png | API `K1`：`idCardFront=png-as-jpg`、`selfie=jpg-ok`；之後 `K2`，以 `latestRecord.files.idCardFront.url` GET | — | `K1` 201；`KT1` 該紀錄 `detectedFormats.idCardFront=PNG`、`objectKeys.idCardFront` 以 `id-card-front.png` 結尾、`objectKeys.selfie` 以 `selfie.jpg` 結尾；`K2` `files.idCardFront.contentType=image/png`；GET 簽名網址 200、回應標頭 `Content-Type: image/png`、body SHA-256 = `png-as-jpg` 檔 | API JSON |
 | KY-12 | AC-1.5-情境 4、5；BR-8；EX-10 | S-file | `K1` 只附 `idCardFront=jpg-ok`；只附 `selfie=png-ok`；`idCardFront=bin-20mb1`、`selfie=png-ok`；`idCardFront=bin-10_6mb`、`selfie=bin-10_6mb`（皆新 key） | — | 依序 400 `VALIDATION_FAILED`：`field=selfie`、`field=idCardFront`、（單檔 > 20 MB）、（整個請求 > 21 MB）；`KT1` `records` 0、`storageObjects` 0 | API JSON |
 | KY-13 | §3 判斷順序（CQ-70、CQ-83） | owner-Z、S-noprof、S-new | owner-Z 不帶 key 呼叫 `K1`；S-noprof 不附檔、不帶 key 呼叫 `K1`；S-new（`PENDING_REVIEW`）只附 `idCardFront`（新 key）；S-new 以新 key 送 `html-as-jpg` + `png-ok` | — | 依序 403 `ROLE_MISMATCH`（先於 400）；404 `NOT_FOUND`（先於 400）；400 `VALIDATION_FAILED`、`field=selfie`（先於 409）；409 `KYC_STATE_CONFLICT`、`currentStatus=PENDING_REVIEW`（先於 422）；S-new `KT1` `records` 仍 1 筆 | API JSON |
-| KY-14 | AC-1.7-情境 1；BR-15；BR-22 | S-dual | 以 OWNER 身分登入，點 `btn-role-toggle` 切到保母；點 `sitter-kyc-banner`；回保母端以 `S1` 新增 1 個合法方案（標題「到府餵食」、單價 500、CAT）；另以 API 呼叫 `PUT /api/sitter/kyc/open`、`GET /api/sitter/kyc/open` | 切換後顯示保母端，`sitter-kyc-banner`「尚未完成實名認證，完成後才能接受預約」；點擊後進入 KYC 頁（URL = `TID-1`、`sitter-kyc-status-badge`「未認證」） | `RS` 200（`currentRole=SITTER`）；`S1` 200（或 201，依 SD-SUPPLY），再讀方案清單含「到府餵食」；兩支舊 `kyc/open` 端點皆 404（端點已移除，PRD-017 §9） | 截圖 ×2 + API JSON |
-| KY-15 | AC-1.8；§3；BR-17；EX-1；EX-2；EX-4 | owner-Z、admin、匿名、S-noprof、S-lock | owner-Z、admin 各呼叫 `K1`（合法兩檔、新 key）與 `K2`；無 token 呼叫 `K1`、`K2`；S-noprof 呼叫 `K1`（合法）、`K2`；S-lock 以 `SUBMIT` 提交 | — | owner-Z、admin：皆 403 `ROLE_MISMATCH`（4 次）；無 token：401 `UNAUTHENTICATED` ×2；S-noprof：404 `NOT_FOUND` ×2，`KT1(S-noprof)` `profileExists=false`；以上拒絕回應皆不含網址；S-lock 201、`kycStatus=PENDING_REVIEW` | API JSON |
+| KY-14 | AC-1.7-情境 1；BR-15；BR-22 | S-dual | 以 OWNER 身分登入，點 `btn-role-toggle` 切到保母；點 `sitter-kyc-banner`；回保母端以 `POST /api/sitter/plans` 新增 1 個合法方案（標題「到府餵食」、單價 500、CAT）；另以 S-dual 的 SITTER token 呼叫舊端點 `PUT /api/sitter/kyc/open`、`GET /api/sitter/kyc/open`、`GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` | 切換後顯示保母端，`sitter-kyc-banner`「尚未完成實名認證，完成後才能接受預約」；點擊後 URL = `/sitter/kyc`、`sitter-kyc-status-badge`「未認證」 | 頁面發出的 `POST /api/auth/switch-role`（`targetRole=SITTER`）200；`POST /api/sitter/plans` 2xx，再以 `GET /api/sitter/plans` 讀方案清單含「到府餵食」；4 支舊端點皆 404 `NOT_FOUND`（SD-TRUST §6.2、§10.4 Q-8） | 截圖 ×2 + API JSON |
+| KY-15 | AC-1.8；§3；BR-17；EX-1；EX-2；EX-4 | owner-Z、admin、匿名、S-noprof、S-lock | owner-Z、admin 各呼叫 `K1`（合法兩檔、新 key）、`K2`、`K9`；無 token 呼叫 `K1`、`K2`、`K9`；S-noprof 呼叫 `K1`（合法）、`K2`、`K9`；S-lock 以 `SUBMIT` 提交 | — | owner-Z、admin：皆 403 `ROLE_MISMATCH`（6 次）；無 token：401 `UNAUTHENTICATED` ×3；S-noprof：404 `NOT_FOUND` ×3，`KT1(S-noprof)` `profileExists=false`；以上拒絕回應皆不含網址；S-lock 201、`kycStatus=PENDING_REVIEW` | API JSON |
 | KY-16 | BR-2（PRD-005 對應） | 匿名、owner-X | 對 S-nokey（`UNVERIFIED`）、S-new（`PENDING_REVIEW`）、S-rj 退件後（KY-24 之後執行，`REJECTED`）各呼叫 E31（無 token）；owner-X 對 S-new 以標準請求 E1 | — | E31 三者皆 `bookability=NOT_VERIFIED`；E1 403 `SITTER_NOT_BOOKABLE`、`reason=NOT_VERIFIED`，E3 無新訂單 | API JSON |
 
 ### 2.2 子模組 2：ADMIN 審核與停權（`journeys/sitter-kyc.spec.ts`）
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| KY-20 | AC-2.1；BR-18 | admin | 前置：`SUBMIT(S-A)`，等 1 秒後 `SUBMIT(S-B)`；`SUBMIT(S-C)` → `REJECT(S-C, "照片模糊")`。admin 以 `K3`（`size=100`）逐頁讀到 S-A、S-B 都出現為止；開 `TID-6` 待審清單畫面 | 清單中 S-A 的列（`TID-7`）在 S-B 之前；S-A 列顯示 S-A 的帳號 Email、註冊姓名、提交時間 = `KT1(S-A)` `submittedAt` 換算 Asia/Taipei 的 `YYYY/MM/DD HH:mm`（`TID-8`）；無 S-C 的列 | `K3` 200；S-A 索引 < S-B 索引；全部頁面無 S-C；每頁 `submittedAt` 非遞減；每列的保母目前皆為 `PENDING_REVIEW`（抽 S-A、S-B 以 `K4` 確認）；`K3` 不帶 `size` → 單頁筆數 ≤ 20；`K3 size=101` → 400 `VALIDATION_FAILED`（`field=size`）。正式站有其他待審資料，「只列 A、B」與空清單改由 KYU-10、KYU-11（mock）驗 | 截圖 + API JSON |
-| KY-21 | AC-2.2；AC-1.7-情境 3；BR-2；BR-16；BR-19；baseline §3.6 CQ-73 | admin、S-ap | 前置：`SUBMIT(S-ap)`；匿名 E31 S-ap。admin 開 `TID-10` S-ap 詳情，點 `TID-12` 核准；S-ap 開 KYC 頁並讀 `N1` | 詳情（`TID-11`）顯示「審核中」、S-ap Email、註冊姓名、提交時間、兩張證件圖已載入（`naturalWidth > 0`）；核准後顯示「已認證」；S-ap KYC 頁 `sitter-kyc-status-badge`「已認證」、無 `sitter-kyc-banner`；`N1` 有 1 則「實名認證已通過」 | 核准前 E31 `bookability=NOT_VERIFIED`；`K5` 200；`KT1`：`kycStatus=VERIFIED`、紀錄 `APPROVED`、`reviewerUserId=admin`；`audits` +1（核准、`PENDING_REVIEW` → `VERIFIED`、`operator=admin`）；`notifications` +1（收件者 S-ap、`recipientRole=SITTER`、`mandatory=true`、`emailStatus=SUPPRESSED_TEST`，S-ap 已關閉所有可關閉類別仍不是 `SKIPPED_PREFERENCE`）；匿名 E31 `bookability=BOOKABLE` | 截圖 ×2 + API JSON |
-| KY-22 | AC-2.6-情境 5（API）；AC-2.6-情境 1（已 `APPROVED`）；BR-23；EX-20 | admin | 對 S-ap 同一 `recordId` 再送一次 `K5`（不帶 `Idempotency-Key`） | — | 409 `KYC_STATE_CONFLICT`、`currentStatus=VERIFIED`；`KT1` 核准稽核仍 1 筆、核准通知仍 1 則；`kycStatus=VERIFIED`。畫面「不顯示錯誤、重新載入顯示已認證」由 KYU-12 驗 | API JSON |
-| KY-23 | AC-2.3-情境 1；BR-5；EX-10 | admin | 前置：`SUBMIT(S-rj)`。`K6` 依序帶 `rejectReason`：`""`、`"   "`、`"　　"`（全形）、501 code point（`"a"×500 + "🐱"`）；另不帶 `rejectReason` 欄位 | — | 五者皆 400 `VALIDATION_FAILED`、`field=rejectReason`；`KT1`：`kycStatus=PENDING_REVIEW`、紀錄 `PENDING`、`audits` 只有提交 1 筆、`notifications` 0 | API JSON |
-| KY-24 | AC-2.3-情境 2；BR-5；BR-19；T3 | admin、S-rj、owner-X | admin 於 `TID-10` 詳情 `TID-13` 輸入 500 code point 原因 RR（`"退件測試" + "a"×495 + "🐱"`），點退件；S-rj 讀 `N1`、點該則通知；匿名與 owner-X 各呼叫 E31 S-rj，owner-X 開 S-rj 公開頁（PRD-018） | 退件後詳情顯示「未通過」；S-rj 點通知後到 KYC 頁（`TID-1`），`sitter-kyc-reject-reason` = RR | `K6` 200；`KT1`：`kycStatus=REJECTED`、紀錄 `REJECTED`、`rejectReason=RR`；`audits` +1（退件、`PENDING_REVIEW` → `REJECTED`、`reason=RR`）；`notifications` +1（S-rj、`mandatory=true`、`emailStatus=SUPPRESSED_TEST`、`linkPath` = KYC 頁）；`N1` 該則內文含 RR；E31 `bookability=NOT_VERIFIED`；E31 與公開頁回應 JSON 字串皆不含「退件測試」 | 截圖 + API JSON |
-| KY-25 | AC-2.6-情境 2 | admin | 對 S-rj 的同一 `recordId` 再送 `K6`（原因「再退一次」） | — | 409 `KYC_STATE_CONFLICT`、`currentStatus=REJECTED`；`KT1` `rejectReason` 仍為 RR、退件稽核仍 1 筆、通知仍 1 則 | API JSON |
+| KY-20 | AC-2.1；BR-18 | admin | 前置：`SUBMIT(S-A)`，等 1 秒後 `SUBMIT(S-B)`；`SUBMIT(S-C)` → `REJECT(S-C, "照片模糊")`。admin 以 `K3`（`size=100`）逐頁讀到 S-A、S-B 都出現為止；開 `/admin/kyc`，以 `admin-kyc-pending-btn-next-page` 翻到兩列所在頁 | `admin-kyc-pending-row-{S-A}` 在 `admin-kyc-pending-row-{S-B}` 之前（同頁時比 DOM 順序；不同頁時 S-A 所在頁較前）；`admin-kyc-pending-row-{S-A}-email` = S-A 帳號 Email、`-full-name` = 註冊姓名、`-submitted-at` = `KT1(S-A)` `submittedAt` 換算 Asia/Taipei 的 `YYYY/MM/DD HH:mm`；無 `admin-kyc-pending-row-{S-C}` | `K3` 200；S-A 索引 < S-B 索引；全部頁面無 S-C；每頁 `submittedAt` 非遞減；每列的保母目前皆為 `PENDING_REVIEW`（抽 S-A、S-B 以 `K4` 確認）；`K3` 不帶 `size` → `size=20` 且 `content` 筆數 ≤ 20；`K3 size=101` → 400 `VALIDATION_FAILED`（`field=size`、`max=100`）。正式站有其他待審資料，「只列 A、B」與空清單改由 KYU-10、KYU-11（mock）驗 | 截圖 + API JSON |
+| KY-21 | AC-2.2；AC-1.7-情境 3；BR-2；BR-16；BR-19；baseline §3.6 CQ-73 | admin、S-ap | 前置：`SUBMIT(S-ap)`；匿名 E31 S-ap。admin 開 `/admin/kyc/sitters/{S-ap}`，點 `admin-kyc-sitter-btn-approve`；S-ap 開 `/sitter/kyc` 並讀 `N1`；`DISPATCH(S-ap)` 後讀 `KT1` | 詳情 `admin-kyc-sitter-status-badge`「審核中」、`admin-kyc-sitter-email` = S-ap Email、`admin-kyc-sitter-full-name` = 註冊姓名、`admin-kyc-sitter-submitted-at` 有值、`admin-kyc-sitter-image-id-card-front` 與 `admin-kyc-sitter-image-selfie` 已載入（`naturalWidth > 0`）；核准後徽章「已認證」；S-ap KYC 頁 `sitter-kyc-status-badge`「已認證」、無 `sitter-kyc-banner`；`N1` 有 1 則標題「實名認證已通過」 | 核准前 E31 `bookability=NOT_VERIFIED`；頁面發出的 `K5` 恰 1 次、200、`kycStatus=VERIFIED`；`KT1`：`kycStatus=VERIFIED`、紀錄 `APPROVED`、`reviewerUserId=admin`；`audits` +1（`KYC_APPROVED`、`PENDING_REVIEW` → `VERIFIED`、`operator=admin`）；`notifications` +1（`type=KYC_APPROVED`、收件者 S-ap、`recipientRole=SITTER`、`mandatory=true`、`linkPath=/sitter/kyc`、`emailStatus=SUPPRESSED_TEST`，S-ap 已關閉所有可關閉類別仍不是 `SKIPPED_PREFERENCE`）；匿名 E31 `bookability=BOOKABLE` | 截圖 ×2 + API JSON |
+| KY-22 | AC-2.6-情境 5（API）；AC-2.6-情境 1（已 `APPROVED`）；BR-23；EX-20 | admin | 對 S-ap 同一 `recordId` 再送一次 `K5`（不帶 `Idempotency-Key`） | — | 409 `KYC_STATE_CONFLICT`、`currentStatus=VERIFIED`；`KT1` `KYC_APPROVED` 稽核仍 1 筆、`KYC_APPROVED` 通知仍 1 則；`kycStatus=VERIFIED`。畫面「不顯示錯誤、重新載入顯示已認證」由 KYU-12 驗 | API JSON |
+| KY-23 | AC-2.3-情境 1；BR-5；EX-10 | admin | 前置：`SUBMIT(S-rj)`。`K6` 依序帶 `rejectReason`：`""`、`"   "`、`"　　"`（全形）、501 code point（`"a"×500 + "🐱"`）；另不帶 `rejectReason` 欄位 | — | 五者皆 400 `VALIDATION_FAILED`、`field=rejectReason`（501 那次另帶 `max=500`）；`KT1`：`kycStatus=PENDING_REVIEW`、紀錄 `PENDING`、`audits` 只有提交 1 筆、`notifications` 0 | API JSON |
+| KY-24 | AC-2.3-情境 2；BR-5；BR-19；T3 | admin、S-rj、owner-X | admin 於 `/admin/kyc/sitters/{S-rj}` 的 `admin-kyc-sitter-input-reject-reason` 輸入 500 code point 原因 RR（`"退件測試" + "a"×495 + "🐱"`），點 `admin-kyc-sitter-btn-reject`；S-rj 讀 `N1`、在站內通知清單點該則通知；`DISPATCH(S-rj)` 後讀 `KT1`；匿名與 owner-X 各呼叫 E31 S-rj 與 SP5 `GET /api/sitters/{S-rj}/profile`，owner-X 開 `/booking/{S-rj}` | 退件後 `admin-kyc-sitter-status-badge`「未通過」；S-rj 點通知後 URL = `/sitter/kyc`，`sitter-kyc-reject-reason` = RR；`/booking/{S-rj}` 整頁不含「退件測試」 | `K6` 200、`kycStatus=REJECTED`；`KT1`：`kycStatus=REJECTED`、紀錄 `REJECTED`、`rejectReason=RR`；`audits` +1（`KYC_REJECTED`、`PENDING_REVIEW` → `REJECTED`、`reason=RR`）；`notifications` +1（`type=KYC_REJECTED`、S-rj、`mandatory=true`、`emailStatus=SUPPRESSED_TEST`、`linkPath=/sitter/kyc`）；`N1` 該則標題「實名認證未通過」、內文 =「實名認證未通過：」+ RR；E31 與 SP5 皆 `bookability=NOT_VERIFIED`；E31 與 SP5 回應 JSON 字串皆不含「退件測試」 | 截圖 + API JSON |
+| KY-25 | AC-2.6-情境 2 | admin | 對 S-rj 的同一 `recordId` 再送 `K6`（原因「再退一次」） | — | 409 `KYC_STATE_CONFLICT`、`currentStatus=REJECTED`；`KT1` `rejectReason` 仍為 RR、`KYC_REJECTED` 稽核仍 1 筆、通知仍 1 則 | API JSON |
 | KY-26 | AC-2.6-情境 1（已被取代）；§5 不允許表 | admin | 對 S-rej 的舊紀錄 R0（KY-08 已被 R1 取代）送 `K5`、送 `K6` | — | 皆 409 `KYC_STATE_CONFLICT`、`currentStatus=PENDING_REVIEW`；`KT1` R0 仍 `REJECTED`、R1 仍 `PENDING`；`audits`、`notifications` 數不變 | API JSON |
 | KY-27 | AC-2.6-情境 3；§5 不允許表（T4） | admin | `K7`（原因「測試」）分別對 S-new（`PENDING_REVIEW`）、S-nokey（`UNVERIFIED`）、S-rj（`REJECTED`） | — | 依序 409 `KYC_STATE_CONFLICT`，`currentStatus` = `PENDING_REVIEW`、`UNVERIFIED`、`REJECTED`；各 `KT1` 狀態、`audits`、`notifications` 不變 | API JSON |
 | KY-28 | AC-2.6-情境 4；§5 不允許表（T5） | admin | `K8`（原因「測試」）分別對 S-ap（`VERIFIED`）、S-nokey、S-new、S-rj | — | 依序 409 `KYC_STATE_CONFLICT`，`currentStatus` = `VERIFIED`、`UNVERIFIED`、`PENDING_REVIEW`、`REJECTED`；各 `KT1` 不變 | API JSON |
 | KY-30 | BR-5；T4；EX-10 | admin | 前置：S-sm 依 §1.3 造好 4 類訂單（期間 S-sm 為 `VERIFIED`，經 `SUBMIT` + `APPROVE`）。`K7` 依序帶 `suspendReason`：`""`、`"　"`、301 code point | — | 三者 400 `VALIDATION_FAILED`、`field=suspendReason`；`KT1` `kycStatus=VERIFIED` | API JSON |
-| KY-31 | AC-2.4（停權本身）；BR-4；BR-16；T4 | admin | 開 `TID-14` S-sm 保母認證狀態頁，輸入停權原因「多次違規」，點停權 | 畫面顯示「已停權」 | `K7` 200；`KT1`：`kycStatus=SUSPENDED`、`suspendReason="多次違規"`、最新紀錄仍 `APPROVED`；`audits` +1（停權、`VERIFIED` → `SUSPENDED`、`reason="多次違規"`、`operator=admin`）；`S2`（S-sm）公開 / 隱藏設定仍為公開 | 截圖 + API JSON |
+| KY-31 | AC-2.4（停權本身）；BR-4；BR-16；T4 | admin | 記 O1~O4 的 `NCOUNT`；admin 開 `/admin/kyc/sitters/{S-sm}`，於 `admin-kyc-sitter-input-suspend-reason` 輸入「多次違規」，點 `admin-kyc-sitter-btn-suspend` | `admin-kyc-sitter-status-badge`「已停權」；`admin-kyc-sitter-suspend-reason`「多次違規」 | 頁面發出的 `K7` 200、`kycStatus=SUSPENDED`；`KT1`：`kycStatus=SUSPENDED`、`suspendReason="多次違規"`、最新紀錄仍 `APPROVED`；`audits` +1（`SITTER_SUSPENDED`、`VERIFIED` → `SUSPENDED`、`reason="多次違規"`、`operator=admin`）；`SP1`（S-sm token）`visibility=PUBLIC`（停權不改寫公開設定） | 截圖 + API JSON |
 | KY-32 | AC-2.4（只擋新生意）；BR-2；BR-3 | 匿名、owner-X、S-sm | 匿名 E31 S-sm；owner-X 以標準請求 E1 對 S-sm 送單；S-sm F3 開始 `ord-O1` 的 `V1`；S-sm E6 對 `ord-O3` 原價報價 | — | E31 `bookability=PAUSED`、`plans` 長度 ≥ 1（方案可見）；E1 403 `SUBSCRIPTION_LOCKED`、E3 owner-X 無新訂單；F3 200，F2 `V1` `status=IN_PROGRESS`；E6 403 `SUBSCRIPTION_LOCKED`，E2 `ord-O3` `status=PENDING` | API JSON |
-| KY-33 | AC-2.4（通知）；AC-1.7-情境 2；BR-14；BR-19 | S-sm、O1、O2、O3、O4 | S-sm 開 KYC 頁、讀 `N1`；O1~O4 各讀 `N1`（與停權前 `NCOUNT` 比對） | S-sm：`sitter-kyc-banner`「帳號已暫停接受新預約：多次違規」、`sitter-kyc-status-badge`「已停權」、無上傳表單 | S-sm `N1` 新增 1 則、內文含「多次違規」；`KT1` 該則 `mandatory=true`、`emailStatus=SUPPRESSED_TEST`；O1、O3、O4 各新增恰 1 則，內文 =「保母 小明 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」且不含「多次違規」（O4 有 2 張 `PENDING` 仍只 1 則）；O2 新增 0 則；`KT1` 飼主通知 `mandatory=false`、`recipientRole=OWNER`、`emailStatus` 依該通知所屬偏好類別（類別待 SD-NOTIFY 定，見 §5.1 Q-3） | 截圖 + API JSON |
-| KY-34 | AC-2.6-情境 3（`SUSPENDED`）；AC-1.3-情境 1（停權不可提交，補真紀錄版） | admin、S-sm | admin 再送 `K7`（「再停一次」）；S-sm 以新 key `SUBMIT` | — | 兩者皆 409 `KYC_STATE_CONFLICT`、`currentStatus=SUSPENDED`；`KT1` `suspendReason` 仍「多次違規」、停權稽核仍 1 筆、`records` 數不變、飼主通知無新增 | API JSON |
+| KY-33 | AC-2.4（通知）；AC-1.7-情境 2；BR-14；BR-19 | S-sm、O1、O2、O3、O4 | S-sm 開 `/sitter/kyc`、讀 `N1`；O1~O4 各讀 `N1`（與 KY-31 前 `NCOUNT` 比對）；`DISPATCH` S-sm、O1、O3、O4 後讀 `KT1(S-sm)` | S-sm：`sitter-kyc-banner`「帳號已暫停接受新預約：多次違規」、`sitter-kyc-status-badge`「已停權」、無 `sitter-kyc-form` | S-sm `N1` 新增 1 則、標題「帳號已暫停接受新預約」、內文含「多次違規」；`KT1` 該則 `type=SITTER_SUSPENDED`、`mandatory=true`、`linkPath=/sitter/kyc`、`emailStatus=SUPPRESSED_TEST`；O1、O3、O4 各新增恰 1 則，標題「保母暫停接受新預約」、內文 =「保母 小明 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價」且不含「多次違規」（O4 有 2 張 `PENDING` 仍只 1 則）；O2 新增 0 則；`KT1` 飼主通知恰 3 則：`type=SITTER_SUSPENDED_OWNER`、`recipientRole=OWNER`、`mandatory=false`、`linkPath=/owner/orders`；`emailStatus`：O1、O4 = `SUPPRESSED_TEST`（`ORDER_AFFAIR` 開），O3 = `SKIPPED_PREFERENCE`（`ORDER_AFFAIR` 關；類別 `ORDER_AFFAIR`，SD-TRUST CQ-3） | 截圖 + API JSON |
+| KY-34 | AC-2.6-情境 3（`SUSPENDED`）；AC-1.3-情境 1（停權不可提交，補真紀錄版） | admin、S-sm | admin 再送 `K7`（「再停一次」）；S-sm 以新 key `SUBMIT` | — | 兩者皆 409 `KYC_STATE_CONFLICT`、`currentStatus=SUSPENDED`；`KT1` `suspendReason` 仍「多次違規」、`SITTER_SUSPENDED` 稽核仍 1 筆、`records` 數不變、飼主通知無新增 | API JSON |
 | KY-35 | AC-2.5-情境 1；BR-6；EX-10 | admin | `K8` 不帶 `unsuspendReason`；帶 `"  "`；帶 301 code point | — | 三者 400 `VALIDATION_FAILED`、`field=unsuspendReason`；`KT1` `kycStatus=SUSPENDED` | API JSON |
-| KY-36 | AC-2.5-情境 2；BR-4；BR-6；BR-16；BR-19 | admin、S-sm、O1、O3、O4 | `sitter-setup` 將 S-sm `profileVisible=false`（內部端點，不經停權時 403 的公開設定 API）；記 O1、O3、O4 `NCOUNT`；admin 於 `TID-14` 輸入解除原因「申訴成立」點解除；S-sm 開 KYC 頁、讀 `N1`、`K2`；匿名 E31；O1、O3、O4 讀 `N1` | admin 畫面顯示「已認證」；S-sm KYC 頁徽章「已認證」、無橫幅、整頁不含「申訴成立」 | `K8` 200；`KT1`：`kycStatus=VERIFIED`、`audits` +1（解除停權、`SUSPENDED` → `VERIFIED`、`reason="申訴成立"`）；S-sm `N1` 新增 1 則，內文含「已恢復接受新預約」且不含「申訴成立」；`KT1` 該則 `mandatory=true`、`emailStatus=SUPPRESSED_TEST`；`K2` 回應 JSON 字串不含「申訴成立」；`S2` 設定仍為隱藏；E31 `bookability=UNAVAILABLE`；O1、O3、O4 通知數與解除前相同 | 截圖 + API JSON |
+| KY-36 | AC-2.5-情境 2；BR-4；BR-6；BR-16；BR-19 | admin、S-sm、O1、O3、O4 | `sitter-setup` 將 S-sm `profileVisible=false`（內部端點，不經停權時 403 的 SP4）；記 O1、O3、O4 `NCOUNT`；admin 於 `/admin/kyc/sitters/{S-sm}` 的 `admin-kyc-sitter-input-unsuspend-reason` 輸入「申訴成立」，點 `admin-kyc-sitter-btn-unsuspend`；S-sm 開 `/sitter/kyc`、讀 `N1`、呼叫 `K2`、`K9`；`DISPATCH(S-sm)` 後讀 `KT1`；匿名 E31；O1、O3、O4 讀 `N1` | `admin-kyc-sitter-status-badge`「已認證」；S-sm KYC 頁徽章「已認證」、無橫幅、整頁不含「申訴成立」 | 頁面發出的 `K8` 200、`kycStatus=VERIFIED`，回應不含「申訴成立」；`KT1`：`kycStatus=VERIFIED`、`audits` +1（`SITTER_UNSUSPENDED`、`SUSPENDED` → `VERIFIED`、`reason="申訴成立"`）；S-sm `N1` 新增 1 則，標題與內文「已恢復接受新預約」且不含「申訴成立」；`KT1` 該則 `type=SITTER_UNSUSPENDED`、`mandatory=true`、`emailStatus=SUPPRESSED_TEST`；`K2`、`K9` 回應 JSON 字串皆不含「申訴成立」；`SP1`（S-sm）`visibility=HIDDEN`；E31 `bookability=UNAVAILABLE`；O1、O3、O4 通知數與解除前相同 | 截圖 + API JSON |
 | KY-37 | AC-2.5-情境 3；BR-4 | admin、匿名 | S-us2（`VERIFIED`、公開、FREE、訂閱有效、0 張 `CONFIRMED`）：`SUSPEND(S-us2, "測試停權")` → 匿名 E31 → `UNSUSPEND(S-us2, "測試解除")` → 匿名 E31 | — | 停權後 E31 `PAUSED`；解除後 E31 `bookability=BOOKABLE` | API JSON |
-| KY-38 | AC-2.7-情境 1；BR-11；EX-7 | admin、admin2 | 前置：`SUBMIT(S-cc)` 得 Rc。admin `K5` Rc 與 admin2 `K6` Rc（原因「併發退件」）以 `Promise.all` 同時送出 | — | 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`（`currentStatus` = 成功者的目標狀態）；`KT1`：（`kycStatus=VERIFIED` 且 Rc `APPROVED`）或（`REJECTED` 且 Rc `REJECTED`），兩者一致；審核類稽核（核准 + 退件）恰 1 筆；`notifications` 恰 1 則 | API JSON |
-| KY-39 | AC-2.7-情境 2；BR-11；BR-23；EX-7 | admin、admin2 | 前置：`SUSPEND(S-cu, "併發停權")`。admin 與 admin2 以 `Promise.all` 同時送 `K8`（原因各「A 解除」「B 解除」） | — | 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`、`currentStatus=VERIFIED`；`KT1`：`kycStatus=VERIFIED`、解除停權稽核恰 1 筆（原因 = 成功者的原因）、解除通知恰 1 則 | API JSON |
+| KY-38 | AC-2.7-情境 1；BR-11；EX-7 | admin、admin2 | 前置：`SUBMIT(S-cc)` 得 Rc。admin `K5` Rc 與 admin2 `K6` Rc（原因「併發退件」）以 `Promise.all` 同時送出 | — | 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`（`currentStatus` = 成功者的目標狀態）或 409 `ORDER_BUSY`（鎖逾時）；`KT1`：（`kycStatus=VERIFIED` 且 Rc `APPROVED`）或（`REJECTED` 且 Rc `REJECTED`），兩者一致；`KYC_APPROVED` + `KYC_REJECTED` 稽核合計恰 1 筆；`notifications` 恰 1 則 | API JSON |
+| KY-39 | AC-2.7-情境 2；BR-11；BR-23；EX-7 | admin、admin2 | 前置：`SUSPEND(S-cu, "併發停權")`。admin 與 admin2 以 `Promise.all` 同時送 `K8`（原因各「A 解除」「B 解除」） | — | 恰一個 200、另一個 409 `KYC_STATE_CONFLICT`、`currentStatus=VERIFIED`（或 409 `ORDER_BUSY`）；`KT1`：`kycStatus=VERIFIED`、`SITTER_UNSUSPENDED` 稽核恰 1 筆（原因 = 成功者的原因）、`SITTER_UNSUSPENDED` 通知恰 1 則 | API JSON |
 
 ### 2.3 子模組 3：證件存取安全（`journeys/sitter-kyc.spec.ts`）
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| KY-40 | AC-3.1；BR-12 | 匿名 | 取 KY-11 S-png `K2` 的兩個簽名網址，去掉 query string 得 `https://storage.googleapis.com/{bucket}/{objectKey}`，不帶任何憑證 GET | — | 兩者皆 401 或 403；body 不以 PNG / JPEG magic bytes 開頭，SHA-256 ≠ 原檔 | API JSON |
-| KY-41 | AC-3.2（本人與 ADMIN）；BR-12；SEC-FILE-2.5 | S-new、admin | S-new `K2`；admin `K4` S-new；各 GET 回傳的兩個網址 | admin 開 `TID-10` S-new 詳情：兩張圖已載入 | 兩次皆 200；每個網址含 `X-Goog-Signature` 與 `X-Goog-Expires=300`；GET 皆 200、body SHA-256 = KY-02 上傳的 `jpg-ok` / `png-ok`；KY-02、KY-03 的 `K1` 201 body 不含網址（已斷言）。DB 與冪等紀錄不含網址見 §4 | 截圖 + API JSON |
-| KY-42 | AC-3.2（只回最新一筆）；BR-18 | admin | admin `K4` S-rej（R0 已被 R1 取代）；開 `TID-10` S-rej 詳情 | 詳情只顯示 R1 的提交時間與兩張圖；頁面不含「照片模糊」 | 回應 `recordId=R1`；回應 JSON 字串不含 R0 的 `recordId`、不含「照片模糊」、不含 `KT1` R0 的任一物件鍵 | 截圖 + API JSON |
-| KY-43 | AC-3.3；BR-12；EX-2；EX-3 | S-png、owner-Z | S-png `K2` 另在 query 帶 `sitterId={S-new}`、`recordId={R-new}`；S-png 以 `K4` 查 S-new；S-png 以 `K5` 核准 R-new；owner-Z `K2` | — | 第一個 200，`recordId` = S-png 自己的紀錄、網址物件鍵屬 S-png（= `KT1(S-png)` 的 `objectKeys`），不含 R-new；`K4`、`K5` 皆 403 `ROLE_MISMATCH`；owner-Z 403 `ROLE_MISMATCH`；三個拒絕回應不含網址；`KT1(S-new)` 狀態、`audits` 不變 | API JSON |
+| KY-40 | AC-3.1；BR-12 | 匿名 | 取 KY-11 S-png `K2` 的 `files.idCardFront.url`、`files.selfie.url`，去掉 query string 得 `https://storage.googleapis.com/{bucket}/{objectKey}`，不帶任何憑證 GET | — | 兩者皆 401 或 403；body 不以 PNG / JPEG magic bytes 開頭，SHA-256 ≠ 原檔 | API JSON |
+| KY-41 | AC-3.2（本人與 ADMIN）；BR-12；SEC-FILE-2.5 | S-new、admin | S-new `K2`；admin `K4` S-new；各 GET 回傳的兩個網址；admin 開 `/admin/kyc/sitters/{S-new}` | `admin-kyc-sitter-image-id-card-front`、`admin-kyc-sitter-image-selfie` 已載入（`naturalWidth > 0`） | 兩次皆 200；每個網址含 `X-Goog-Signature` 與 `X-Goog-Expires=300`；`filesUrlExpiresAt` 有值；GET 皆 200、`idCardFront` body SHA-256 = SHA-256(BYTES-F)、`selfie` body SHA-256 = SHA-256(BYTES-S)（KY-02 攔截到的上傳 bytes，不與 fixture 比對）；KY-02、KY-03 的 `K1` 201 body 不含網址（已斷言）。DB 與冪等紀錄不含網址見 §4 | 截圖 + API JSON |
+| KY-42 | AC-3.2（只回最新一筆）；BR-18 | admin | admin `K4` S-rej（R0 已被 R1 取代）；開 `/admin/kyc/sitters/{S-rej}` | `admin-kyc-sitter-submitted-at` = R1 提交時間（Asia/Taipei）；兩張圖已載入；無 `admin-kyc-sitter-reject-reason`；頁面不含「照片模糊」 | 回應 `latestRecord.recordId=R1`；回應 JSON 字串不含 R0 的 `recordId`、不含「照片模糊」、不含 `KT1` R0 的任一物件鍵 | 截圖 + API JSON |
+| KY-43 | AC-3.3；BR-12；EX-2；EX-3 | S-png、owner-Z | S-png 呼叫 `GET /api/sitter/kyc/me?sitterId={S-new}&recordId={R-new}`；S-png 以 `K4` 查 S-new；S-png 以 `K5` 核准 R-new；owner-Z `K2` | — | 第一個 200，`latestRecord.recordId` = S-png 自己的紀錄、網址物件鍵屬 S-png（= `KT1(S-png)` 的 `objectKeys`），不含 R-new；`K4`、`K5` 皆 403 `ROLE_MISMATCH`；owner-Z 403 `ROLE_MISMATCH`；三個拒絕回應不含網址；`KT1(S-new)` 狀態、`audits` 不變 | API JSON |
 | KY-44 | AC-3.4；§3；EX-1；EX-2；EX-5 | S-ver、owner-Z、匿名、admin | S-ver、owner-Z 各呼叫 `K3`、`K4`（S-new）、`K5`（R-new）、`K6`（R-new，原因「x」）、`K7`（S-ap，原因「x」）、`K8`（S-sm，原因「x」）；無 token 呼叫同 6 支；admin `K5`、`K6` 帶隨機 UUID `recordId`，`K4`、`K7`、`K8` 帶隨機 UUID `sitterId`，`K4` 帶 owner-Z 的 userId | — | S-ver、owner-Z：403 `ROLE_MISMATCH` ×12；無 token：401 `UNAUTHENTICATED` ×6；admin：404 `NOT_FOUND` ×6；所有被拒對象的 `KT1` 不變 | API JSON |
 | KY-45 | BR-12（300 秒有效期，`test.slow()`，見 §5 #2） | S-new | `K2` 取網址後立即 GET；等 305 秒再 GET 同一網址 | — | 立即 200；305 秒後 400 或 403（GCS 過期），body 不含原檔 | API JSON |
 
@@ -206,31 +235,32 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| KY-50 | AC-3.6-情境 1（近似：不到期不刪） | S-ret、admin、system | 前置：`SUBMIT(S-ret)` 得 R1 → `REJECT(S-ret, "重拍")` → `SUBMIT(S-ret)` 得 R2（R1 被取代）。`KT2` R1 `SUPERSEDED_AT` 平移使 `supersededAt + 30 天` = 伺服器現在 + 10 分鐘；`KC1 ?sitterId={S-ret}` | — | `KC1` 200、`processed=0`；`KT1`：R1 `filesDeletedAt` 為空、`storageObjects` 含 R1 與 R2 共 4 個；刪除類稽核 0 筆 | API JSON |
-| KY-51 | AC-3.6-情境 2（近似：到期即刪）；BR-13；BR-16 | system、admin | `KT2` R1 平移使 `supersededAt + 30 天` = 伺服器現在 − 1 分鐘；`KC1 ?sitterId={S-ret}`；admin `K4` S-ret 並 GET 網址 | — | `KC1` `processed=1`、`failed=0`；`KT1`：`storageObjects` 不含 R1 兩個物件鍵、仍含 R2 兩個；R1 `filesDeletedAt` 有值、`status=REJECTED`、`rejectReason="重拍"` 仍在；`audits` +1（`operator=SYSTEM`、`recordId=R1`、`deletionCause` = 被取代逾期）；`K4` 回 R2、兩個網址 GET 200 | API JSON |
-| KY-52 | BR-13（排程可重跑，baseline §3.6） | system | 再呼叫一次 `KC1 ?sitterId={S-ret}` | — | `processed=0`；`KT1` 刪除類稽核仍 1 筆、R1 `filesDeletedAt` 不變 | API JSON |
-| KY-55 | AC-3.7；BR-13；BR-16（暫定待 NFR-008） | system、admin | 前置：`SUBMIT(S-cl)` 得 R1 → `REJECT` → `SUBMIT(S-cl)` 得 R2 → `APPROVE`（R1 被取代未滿 30 天）；`SUBMIT(S-keep)` → `APPROVE`。`KT3` 註銷 S-cl；`KC1 ?sitterId={S-cl}`；`KC1 ?sitterId={S-keep}` | — | S-cl：`processed=2`；`KT1`：`storageObjects` 為空；R1、R2 `filesDeletedAt` 有值，R1 `REJECTED`、R2 `APPROVED` 與原因仍在；`audits` +2（各 1 筆，`operator=SYSTEM`、`deletionCause` = 帳號註銷、`recordId` 分別 R1、R2）。S-keep：`processed=0`、`storageObjects` 仍 2 個 | API JSON |
+| KY-50 | AC-3.6-情境 1（近似：不到期不刪） | S-ret、admin、system | 前置：`SUBMIT(S-ret)` 得 R1 → `REJECT(S-ret, "重拍")` → `SUBMIT(S-ret)` 得 R2（R1 被取代）。`KT2` R1（`target=SUPERSEDED_AT`）平移使 `supersededAt + 30 天` = 伺服器現在 + 10 分鐘；`KC1 ?sitterId={S-ret}` | — | `KT2` 204；`KC1` 200、`processed=0`；`KT1`：R1 `filesDeletedAt` 不存在、`storageObjects` 含 R1 與 R2 共 4 個；`KYC_FILES_DELETED` 稽核 0 筆 | API JSON |
+| KY-51 | AC-3.6-情境 2（近似：到期即刪）；BR-13；BR-16 | system、admin | `KT2` R1 平移使 `supersededAt + 30 天` = 伺服器現在 − 1 分鐘；`KC1 ?sitterId={S-ret}`；admin `K4` S-ret 並 GET 網址 | — | `KC1` `processed=1`、`failed=0`；`KT1`：`storageObjects` 不含 R1 兩個物件鍵、仍含 R2 兩個；R1 `filesDeletedAt` 有值、`status=REJECTED`、`rejectReason="重拍"` 仍在；`audits` +1（`KYC_FILES_DELETED`、`operator=SYSTEM`、`recordId=R1`、`deletionCause=SUPERSEDED_EXPIRED`）；`K4` 回 R2、兩個網址 GET 200 | API JSON |
+| KY-52 | BR-13（排程可重跑，baseline §3.6） | system | 再呼叫一次 `KC1 ?sitterId={S-ret}` | — | `processed=0`；`KT1` `KYC_FILES_DELETED` 稽核仍 1 筆、R1 `filesDeletedAt` 不變 | API JSON |
+| KY-55 | AC-3.7；BR-13；BR-16（暫定待 NFR-008）；SD-TRUST CQ-13 | system、admin | 前置：`SUBMIT(S-cl)` 得 R1 → `REJECT` → `SUBMIT(S-cl)` 得 R2 → `APPROVE`（R1 被取代未滿 30 天）；`SUBMIT(S-keep)` → `APPROVE`。`KT3` 註銷 S-cl；`KC1 ?sitterId={S-cl}`；`KC1 ?sitterId={S-keep}`；admin `K4` S-cl | — | `KT3` 204；S-cl：`KC1` `processed=2`；`KT1(S-cl)`（已註銷仍 200）：`accountClosedAt` 有值、`storageObjects` 為空；R1、R2 `filesDeletedAt` 有值，R1 `REJECTED`、R2 `APPROVED` 與原因仍在；`audits` +2（各 1 筆 `KYC_FILES_DELETED`，`operator=SYSTEM`、`deletionCause=ACCOUNT_CLOSED`、`recordId` 分別 R1、R2）；admin `K4` S-cl → 404 `NOT_FOUND`（已註銷視為不存在）。S-keep：`processed=0`、`storageObjects` 仍 2 個 | API JSON |
 
 ### 2.5 模組：畫面文案與前端錯誤處理（`sitter-kyc-ui.spec.ts`，mock）
 
-> 一律 `mockDemoSession(page, role)` + `assertNoUnmockedApi`（SD-FRONTEND-SPEC §4.1）；mock 的回應形狀依 §0.2，SD-TRUST 定案後對齊。錯誤文案標「暫定」者為 PRD-017 §7 建議文案，以 SD-FRONTEND-SPEC 錯誤碼對照表定案後更新。
+> 一律 `mockDemoSession(page, role)` + `assertNoUnmockedApi`（SD-FRONTEND-SPEC §4.1）。**保母端每一列都必須同時 mock `K2` 與 `K9`，且兩者 `kycStatus`（與 `rejectReason` / `suspendReason`）一致**：`AppHeader` 在每個保母頁（含 `/sitter/kyc`）都會呼叫 `K9`，漏 mock 會使 `assertNoUnmockedApi` 失敗且拿不到橫幅文字（SD-TRUST §10.3）。mock 回應形狀依 §0.2。錯誤文案依 SD-TRUST §9.2（定案）。
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| KYU-01 | AC-1.1-情境 1；AC-1.7-情境 1；BR-14 | sitter | mock `K2` = `UNVERIFIED`、最新紀錄 null；開 KYC 頁 | 告知文案、徽章「未認證」、橫幅文字同 KY-01；`TID-2`、`TID-3`、`TID-4` 可見 | — | 截圖 |
-| KYU-02 | AC-1.1-情境 2；BR-14 | sitter | mock `K2` = `PENDING_REVIEW` | 徽章「審核中」；橫幅「資料審核中，審核結果將以通知告知」；整頁不含「工作天」；無上傳表單 | — | 截圖 |
-| KYU-03 | AC-1.4；BR-14 | sitter | mock `K2` = `REJECTED`、`rejectReason="照片模糊"` | `sitter-kyc-reject-reason`「照片模糊」；橫幅「實名認證未通過：照片模糊」；徽章「未通過」；上傳表單可用 | — | 截圖 |
-| KYU-04 | AC-1.7-情境 2；BR-14 | sitter | mock `K2` = `SUSPENDED`、`suspendReason="多次違規"` | 橫幅「帳號已暫停接受新預約：多次違規」；徽章「已停權」；無上傳表單 | — | 截圖 |
-| KYU-05 | AC-1.7-情境 3；BR-14 | sitter | mock `K2` = `VERIFIED` | 無 `sitter-kyc-banner`；徽章「已認證」；無上傳表單 | — | 截圖 |
-| KYU-06 | BR-8（前端限制）；EX-11 | sitter | `UNVERIFIED`；`TID-2` 選 `gif`；改選 `jpg-5242881`；只選一張即點 `TID-4` | 依序顯示「僅支援 JPG / PNG」（暫定）、「檔案不可超過 5 MB」（暫定）、另一欄必填錯誤（`TID-5`） | 三種情況頁面皆未發出 `K1` | 截圖 ×3 + 請求紀錄 |
-| KYU-07 | EX-6（保母端） | sitter | `UNVERIFIED`；mock `K1` 回 409 `KYC_STATE_CONFLICT`（`currentStatus=PENDING_REVIEW`），之後 `K2` 回 `PENDING_REVIEW`；選合法兩檔送出 | 顯示「目前狀態無法提交」（暫定）並重新載入，徽章「審核中」 | 送出後 `K2` 被再呼叫 1 次 | 截圖 |
-| KYU-08 | EX-12；EX-13；BR-20（重試沿用 key） | sitter | mock `K1` 第 1 次 503 `STORAGE_UNAVAILABLE`、第 2 次 500 `INTERNAL_ERROR`、第 3 次 201；選合法兩檔，送出 → 點重試 → 再重試 | 依序顯示「檔案服務暫時無法使用，請稍後再試」（暫定）、「系統忙碌，請稍後再試」（暫定）；第 3 次後徽章「審核中」；已選檔案於失敗後仍保留 | 3 次 `K1` 的 `Idempotency-Key` 相同（PRD-017 §4.1 步驟 3） | 截圖 ×3 + 請求紀錄 |
-| KYU-09 | EX-11（伺服器 422） | sitter | mock `K1` 回 422 `KYC_FILE_TYPE_UNSUPPORTED`，再一次回 422 `KYC_FILE_TOO_LARGE` | 分別顯示「僅支援 JPG / PNG」「檔案不可超過 5 MB」（暫定） | — | 截圖 ×2 |
-| KYU-10 | AC-2.1（排序與時間顯示） | admin | mock `K3` = [A（`submittedAt=2026-12-01T02:00:00Z`）、B（`2026-12-02T01:00:00Z`）]；開 `TID-6` | 兩列順序 A → B；提交時間分別「2026/12/01 10:00」「2026/12/02 09:00」；各列顯示 Email、註冊姓名 | — | 截圖 |
-| KYU-11 | AC-2.1（無待審） | admin | mock `K3` 空清單 | `TID-9`「目前沒有待審核的認證申請」 | — | 截圖 |
-| KYU-12 | AC-2.6-情境 5；BR-23；EX-20 | admin | 依序 4 組：詳情點核准，mock `K5` 409（`currentStatus=VERIFIED`）；點退件（原因合法），mock `K6` 409（`REJECTED`）；狀態頁點停權，mock `K7` 409（`SUSPENDED`）；點解除，mock `K8` 409（`VERIFIED`）。每組之後的 `K4` mock 回目標狀態 | 4 組皆不顯示錯誤訊息（`TID-15` 不出現），重新載入後分別顯示「已認證」「未通過」「已停權」「已認證」 | 每組 409 後 `K4` 被再呼叫 1 次 | 截圖 ×4 |
-| KYU-13 | BR-23（`currentStatus` ≠ 目標）；EX-6（ADMIN 端） | admin | 點核准，mock `K5` 409（`currentStatus=REJECTED`），之後 `K4` 回 `REJECTED` | `TID-15`「此申請狀態已變更」（暫定），重新載入後顯示「未通過」 | `K4` 再呼叫 1 次 | 截圖 |
-| KYU-14 | AC-3.5（畫面）；EX-14 | sitter、admin | mock `K2` 503 `STORAGE_UNAVAILABLE`；mock `K4` 503 | 兩畫面顯示「檔案服務暫時無法使用」（暫定）；頁面無任何 `img` 指向 `storage.googleapis.com` | — | 截圖 ×2 |
+| KYU-01 | AC-1.1-情境 1；AC-1.7-情境 1；BR-14 | sitter | mock `K2` = `{ kycStatus: UNVERIFIED }`（無 `latestRecord`）、`K9` = `{ kycStatus: UNVERIFIED }`；開 `/sitter/kyc` | `sitter-kyc-collection-notice`、徽章「未認證」、橫幅文字同 KY-01；`sitter-kyc-input-id-card-front`、`sitter-kyc-input-selfie`、`sitter-kyc-btn-submit` 可見 | — | 截圖 |
+| KYU-02 | AC-1.1-情境 2；BR-14 | sitter | mock `K2` / `K9` = `PENDING_REVIEW`（`K2` 含 `latestRecord` `PENDING`） | 徽章「審核中」；橫幅「資料審核中，審核結果將以通知告知」；整頁不含「工作天」；無 `sitter-kyc-form` | — | 截圖 |
+| KYU-03 | AC-1.4；BR-14 | sitter | mock `K2` = `REJECTED`、`latestRecord.rejectReason="照片模糊"`；`K9` = `REJECTED`、`rejectReason="照片模糊"` | `sitter-kyc-reject-reason`「照片模糊」；橫幅「實名認證未通過：照片模糊」；徽章「未通過」；`sitter-kyc-form` 可用 | — | 截圖 |
+| KYU-04 | AC-1.7-情境 2；BR-14 | sitter | mock `K2` / `K9` = `SUSPENDED`、`suspendReason="多次違規"` | 橫幅「帳號已暫停接受新預約：多次違規」；徽章「已停權」；無 `sitter-kyc-form` | — | 截圖 |
+| KYU-05 | AC-1.7-情境 3；BR-14 | sitter | mock `K2` / `K9` = `VERIFIED` | 無 `sitter-kyc-banner`；徽章「已認證」；無 `sitter-kyc-form` | — | 截圖 |
+| KYU-06 | BR-8（前端限制）；EX-11 | sitter | mock `K2` / `K9` = `UNVERIFIED`；`sitter-kyc-input-id-card-front` 選 `gif`；改選 `png-noise-4096`（重繪後仍 > 5 MB）；改選 `jpg-ok`、`sitter-kyc-input-selfie` 不選，點 `sitter-kyc-btn-submit` | 依序：`sitter-kyc-input-id-card-front-error`「僅支援 JPG / PNG」；同欄「檔案不可超過 5 MB」；`sitter-kyc-input-selfie-error`「請選擇檔案」 | 三種情況頁面皆未發出 `K1` | 截圖 ×3 + 請求紀錄 |
+| KYU-07 | EX-6（保母端） | sitter | mock `K2` / `K9` 初始 `UNVERIFIED`；mock `K1` 回 409 `KYC_STATE_CONFLICT`（`currentStatus=PENDING_REVIEW`），之後 `K2` / `K9` 回 `PENDING_REVIEW`；選 `jpg-ok`、`png-ok` 送出 | `sitter-kyc-error`「目前狀態無法提交」並重新載入，徽章「審核中」 | 送出後 `K2` 被再呼叫 1 次 | 截圖 |
+| KYU-08 | EX-12；EX-13；BR-20（重試沿用 key） | sitter | mock `K2` / `K9` = `UNVERIFIED`；mock `K1` 第 1 次 503 `STORAGE_UNAVAILABLE`、第 2 次 500 `INTERNAL_ERROR`、第 3 次 201（之後 `K2` / `K9` 回 `PENDING_REVIEW`）；選合法兩檔，送出 → 點 `sitter-kyc-btn-submit` 重試 → 再重試 | `sitter-kyc-error` 依序「檔案服務暫時無法使用，請稍後再試」、「系統忙碌，請稍後再試」；第 3 次後徽章「審核中」；已選檔案於失敗後仍保留 | 3 次 `K1` 的 `Idempotency-Key` 相同（PRD-017 §4.1 步驟 3） | 截圖 ×3 + 請求紀錄 |
+| KYU-09 | EX-11（伺服器 422） | sitter | mock `K2` / `K9` = `UNVERIFIED`；mock `K1` 回 422 `KYC_FILE_TYPE_UNSUPPORTED`（`field=idCardFront`），再一次回 422 `KYC_FILE_TOO_LARGE`（`field=selfie`、`maxBytes=5242880`） | 分別 `sitter-kyc-input-id-card-front-error`「僅支援 JPG / PNG」、`sitter-kyc-input-selfie-error`「檔案不可超過 5 MB」 | — | 截圖 ×2 |
+| KYU-10 | AC-2.1（排序與時間顯示） | admin | mock `K3` = [A（`submittedAt=2026-12-01T02:00:00Z`）、B（`2026-12-02T01:00:00Z`）]；開 `/admin/kyc` | `admin-kyc-pending-row-{A}` 在 `admin-kyc-pending-row-{B}` 之前；`-submitted-at` 分別「2026/12/01 10:00」「2026/12/02 09:00」；各列 `-email`、`-full-name` 有值 | — | 截圖 |
+| KYU-11 | AC-2.1（無待審） | admin | mock `K3` 空清單 | `admin-kyc-pending-empty`「目前沒有待審核的認證申請」 | — | 截圖 |
+| KYU-12 | AC-2.6-情境 5；BR-23；EX-20 | admin | 開 `/admin/kyc/sitters/{id}`，依序 4 組：`K4` 為 `PENDING_REVIEW`，點 `admin-kyc-sitter-btn-approve`，mock `K5` 409（`currentStatus=VERIFIED`）；`K4` 為 `PENDING_REVIEW`，`admin-kyc-sitter-input-reject-reason` 填合法原因後點 `admin-kyc-sitter-btn-reject`，mock `K6` 409（`REJECTED`）；`K4` 為 `VERIFIED`，填停權原因點 `admin-kyc-sitter-btn-suspend`，mock `K7` 409（`SUSPENDED`）；`K4` 為 `SUSPENDED`，填解除原因點 `admin-kyc-sitter-btn-unsuspend`，mock `K8` 409（`VERIFIED`）。每組 409 之後的 `K4` mock 回目標狀態 | 4 組皆不出現 `admin-kyc-sitter-error`，重新載入後 `admin-kyc-sitter-status-badge` 分別「已認證」「未通過」「已停權」「已認證」 | 每組 409 後 `K4` 被再呼叫 1 次 | 截圖 ×4 |
+| KYU-13 | BR-23（`currentStatus` ≠ 目標）；EX-6（ADMIN 端） | admin | `K4` 為 `PENDING_REVIEW`；點 `admin-kyc-sitter-btn-approve`，mock `K5` 409（`currentStatus=REJECTED`），之後 `K4` 回 `REJECTED` | `admin-kyc-sitter-error`「此申請狀態已變更」，重新載入後徽章「未通過」 | `K4` 再呼叫 1 次 | 截圖 |
+| KYU-14 | AC-3.5（畫面）；EX-14 | sitter、admin | sitter：mock `K9` = `PENDING_REVIEW`、`K2` 503 `STORAGE_UNAVAILABLE`，開 `/sitter/kyc`；admin：mock `K4` 503，開 `/admin/kyc/sitters/{id}` | 兩畫面皆顯示含「檔案服務暫時無法使用」的錯誤（保母 `sitter-kyc-error`、ADMIN `admin-kyc-sitter-error`）；頁面無任何 `img` 指向 `storage.googleapis.com` | — | 截圖 ×2 |
+| KYU-15 | EX-17（`ORDER_BUSY` 前端處理） | sitter | mock `K2` / `K9` = `UNVERIFIED`；mock `K1` **持續**回 409 `ORDER_BUSY`（`Retry-After: 1`，攔截不限次數）；選合法兩檔送出 | `sitter-kyc-error`「系統忙碌，請稍後再試」 | `K1` 恰 2 次（自動重試一次）、兩次 `Idempotency-Key` 相同 | 截圖 + 請求紀錄 |
 
 ### 2.6 AC 追溯表
 
@@ -267,7 +297,7 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | AC-3.5 | — | KYU-14（畫面）；§4 | 簽名故障只能後端整合測試 |
 | AC-3.6 | 情境 1、2 | KY-50、KY-51、KY-52 | 秒級邊界見 §4 |
 | AC-3.6 | 情境 3 | §4 | GCS 刪除失敗注入 |
-| AC-3.7 | — | KY-55 | 依賴 `KT3`（PRD-000 Draft），不可用時退回 §4 |
+| AC-3.7 | — | KY-55 | `KT3` 由 SD-TRUST 本次發布過渡實作（SD-IDENTITY 擁有） |
 
 ---
 
@@ -281,7 +311,7 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | KY-13、KY-15、KY-43、KY-44 | EX-2 | OWNER / ADMIN 呼叫保母端；SITTER / OWNER 呼叫 ADMIN 端點 | 403 `ROLE_MISMATCH`，不含網址 |
 | KY-43 | EX-3 | 保母帶他人 id 讀證件 | 保母端忽略多帶參數只回本人；ADMIN 端點 403 |
 | KY-13、KY-15 | EX-4 | SITTER token 無保母 profile | 404 `NOT_FOUND`，不自動建立 |
-| KY-44 | EX-5 | ADMIN 帶不存在的 `recordId` / `sitterId` | 404 `NOT_FOUND` |
+| KY-44、KY-55 | EX-5 | ADMIN 帶不存在的 `recordId` / `sitterId`（含已註銷保母） | 404 `NOT_FOUND` |
 | KY-06、KY-13、KY-25~KY-28、KY-34、KYU-07、KYU-13 | EX-6 | 不允許的轉移 | 409 `KYC_STATE_CONFLICT` + `currentStatus`，資料與通知不變 |
 | KY-38、KY-39 | EX-7 | 兩位 ADMIN 同時處理 | 一個 200、一個 409 |
 | KY-03 | EX-8 | 同 key 同內容 | 回放同一 `recordId` |
@@ -293,7 +323,7 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | KYU-14；§4 | EX-14 | 簽發網址失敗 | 503，不含網址 |
 | §4 | EX-15 | Resend 失敗 | 轉移成功、站內通知存在、Email 重試中 |
 | — | EX-16 | SaaS 方案不足 | 不適用（四級相同；KY-15 S-lock 證明鎖定不擋提交） |
-| §4 | EX-17 | `@Version` 最後防線 | 409（碼待 SD-TRUST 定） |
+| KYU-15；§4 | EX-17 | `@Version` / 鎖逾時最後防線 | 409 `ORDER_BUSY` + `Retry-After: 1`；前端同 key 自動重試一次 |
 | KY-07 | EX-18 | 同保母兩把 key 同時提交 | 恰一筆成功 |
 | §4 | EX-19 | 停權時 enqueue 失敗 | 整筆回滾 500 |
 | KY-22、KY-25、KY-34、KYU-12、KYU-13 | EX-20 | ADMIN 重送 | 409，不重複稽核 / 通知；前端依 `currentStatus` 處理 |
@@ -303,27 +333,29 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 
 ## 4. 不在 E2E 覆蓋的項目
 
-> 後端整合測試類別名待 SD-TRUST §10 定；新測試 `@DisplayName` 以 `PRD-017 AC-x.y` 開頭（doc-conventions 追溯規則）。GCS 以可注入失敗的 fake / 測試替身。
+> 後端整合測試類別依 SD-TRUST §10.1；`@DisplayName` 以 `PRD-017 AC-x.y` 開頭（doc-conventions 追溯規則）。GCS 以可注入失敗的 fake。
 
 | AC / EX | 原因 | 由誰覆蓋 |
 |---------|------|---------|
-| AC-1.6-情境 1、EX-12（第二張上傳失敗 → 503、狀態 `UNVERIFIED`、無紀錄、無稽核、第一張物件已刪；刪除也失敗時由孤兒清除排程刪除） | 正式站無法讓 GCS 上傳失敗 | SD-TRUST 後端整合測試（GCS fake 注入第二次 `upload` 失敗；再注入 `delete` 失敗後跑孤兒清除） |
-| AC-1.6-情境 2、EX-13（寫紀錄時交易失敗 → 500、稽核 0 列、兩物件已刪） | 正式站無法注入交易失敗 | 同上（注入 repository 例外） |
-| AC-1.3-情境 2 交錯路徑（落敗者已上傳兩物件後條件更新 0 列 → 回滾、刪除兩物件、409） | E2E 無法保證兩請求在「預檢後、交易前」交錯；KY-07 只驗結果不變式 | 同上（以 latch 讓 A 停在上傳後、B 完成提交後放行 A） |
-| AC-2.7 交錯路徑（兩位 ADMIN 在鎖內重驗的先後） | 同上；KY-38、KY-39 只驗結果不變式 | 同上（兩執行緒 + latch，各組合跑：核准 vs 退件、解除 vs 解除、停權 vs 解除） |
-| AC-2.8-情境 1、EX-19（寫稽核後交易失敗 → 500、保母 `PENDING_REVIEW`、紀錄 `PENDING`、稽核 0、通知 0；停權時 enqueue 例外整筆回滾） | 正式站無法注入 | 同上 |
-| AC-2.8-情境 2、EX-15（Resend 回 500 → 退件 200、站內通知存在、Email 列狀態為重試中；最多 5 次、4xx 直接失敗） | 正式站不能讓 Resend 故障；測試帳號 `SUPPRESSED_TEST` 不呼叫 Resend | SD-NOTIFY / SD-TRUST 後端整合測試（Resend stub） |
+| AC-1.6-情境 1、EX-12（第二張上傳失敗 → 503、狀態 `UNVERIFIED`、無紀錄、無稽核、第一張物件已刪；刪除也失敗時由孤兒清除排程刪除） | 正式站無法讓 GCS 上傳失敗 | `KycSubmitFailureIntegrationTest`；刪除失敗後的清除由 `KycOrphanCleanupIntegrationTest` |
+| AC-1.6-情境 2、EX-13（寫紀錄時交易失敗 → 500、稽核 0 列、兩物件已刪） | 正式站無法注入交易失敗 | `KycSubmitFailureIntegrationTest` |
+| AC-1.3-情境 2 交錯路徑（落敗者已上傳兩物件後條件更新 0 列 → 回滾、刪除兩物件、409） | E2E 無法保證兩請求在「預檢後、交易前」交錯；KY-07 只驗結果不變式 | `KycSubmitConcurrencyIntegrationTest`（兩條執行緒 + latch） |
+| AC-2.7 交錯路徑（兩位 ADMIN 在鎖內重驗的先後） | 同上；KY-38、KY-39 只驗結果不變式 | `KycAdminConcurrencyIntegrationTest`（核准 vs 退件、解除 vs 解除、停權 vs 停權） |
+| AC-2.8-情境 1、EX-19（寫稽核後交易失敗 → 500、保母 `PENDING_REVIEW`、紀錄 `PENDING`、稽核 0、通知 0；停權時 enqueue 例外整筆回滾） | 正式站無法注入 | `KycAuditAtomicityIntegrationTest` |
+| AC-2.8-情境 2、EX-15（Resend 回 500 → 退件 200、站內通知存在、Email 列狀態為重試中；最多 5 次、4xx 直接失敗） | 正式站不能讓 Resend 故障；測試帳號 `SUPPRESSED_TEST` 不呼叫 Resend | `KycNotificationIntegrationTest` + SD-NOTIFY C11 重試整合測試（Resend stub） |
 | 真實 Email 內容（核准 / 退件含原因與 KYC 頁連結 / 停權含原因 / 解除不含原因；飼主停權通知） | Resend 測試模式只能寄給專案擁有者信箱 | 手動驗證：以專案擁有者信箱建立一個非 `@e2e-journey.test` 的測試保母走一輪，核對 4 封保母信與 1 封飼主信內文 |
-| AC-3.2「資料庫與冪等紀錄不含簽名網址」 | 正式站無查冪等紀錄 body 的端點；E2E 只驗 201 body 無網址（KY-02、KY-03） | SD-TRUST 後端整合測試（直接查 KYC 表與 `idempotency_records` 回應 body） |
-| AC-3.5、EX-14（簽名失敗 → 503、不含網址） | 正式站無法讓 GCS 簽名失敗；畫面行為由 KYU-14 驗 | SD-TRUST 後端整合測試 |
-| AC-3.6-情境 1、2 的秒級邊界（被取代 `2026-11-01T00:00:00Z`，`2026-11-30T23:59:59Z` 不刪、`2026-12-01T00:00:00Z` 刪） | 正式站時鐘不可注入；E2E 以 KY-50、KY-51 的「前 10 分鐘 / 後 1 分鐘」近似 | SD-TRUST 後端整合測試（注入 `Clock`） |
-| AC-3.6-情境 3、EX-21（第二個物件刪除失敗 → 標記空、稽核 0；移除注入後再跑 → 刪除、標記、稽核 1；其他筆照常） | 正式站無法讓 GCS 刪除失敗 | SD-TRUST 後端整合測試（GCS fake 注入） |
-| AC-3.7（若 `KT3` 未提供） | PRD-000 Draft，帳號註銷流程與完成狀態尚未定義 | SD-TRUST 後端整合測試（直接把帳號標為註銷後跑排程）；`KT3` 提供後改由 KY-55 |
-| EX-9 後半（同 key 處理中 → 409 `IDEMPOTENCY_IN_PROGRESS`） | 處理窗極短，無法穩定重現 | 共用冪等套件整合測試 + SD-TRUST 提交端點案例 |
-| EX-17（`@Version` 衝突最後防線） | 正常路徑已被列鎖 / 條件更新擋下，無法從外部觸發 | SD-TRUST 後端整合測試（繞過鎖直接併發更新實體） |
-| magic bytes 變體（截斷 JPEG、PNG 檔頭後接 HTML、polyglot、0 byte、副檔名大寫） | 屬檢驗器單元行為，大量特製檔案 | 檔案檢驗器單元測試（SEC-FILE-3） |
+| AC-3.2「資料庫與冪等紀錄不含簽名網址」 | 正式站無查冪等紀錄 body 的端點；E2E 只驗 201 body 無網址（KY-02、KY-03） | `KycSignedUrlIntegrationTest`、`KycSubmitIdempotencyIntegrationTest`（回放 body 不含網址） |
+| AC-3.5、EX-14（簽名失敗 → 503、不含網址） | 正式站無法讓 GCS 簽名失敗；畫面行為由 KYU-14 驗 | `KycSignedUrlIntegrationTest` |
+| AC-3.6-情境 1、2 的秒級邊界（被取代 `2026-11-01T00:00:00Z`，`2026-11-30T23:59:59Z` 不刪、`2026-12-01T00:00:00Z` 刪） | 正式站時鐘不可注入；E2E 以 KY-50、KY-51 的「前 10 分鐘 / 後 1 分鐘」近似 | `KycFileRetentionCronIntegrationTest`（注入 `Clock`） |
+| AC-3.6-情境 3、EX-21（第二個物件刪除失敗 → 標記空、稽核 0；移除注入後再跑 → 刪除、標記、稽核 1；其他筆照常） | 正式站無法讓 GCS 刪除失敗 | `KycFileRetentionCronIntegrationTest`（GCS fake 注入） |
+| AC-3.7 註銷 hook 與排程自動觸發跳過測試帳號 | KY-55 以 `KT3` + `KC1 ?sitterId=` 驗主路徑；自動觸發不處理測試帳號 | `KycFileRetentionCronIntegrationTest`、`KycTestDataEndpointsIntegrationTest` |
+| EX-9 後半（同 key 處理中 → 409 `IDEMPOTENCY_IN_PROGRESS`） | 處理窗極短，無法穩定重現 | `KycSubmitIdempotencyIntegrationTest` |
+| EX-17（`@Version` 衝突最後防線、鎖逾時 `ORDER_BUSY`） | 正常路徑已被列鎖 / 條件更新擋下，無法從外部觸發；畫面由 KYU-15 驗 | `KycAdminConcurrencyIntegrationTest`（繞過鎖直接併發更新） |
+| magic bytes 變體（截斷 JPEG、PNG 檔頭後接 HTML、polyglot、0 byte、副檔名大寫） | 屬檢驗器單元行為，大量特製檔案 | `KycFileInspectorTest`（SEC-FILE-3） |
 | 429 `RATE_LIMITED`（全域限流先於 401，CQ-85） | 非本卡規則；正式站打限流會影響其他 spec | 全域限流整合測試 |
-| BR-16「稽核 append-only、`MANDATORY` 傳播」 | 傳播屬性無外部可觀察面；回滾後稽核 0 列已列於 AC-1.6 / AC-2.8 | SD-TRUST 後端整合測試 + ArchTest |
+| BR-16「稽核 append-only、`MANDATORY` 傳播」 | 傳播屬性無外部可觀察面；回滾後稽核 0 列已列於 AC-1.6 / AC-2.8 | `KycAuditAtomicityIntegrationTest` + `TrustModuleBoundaryArchTest`、`AuditAppendOnlyArchTest` |
+| AC-1.7「`UNVERIFIED` 保母可儲存方案」的後端保證 | KY-14 已以真 API 驗；PRD-003 未重建 | `KycBookabilityIntegrationTest` |
+| 舊資料（格式未知）簽名 `application/octet-stream` + 下載連結 | 正式站測試帳號不會有遷移前資料 | `KycSignedUrlIntegrationTest`；畫面 `sitter-kyc-legacy-file-*` / `admin-kyc-sitter-legacy-file-*` 由 e2e-author 視需要補 mock 列 |
 
 ---
 
@@ -334,52 +366,54 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 | 1 | 正式站 `K3` 待審清單含其他 run 與真實資料 | KY-20 無法斷言「只列 A、B」與空清單 | 已改為相對順序 + mock（KYU-10、KYU-11） |
 | 2 | KY-45 需等 305 秒 | CI 時間 | e2e-author 以 `test.slow()` 放獨立 test；如不可接受改列手動驗證 |
 | 3 | KY-07、KY-38、KY-39 的「同時」在正式站未必真正交錯 | 只驗不變式 | 交錯路徑由 §4 後端整合測試確定性驗證；e2e-author 可重複 3 次 |
-| 4 | `sitter-setup` 可直接設 `kycStatus=PENDING_REVIEW` / `REJECTED` 但不建紀錄 | 若誤用會造出「待審但無紀錄」的不一致資料，可能讓 `K3` / `K4` 出錯 | 本 TS 一律以真實 `K1` / `K6` 造這兩種狀態；建議 SD-TRUST 讓 `sitter-setup` 拒絕這兩值（見 §5.1 Q-5） |
-| 5 | KY-14 的 `S1`、KY-31 / KY-36 的 `S2` 屬 SD-SUPPLY，尚未重建 | 路徑待定 | SD-SUPPLY 定案後替換 |
+| 4 | `sitter-setup` 仍接受 `kycStatus=PENDING_REVIEW` / `REJECTED` 但不建紀錄（SD-TRUST 決策 13，未採本 TS Q-5 建議） | 這類保母 `K2` / `K4` 無 `latestRecord`、`K3` 不列、`K5` / `K6` 無目標 | 本 TS 一律以真實 `K1` / `K6` 造這兩種狀態；不改 |
+| 5 | 方案新增端點屬 PRD-003 / SD-003 現行版（尚未重建） | KY-14 依現行 `POST /api/sitter/plans` | PRD-003 重建後若路徑改變，KY-14 跟著改 |
+| 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 擴充前只關 `ORDER_AFFAIR`，並在證據註明 |
+| 7 | C11 `?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布（CQ-2 已決此項） | 未部署時 KY-21、KY-24、KY-33、KY-36 的 `emailStatus` 仍為 `PENDING` | 部署順序檢查：SD-TRUST 發布後才跑本 spec |
 
-### 5.1 待釐清事項（SD-TRUST 撰寫時需定案）
+### 5.1 佔位符與待釐清事項的定案（SD-TRUST §10.3、§10.4；SD-SUPPLY §10.3）
 
-**A. testid 佔位符**
+**A. testid / 路由佔位符 → 定案**（保留供舊版 spec 或證據對照）
 
-| 代號 | 業務名稱 | 用於 |
-|------|---------|------|
-| `TID-1` | 保母 KYC 頁路由（橫幅點擊目的地、退件通知連結目的地） | KY-01、KY-14、KY-24 |
-| `TID-2` | KYC 頁「身分證正面」檔案欄位 | KY-01、KY-02、KY-08、KYU-06 |
-| `TID-3` | KYC 頁「手持身分證自拍」檔案欄位 | 同上 |
-| `TID-4` | KYC 頁送出按鈕 | 同上 |
-| `TID-5` | KYC 頁欄位錯誤訊息 / 頁面錯誤訊息區 | KYU-06~KYU-09 |
-| `TID-6` | ADMIN 實名認證待審清單路由（入口屬 PRD-020） | KY-20、KYU-10、KYU-11 |
-| `TID-7` | 待審清單列（建議帶 `sitterId` 或 `recordId`） | KY-20、KY-21 |
-| `TID-8` | 清單列內 Email、註冊姓名、提交時間欄位 | KY-20、KYU-10 |
-| `TID-9` | 待審清單空狀態訊息 | KYU-11 |
-| `TID-10` | ADMIN 審核詳情路由（以 `sitterId` 定位） | KY-21、KY-24、KY-41、KY-42 |
-| `TID-11` | 詳情內狀態、Email、註冊姓名、提交時間、身分證正面圖、自拍圖 | KY-21、KY-41、KY-42 |
-| `TID-12` | 詳情核准按鈕 | KY-21、KYU-12 |
-| `TID-13` | 詳情退件原因輸入與退件按鈕 | KY-24、KYU-12 |
-| `TID-14` | ADMIN 保母認證狀態頁（停權 / 解除停權）路由、停權原因輸入、停權按鈕、解除原因輸入、解除按鈕 | KY-31、KY-36、KYU-12 |
-| `TID-15` | ADMIN 端錯誤訊息區 | KYU-12、KYU-13 |
-| `TID-16` | KYC 頁上傳表單容器 | KY-01、KYU-01~KYU-05 |
+| 舊代號 | 定案 |
+|--------|------|
+| `TID-1` | 路由 `/sitter/kyc` |
+| `TID-2`、`TID-3`、`TID-4` | `sitter-kyc-input-id-card-front`、`sitter-kyc-input-selfie`、`sitter-kyc-btn-submit` |
+| `TID-5` | 欄位錯誤 `sitter-kyc-input-id-card-front-error`、`sitter-kyc-input-selfie-error`；頁面錯誤 `sitter-kyc-error` |
+| `TID-6` | 路由 `/admin/kyc` |
+| `TID-7`、`TID-8` | `admin-kyc-pending-row-{sitterId}`；`-email`、`-full-name`、`-submitted-at` |
+| `TID-9` | `admin-kyc-pending-empty` |
+| `TID-10`、`TID-14` | 路由 `/admin/kyc/sitters/{sitterId}`（審核與停權同頁） |
+| `TID-11` | `admin-kyc-sitter-status-badge`、`admin-kyc-sitter-email`、`admin-kyc-sitter-full-name`、`admin-kyc-sitter-submitted-at`、`admin-kyc-sitter-image-id-card-front`、`admin-kyc-sitter-image-selfie` |
+| `TID-12`、`TID-13` | `admin-kyc-sitter-btn-approve`；`admin-kyc-sitter-input-reject-reason`、`admin-kyc-sitter-btn-reject` |
+| `TID-14` 輸入 / 按鈕 | `admin-kyc-sitter-input-suspend-reason`、`admin-kyc-sitter-btn-suspend`、`admin-kyc-sitter-input-unsuspend-reason`、`admin-kyc-sitter-btn-unsuspend` |
+| `TID-15` | `admin-kyc-sitter-error` |
+| `TID-16` | `sitter-kyc-form` |
+| `S1` | `POST /api/sitter/plans`（SD-003 現行） |
+| `S2` | SP1 `GET /api/sitter/profile` 的 `visibility`（SD-SUPPLY §10.3 `EP-SELF`） |
+| `RS` | `POST /api/auth/switch-role`（SD-001） |
+| `KC-EMAIL` | C11 `POST /api/internal/cron/notifications/email-dispatch?recipientUserId=` |
 
-**B. 端點佔位符**：§0.2 `K1`~`K8` 的路徑與 HTTP 方法；`K2` / `K4` 回應欄位名（尤其兩張網址的鍵名、最新紀錄為 null 時是 `null` 還是不輸出）；`K3` 分頁回應形狀；`K8` body 欄位名（PRD 建議 `unsuspendReason`）；錯誤碼 `KYC_STATE_CONFLICT`、`KYC_FILE_TYPE_UNSUPPORTED`、`KYC_FILE_TOO_LARGE` 定案名稱（PRD §5 註明為建議名）。
+**B. 端點佔位符**：已定案，見 §0.2（K2 = `GET /api/sitter/kyc/me`；`latestRecord` 無紀錄時不輸出；網址鍵 `files.idCardFront.url` / `files.selfie.url`；`K8` body `unsuspendReason`；三個模組錯誤碼照 PRD 建議名）。
 
-**C. 內部測試端點（需後端配合）**：§0.3 `KT1`、`KT2`、`KC1`、`KC2` 由 SD-TRUST 提供；`KT3` 由 SD-IDENTITY 提供；`sitter-setup` 通知偏好擴充由 SD-NOTIFY 提供。
+**C. 內部測試端點**：已定案，見 §0.3（`KT1`、`KT2`、`KC1`、`KC2` 由 SD-TRUST 提供；`KT3` 由 SD-IDENTITY 擁有、SD-TRUST 過渡實作；`sitter-setup.emailPreferences` 擴充仍待 SD-NOTIFY，§5 #6）。
 
 **D. 待釐清問題**
 
-| # | 問題 | 建議預設值 |
-|---|------|-----------|
-| Q-1 | `KT1.notifications` 如何關聯「因某保母 KYC 轉移產生的通知」（飼主收件者的停權通知沒有單一 `relatedOrderId`） | SD-NOTIFY `NotificationCommand` 加 `relatedSitterId`（或 `sourceRef`），`KT1` 依此查；不行時改以收件者 `N1` 前後差值斷言，`mandatory` / `emailStatus` 只驗保母本人 |
-| Q-2 | `KT1.storageObjects` 是否可在正式站以 GCS list 實作（需 runner SA 有 list 權限） | 可，只列 `@e2e-journey.test` 保母前綴；不可行時 AC-1.3 / AC-1.5 / AC-3.6 / AC-3.7 的物件斷言改由後端整合測試覆蓋，E2E 改以「舊簽名網址 GET 404」近似 |
-| Q-3 | 飼主停權通知屬 PRD-014 哪個偏好類別（決定 `emailStatus` 斷言值） | 歸「訂單事務」（`ORDER_AFFAIR`）；KY-33 斷言 O1~O4（`ORDER_AFFAIR=開`）為 `SUPPRESSED_TEST`；另可加一位偏好關閉的飼主斷言 `SKIPPED_PREFERENCE` |
-| Q-4 | PRD-000 帳號註銷「完成」的判定（狀態值、是否同步觸發 KYC 刪除或僅等每日排程） | 依 PRD-017 2026-12-07 核准紀錄：下一次每日排程刪除（最長約 1 天）；`KT3` 直接把帳號標為已註銷 |
-| Q-5 | `sitter-setup` 的 `kycStatus` 是否允許 `PENDING_REVIEW` / `REJECTED`（無紀錄會造出不一致資料） | 拒絕這兩值（400 `field=kycStatus`），需要時走真實提交 / 退件 |
-| Q-6 | KYC 稽核表為 append-only，`cleanup-e2e-journeys` 是否刪除測試帳號的稽核列 | 測試帳號範圍內硬刪除（比照 SD-ORDER §10.4 cleanup 跨模組範圍），以內部清除方法繞過 append-only 限制 |
-| Q-7 | `K2` 多帶未知 query 參數（`sitterId`、`recordId`）時是忽略回 200 還是 400 | 依 PRD-017 AC-3.3 忽略回 200；SD-TRUST 不得對保母端端點宣告這兩個參數 |
-| Q-8 | 舊端點 `PUT/GET /api/sitter/kyc/open` 移除後的回應碼（KY-14） | 404（SD-GLOBAL-SPEC 未匹配路由的格式）；若 SD-GLOBAL-SPEC 定為 405，KY-14 跟著改 |
+| # | 問題 | 定案 | 狀態 |
+|---|------|------|------|
+| Q-1 | `KT1.notifications` 如何關聯因某保母 KYC 轉移產生的通知 | 不改 `notifications` 表；轉移時把 notification id 寫入稽核 payload `notificationIds`，`KT1` 以 SD-NOTIFY `findByIds` 取回 | 已決（SD-TRUST §10.4 Q-1、決策 7） |
+| Q-2 | `KT1.storageObjects` 能否以 GCS list 實作 | 可，list `kyc/{sitterId}/`，只限測試帳號 | 已決（SD-TRUST §10.4 Q-2） |
+| Q-3 | 飼主停權通知屬哪個偏好類別 | `ORDER_AFFAIR`；先 C11 `?recipientUserId=` 後，偏好開 → `SUPPRESSED_TEST`、偏好關 → `SKIPPED_PREFERENCE`（KY-33 O3 改為偏好關以覆蓋後者） | 已決（SD-TRUST §10.4 Q-3、CQ-3） |
+| Q-4 | 帳號註銷「完成」的判定與刪除時機 | 註銷交易提交時同交易寫 `account_closed_at`；實體檔於下一次 `KC1` 刪除；`KT3` 走註銷核心；E2E 以 `KC1 ?sitterId=` 立即處理 | 已決（SD-TRUST §10.4 Q-4） |
+| Q-5 | `sitter-setup` 是否拒絕 `PENDING_REVIEW` / `REJECTED` | **不採建議**：仍接受、不建紀錄（TS-005、TS-018 依賴）；本 TS 仍以真實 `K1` / `K6` 造這兩種狀態 | 已決（SD-TRUST §10.4 Q-5、決策 13） |
+| Q-6 | cleanup 是否刪測試帳號的 KYC 稽核列 | 是，`KycTestSupport.purgeForUsers` 硬刪 `kyc_audit_logs`、`kyc_standings`、`kyc_records` 與物件 | 已決（SD-TRUST §10.4 Q-6） |
+| Q-7 | `K2` 多帶 `sitterId` / `recordId` 時的行為 | 忽略回 200；`K2` 不宣告任何 query 參數 | 已決（SD-TRUST §10.4 Q-7） |
+| Q-8 | 舊 `kyc/open` 端點移除後的回應碼 | 帶有效 token 404 `NOT_FOUND`、無 token 401；§0.2 所列舊端點一致 | 已決（SD-TRUST §10.4 Q-8） |
 
 ## 6. 本測試發現並修復的真實 bug
 
-> 以下為重建前舊版 TS-017 的紀錄（舊 UI、舊 testid），保留供回歸參考；舊 testid 不代表新設計，新版以 §5.1 定案為準。
+> 以下為重建前舊版 TS-017 的紀錄（舊 UI、舊 testid），保留供回歸參考；舊 testid 不代表新設計，新版以 §0.4 定案為準。
 
 | 日期 | 步驟 | 現象 | 修正 commit |
 |------|------|------|------------|
@@ -394,4 +428,5 @@ PRD 已命名者直接使用：`sitter-kyc-banner`、`sitter-kyc-status-badge`�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 依 Approved SD-TRUST §10.3 / §10.4 / §14 與 SD-SUPPLY §10.3 / §11.3 R-8b 回填：§0.2–§0.4 改為定案路徑、testid、稽核 / 通知 / 錯誤碼值，`TID-*`、`S1`、`S2`、`RS`、`KC-EMAIL` 全數替換（舊代號對照留 §5.1 A）；K2 = `GET /api/sitter/kyc/me`、無紀錄時 `latestRecord` 不輸出；KY-02 保存攔截的 K1 原文與 part bytes，KY-03 改以攔截原文原樣回放，KY-41 SHA-256 改比對攔截 bytes；KY-21 / 24 / 33 / 36 讀 `emailStatus` 前呼叫 C11 `?recipientUserId=`；KY-33 Q-3 已決 `ORDER_AFFAIR`，O3 改偏好關斷言 `SKIPPED_PREFERENCE`；KY-14 舊端點補 `GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` 404；KY-15 補 K9；KY-55 補 `accountClosedAt` 與已註銷 K4 404（CQ-13）；§2.5 mock 一律同時 mock K2 與 K9、文案改定案、KYU-06 大小案例改 `png-noise-4096`、新增 KYU-15（`ORDER_BUSY` 自動重試一次）；§3 EX-17 碼定為 `ORDER_BUSY`；§4 改填 SD-TRUST §10.1 類別名；§5 / §5.1 Q-1~Q-8 標已決（Q-5 未採建議）。狀態維持 Draft | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |
 | 2026-12-07 | 全文重寫：依 Approved PRD-017（AC-1.1 ~ AC-3.7，23 條）撰寫；旅程 `KY-` 45 列（§2.1–§2.4）+ mock `KYU-` 14 列（§2.5）；新增 AC 追溯表（§2.6）、EX 對應（§3）、後端整合測試範圍（§4）；SD-TRUST 未出，端點 / testid / 內部端點以 `K*` / `TID-*` / `KT*` / `KC*` 佔位並列 §5.1；刪除舊 `gated`、`isOpen`、「保母休息中」斷言（PRD-017 §9.1 X-6）；通知不可關閉依 baseline §3.6 CQ-73（2026-12-07 修訂）；停權語意依 PRD-005 `PAUSED` / 403 `SUBSCRIPTION_LOCKED`、飼主文案依 CQ-18；舊版 bug 紀錄移入 §6 表格。狀態 Draft | PRD-017 核准（使用者 2026-12-07）；§9.1 X-6 |
