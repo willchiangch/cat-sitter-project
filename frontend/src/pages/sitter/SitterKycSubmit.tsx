@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
 import KycStatusBadge from '../../components/ui/KycStatusBadge';
@@ -88,14 +88,19 @@ const SitterKycSubmit: React.FC = () => {
 
   const refetchKyc = () => qc.invalidateQueries({ queryKey: KYC_QUERY_ROOT });
 
+  // 每欄最新一次選檔的序號：前一次 prepareKycFile 較晚完成時丟棄，只保留最後一次選的檔案
+  const pickSeq = useRef<Record<Part, number>>({ idCardFront: 0, selfie: 0 });
+
   const onPick = async (part: Part, file: File | null) => {
     action.reset();
+    const seq = ++pickSeq.current[part];
     if (!file) {
       setPicked((p) => ({ ...p, [part]: EMPTY_PICK }));
       return;
     }
     setPicked((p) => ({ ...p, [part]: { file: null, error: null, preparing: true } }));
     const res = await prepareKycFile(file);
+    if (seq !== pickSeq.current[part]) return;
     setPicked((p) => ({
       ...p,
       [part]: res.ok

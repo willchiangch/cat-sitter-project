@@ -25,6 +25,9 @@ const AdminKycList: React.FC = () => {
   const query = usePendingKycQuery(page, PAGE_SIZE);
   const data = query.data;
   const hasNext = !!data && (data.page + 1) * data.size < data.totalElements;
+  // 非第一頁回空清單（該頁最後一筆已被審核，K3 不再列出）→ 退到最後一個有資料的頁
+  if (data && !query.isFetching && page > 0 && data.content.length === 0)
+    setPage(Math.max(0, Math.ceil(data.totalElements / data.size) - 1));
   const trimmedLookup = stripText(lookupId);
 
   return (

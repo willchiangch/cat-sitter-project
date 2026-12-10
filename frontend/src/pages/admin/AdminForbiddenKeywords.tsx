@@ -57,6 +57,9 @@ const AdminForbiddenKeywords: React.FC = () => {
   const query = useForbiddenKeywordsQuery(q, page, PAGE_SIZE);
   const data = query.data;
   const hasNext = !!data && (data.page + 1) * data.size < data.totalElements;
+  // 非第一頁回空清單（最後一筆被刪 / 他人同時刪除）→ 退到最後一個有資料的頁
+  if (data && !query.isFetching && page > 0 && data.content.length === 0)
+    setPage(Math.max(0, Math.ceil(data.totalElements / data.size) - 1));
   const newLen = codePointLength(stripText(newKeyword));
   const newTooLong = newLen > KEYWORD_MAX;
 
@@ -98,6 +101,8 @@ const AdminForbiddenKeywords: React.FC = () => {
     try {
       await deleteForbiddenKeyword(confirmTarget.keywordId);
       setSuccess(`已刪除敏感詞：${confirmTarget.keyword}`);
+      // 刪掉非第一頁的最後一筆 → 回上一頁
+      if (page > 0 && data?.content.length === 1) setPage((p) => Math.max(0, p - 1));
     } catch (err) {
       setActionError(keywordErrorText(getApiError(err)));
     } finally {

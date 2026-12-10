@@ -147,16 +147,16 @@ const SitterProfileSettings: React.FC = () => {
   const [avatarPending, setAvatarPending] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  // SP1 / 寫入回應換新時於 render 期間同步表單（「依 props 調整 state」寫法）
-  const [synced, setSynced] = useState<SelfProfileView | undefined>(undefined);
-  if (self !== synced) {
-    setSynced(self);
-    if (self) {
-      setDisplayName(self.displayName ?? '');
-      setBio(self.bio ?? '');
-      setTags(self.tags ?? []);
-      setAreas(self.serviceAreas ?? []);
-    }
+  // 表單只在「首次載入」與「SP2 儲存成功」時由伺服器資料同步（render 期間「依 props 調整 state」寫法）。
+  // SP3 頭像、SP4 公開 / 隱藏的回應也會更新 query 快取，但只影響頭像 / 開關，不得蓋掉未儲存的表單內容
+  const [formSyncKey, setFormSyncKey] = useState(0);
+  const [syncedKey, setSyncedKey] = useState(-1);
+  if (self && syncedKey !== formSyncKey) {
+    setSyncedKey(formSyncKey);
+    setDisplayName(self.displayName ?? '');
+    setBio(self.bio ?? '');
+    setTags(self.tags ?? []);
+    setAreas(self.serviceAreas ?? []);
   }
 
   const applyResponse = (view: SelfProfileView) => qc.setQueryData(SELF_PROFILE_QUERY_KEY, view);
@@ -230,6 +230,7 @@ const SitterProfileSettings: React.FC = () => {
         serviceAreas: areas
       });
       applyResponse(view);
+      setFormSyncKey((k) => k + 1);
       setNameTouched(false);
       setSuccess('已儲存');
     } catch (e) {
