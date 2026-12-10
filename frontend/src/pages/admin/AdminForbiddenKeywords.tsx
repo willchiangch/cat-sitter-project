@@ -1,351 +1,279 @@
 import React, { useState } from 'react';
-import Card from '../../components/ui/Card';
+import { useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import {
-  useForbiddenKeywordsQuery,
-  useAddForbiddenKeywordMutation,
-  useDeleteForbiddenKeywordMutation
-} from '../../hooks/usePublicProfile';
-import { Trash2, Search, Plus, AlertCircle, CheckCircle2 } from 'lucide-react';
-import type { LegacyHttpError } from '../../api/apiError';
+  ConfirmSheet,
+  LoadingBlock,
+  PageContainer,
+  SectionCard
+} from '../../components/orders/common';
+import { SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
+import { useForbiddenKeywordsQuery } from '../../hooks/usePublicProfile';
+import {
+  addForbiddenKeyword,
+  deleteForbiddenKeyword,
+  type ForbiddenKeyword
+} from '../../api/publicProfileApi';
+import { getApiError, payloadString, type ApiError } from '../../api/apiError';
+import { errorMessage } from '../../api/errorMessages';
+import { codePointLength, stripText } from '../../utils/text';
 
-const KEYWORD_TH_STYLE: React.CSSProperties = {
-  padding: '0.75rem 0.5rem',
-  color: 'var(--color-on-surface-variant)',
-  whiteSpace: 'nowrap'
+const PAGE_SIZE = 20;
+const KEYWORD_MAX = 20;
+
+/** SK1–SK3 錯誤碼 → 文案（SD-SUPPLY §9.5） */
+const keywordErrorText = (err: ApiError): string => {
+  switch (err.code) {
+    case 'FORBIDDEN_KEYWORD_DUPLICATE': {
+      const existing = payloadString(err, 'existingKeyword');
+      return existing ? `此敏感詞已存在：${existing}` : '此敏感詞已存在';
+    }
+    case 'NOT_FOUND':
+      return '找不到此敏感詞';
+    case 'ROLE_MISMATCH':
+      return '無權限';
+    default:
+      return errorMessage(err);
+  }
 };
 
+/**
+ * ADMIN 敏感詞庫管理（SD-SUPPLY §9.1 `/admin/forbidden-keywords`，SK1–SK3）。只有新增與刪除，無編輯（PRD-018 §9.1 X-8）。
+ * 搜尋為原詞不分大小寫子字串（不正規化，CQ-2）；新增的正規化重複由伺服器回 409，錯誤訊息附上既有詞。
+ */
 const AdminForbiddenKeywords: React.FC = () => {
-  const [searchQuery, setSearchQuery] = useState('');
+  const qc = useQueryClient();
+  const [searchInput, setSearchInput] = useState('');
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [newKeyword, setNewKeyword] = useState('');
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<ForbiddenKeyword | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
-  const { data, isLoading, error, refetch } = useForbiddenKeywordsQuery(searchQuery, page, 10);
-  const addMutation = useAddForbiddenKeywordMutation();
-  const deleteMutation = useDeleteForbiddenKeywordMutation();
+  const query = useForbiddenKeywordsQuery(q, page, PAGE_SIZE);
+  const data = query.data;
+  const hasNext = !!data && (data.page + 1) * data.size < data.totalElements;
+  const newLen = codePointLength(stripText(newKeyword));
+  const newTooLong = newLen > KEYWORD_MAX;
 
-  const handleSearch = (e: React.FormEvent) => {
+  const refresh = () => qc.invalidateQueries({ queryKey: ['forbidden-keywords'] });
+
+  const onSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    setActionError(null);
     setPage(0);
-    refetch();
+    setQ(stripText(searchInput));
   };
 
-  const handleAddKeyword = async (e: React.FormEvent) => {
+  const onAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage(null);
-    const cleanWord = newKeyword.trim();
-    if (!cleanWord) return;
-
+    if (adding || newLen === 0 || newTooLong) return;
+    setActionError(null);
+    setSuccess(null);
+    setAdding(true);
     try {
-      await addMutation.mutateAsync(cleanWord);
-      setMessage({ type: 'success', text: `成功新增敏感詞: "${cleanWord}"` });
+      const created = await addForbiddenKeyword(newKeyword);
       setNewKeyword('');
-      refetch();
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      const errMsg = err.response?.data?.message || '新增敏感詞失敗，可能已存在';
-      setMessage({ type: 'error', text: errMsg });
+      setSearchInput('');
+      setQ('');
+      setPage(0);
+      setSuccess(`已新增敏感詞：${created.keyword}`);
+      refresh();
+    } catch (err) {
+      setActionError(keywordErrorText(getApiError(err)));
+    } finally {
+      setAdding(false);
     }
   };
 
-  const handleDeleteKeyword = async (id: string, keyword: string) => {
-    if (!window.confirm(`確定要刪除敏感詞 "${keyword}" 嗎？`)) return;
-    setMessage(null);
-
+  const onConfirmDelete = async () => {
+    if (!confirmTarget || deleting) return;
+    setActionError(null);
+    setSuccess(null);
+    setDeleting(true);
     try {
-      await deleteMutation.mutateAsync(id);
-      setMessage({ type: 'success', text: `敏感詞 "${keyword}" 已成功刪除` });
-      refetch();
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      setMessage({ type: 'error', text: '刪除敏感詞失敗' });
+      await deleteForbiddenKeyword(confirmTarget.keywordId);
+      setSuccess(`已刪除敏感詞：${confirmTarget.keyword}`);
+    } catch (err) {
+      setActionError(keywordErrorText(getApiError(err)));
+    } finally {
+      setDeleting(false);
+      setConfirmTarget(null);
+      refresh();
     }
   };
+
+  const listError = query.error ? keywordErrorText(getApiError(query.error)) : null;
+  const shownError = actionError ?? listError;
 
   return (
-    <div
-      style={{
-        padding: '2rem 1.5rem',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '800px',
-        margin: '0 auto'
-      }}
-    >
-      <h2
-        style={{
-          fontSize: '1.75rem',
-          fontWeight: '700',
-          color: 'var(--color-on-surface)',
-          fontFamily: 'var(--font-display)',
-          marginBottom: '0.5rem'
-        }}
-      >
-        系統敏感詞管理 (Admin)
-      </h2>
-      <p
-        style={{
-          fontSize: '0.875rem',
-          color: 'var(--color-on-surface-variant)',
-          marginBottom: '2rem'
-        }}
-      >
-        管理全站保母公開檔案（暱稱、自我介紹）過濾用的敏感詞彙。保母更新檔案時，若包含此處的字詞將被阻擋。
-      </p>
+    <PageContainer testId="admin-keyword-page">
+      <h2 style={{ margin: 0 }}>敏感詞庫管理</h2>
 
-      {/* 新增敏感詞 */}
-      <Card style={{ marginBottom: '1.5rem', padding: '1.5rem' }}>
-        <form
-          onSubmit={handleAddKeyword}
-          style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}
-        >
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '0.875rem',
-                fontWeight: '600',
-                marginBottom: '0.5rem',
-                color: 'var(--color-on-surface)'
-              }}
-            >
-              新增敏感詞 (上限 50 字)
-            </label>
-            <input
-              type="text"
-              value={newKeyword}
-              onChange={(e) => setNewKeyword(e.target.value)}
-              placeholder="例如 買賣"
-              maxLength={50}
-              style={{
-                width: '100%',
-                padding: '0.75rem',
-                borderRadius: '8px',
-                border: '1px solid var(--color-surface-high)',
-                backgroundColor: 'var(--color-surface)',
-                color: 'var(--color-on-surface)',
-                boxSizing: 'border-box'
-              }}
-              data-testid="admin-keyword-input-add"
-            />
-          </div>
-          <Button
-            type="submit"
-            disabled={addMutation.isPending}
-            className="btn-primary"
-            style={{
-              padding: '0.75rem 1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              height: '45px',
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
-            data-testid="admin-keyword-btn-add"
-          >
-            <Plus size={18} /> {addMutation.isPending ? '新增中...' : '新增'}
-          </Button>
-        </form>
-      </Card>
+      {shownError && (
+        <p role="alert" className="field-error" data-testid="admin-keyword-error">
+          {shownError}
+        </p>
+      )}
+      {success && (
+        <p role="status" style={{ margin: 0, color: SUCCESS_TEXT_COLOR, fontWeight: 600 }}>
+          {success}
+        </p>
+      )}
 
-      {/* 查詢與列表 */}
-      <Card style={{ padding: '1.5rem' }}>
-        <form
-          onSubmit={handleSearch}
-          style={{ display: 'flex', gap: '12px', marginBottom: '1.5rem' }}
-        >
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜尋敏感詞..."
-            style={{
-              flex: 1,
-              // fix-batch14 N5：input 固有寬度（min-width:auto）把「搜尋」擠成兩行
-              minWidth: 0,
-              padding: '0.75rem',
-              borderRadius: '8px',
-              border: '1px solid var(--color-surface-high)',
-              backgroundColor: 'var(--color-surface)',
-              color: 'var(--color-on-surface)',
-              fontSize: '0.875rem'
-            }}
-            data-testid="admin-keyword-input-search"
-          />
-          <Button
-            type="submit"
-            variant="secondary"
-            style={{
-              padding: '0.75rem 1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
-            data-testid="admin-keyword-btn-search"
-          >
-            <Search size={18} /> 搜尋
-          </Button>
-        </form>
-
-        {message && (
-          <div
-            style={{
-              padding: '0.75rem',
-              borderRadius: '6px',
-              fontSize: '0.875rem',
-              fontWeight: '500',
-              marginBottom: '1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor: message.type === 'success' ? '#dcfce7' : '#fee2e2',
-              color: message.type === 'success' ? '#047857' : 'var(--color-error)'
-            }}
-            data-testid="admin-keyword-message"
-          >
-            {message.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-            {message.text}
-          </div>
-        )}
-
-        {isLoading ? (
-          <div
-            style={{
-              textAlign: 'center',
-              padding: '2rem 0',
-              color: 'var(--color-on-surface-variant)'
-            }}
-          >
-            載入中...
-          </div>
-        ) : error ? (
-          <div style={{ textAlign: 'center', padding: '2rem 0', color: 'var(--color-error)' }}>
-            載入敏感詞失敗
-          </div>
-        ) : !data || data.content.length === 0 ? (
-          <div
-            style={{
-              textAlign: 'center',
-              padding: '2rem 0',
-              color: 'var(--color-on-surface-variant)'
-            }}
-          >
-            無任何敏感詞紀錄
-          </div>
-        ) : (
+      <SectionCard title="新增敏感詞">
+        <form onSubmit={onAdd} className="stack">
           <div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                {/* fix-batch14 N5：390px 下表頭被擠成「敏感 / 詞」「操 / 作」，表頭一律不換行 */}
-                <tr style={{ borderBottom: '2px solid var(--color-surface-high)' }}>
-                  <th style={KEYWORD_TH_STYLE} data-testid="admin-keyword-th-keyword">
-                    敏感詞
-                  </th>
-                  <th style={KEYWORD_TH_STYLE} data-testid="admin-keyword-th-created">
-                    新增時間
-                  </th>
-                  <th
-                    data-testid="admin-keyword-th-action"
-                    style={{
-                      ...KEYWORD_TH_STYLE,
-                      textAlign: 'right',
-                      color: 'var(--color-on-surface-variant)'
-                    }}
-                  >
-                    操作
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.content.map((item) => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid var(--color-surface-high)' }}>
-                    <td
-                      style={{
-                        padding: '1rem 0.5rem',
-                        fontWeight: '600',
-                        color: 'var(--color-on-surface)'
-                      }}
-                    >
-                      {item.keyword}
-                    </td>
-                    <td
-                      style={{
-                        padding: '1rem 0.5rem',
-                        fontSize: '0.875rem',
-                        color: 'var(--color-on-surface-variant)'
-                      }}
-                    >
-                      {new Date(item.createdAt).toLocaleString()}
-                    </td>
-                    <td style={{ padding: '1rem 0.5rem', textAlign: 'right' }}>
-                      <button
-                        onClick={() => handleDeleteKeyword(item.id, item.keyword)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--color-error)',
-                          cursor: 'pointer',
-                          padding: '4px'
-                        }}
-                        data-testid={`admin-keyword-btn-delete-${item.id}`}
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {/* 分頁控制 */}
-            {data.totalPages > 1 && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  marginTop: '1.5rem'
-                }}
+            <label className="field-label" htmlFor="admin-keyword-input-add">
+              敏感詞（1–20 字）
+            </label>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input
+                id="admin-keyword-input-add"
+                className="form-input"
+                value={newKeyword}
+                aria-invalid={newTooLong || undefined}
+                onChange={(e) => setNewKeyword(e.target.value)}
+                data-testid="admin-keyword-input-add"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <Button
+                type="submit"
+                className="btn-primary"
+                data-testid="admin-keyword-btn-add"
+                disabled={adding || newLen === 0 || newTooLong}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
               >
-                <Button
-                  variant="secondary"
-                  disabled={page === 0}
-                  onClick={() => setPage(page - 1)}
-                  style={{ padding: '0.5rem 1rem' }}
-                  data-testid="admin-keyword-btn-prev"
-                >
-                  上一頁
-                </Button>
-                <span
-                  data-testid="admin-keyword-page-label"
-                  style={{
-                    alignSelf: 'center',
-                    fontSize: '0.875rem',
-                    color: 'var(--color-on-surface-variant)'
-                  }}
-                >
-                  頁碼 {page + 1} / {data.totalPages}
-                </span>
-                <Button
-                  variant="secondary"
-                  disabled={page >= data.totalPages - 1}
-                  onClick={() => setPage(page + 1)}
-                  style={{ padding: '0.5rem 1rem' }}
-                  data-testid="admin-keyword-btn-next"
-                >
-                  下一頁
-                </Button>
-              </div>
+                {adding ? '新增中…' : '新增'}
+              </Button>
+            </div>
+            {newTooLong && (
+              <p role="alert" className="field-error">
+                最多 {KEYWORD_MAX} 字
+              </p>
             )}
           </div>
+        </form>
+      </SectionCard>
+
+      <SectionCard title="詞庫">
+        <form onSubmit={onSearch}>
+          <label htmlFor="admin-keyword-input-search" className="field-label">
+            搜尋（原詞，不分大小寫）
+          </label>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input
+              id="admin-keyword-input-search"
+              className="form-input"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              data-testid="admin-keyword-input-search"
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              data-testid="admin-keyword-btn-search"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              搜尋
+            </Button>
+          </div>
+        </form>
+
+        {query.isLoading ? (
+          <LoadingBlock />
+        ) : !data || data.content.length === 0 ? (
+          !listError && (
+            <p className="muted" style={{ margin: 0 }} data-testid="admin-keyword-empty">
+              尚無敏感詞
+            </p>
+          )
+        ) : (
+          <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: '0.5rem' }}>
+            {data.content.map((item) => (
+              <li
+                key={item.keywordId}
+                className="surface-block"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.5rem 0.75rem'
+                }}
+              >
+                <span
+                  data-testid={`admin-keyword-row-${item.keywordId}`}
+                  style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 600 }}
+                >
+                  {item.keyword}
+                </span>
+                <Button
+                  type="button"
+                  variant="danger-outline"
+                  aria-label={`刪除敏感詞 ${item.keyword}`}
+                  data-testid={`admin-keyword-btn-delete-${item.keywordId}`}
+                  disabled={deleting}
+                  onClick={() => setConfirmTarget(item)}
+                  style={{ padding: '0.375rem', lineHeight: 0, flexShrink: 0 }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
-      </Card>
-    </div>
+
+        {data && (page > 0 || hasNext) && (
+          <div
+            className="btn-row"
+            style={{ alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="admin-keyword-btn-prev"
+              disabled={page === 0 || query.isFetching}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              上一頁
+            </Button>
+            <span
+              className="muted"
+              style={{ whiteSpace: 'nowrap' }}
+              data-testid="admin-keyword-page-label"
+            >
+              第 {page + 1} 頁
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="admin-keyword-btn-next"
+              disabled={!hasNext || query.isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              下一頁
+            </Button>
+          </div>
+        )}
+      </SectionCard>
+
+      <ConfirmSheet
+        isOpen={!!confirmTarget}
+        title="刪除敏感詞"
+        message={`確定要刪除「${confirmTarget?.keyword ?? ''}」嗎？刪除後保母的檔案將不再檢查此詞。`}
+        confirmText="刪除"
+        danger
+        pending={deleting}
+        onConfirm={onConfirmDelete}
+        onCancel={() => setConfirmTarget(null)}
+        confirmTestId="admin-keyword-dialog-delete-confirm"
+      />
+    </PageContainer>
   );
 };
 
