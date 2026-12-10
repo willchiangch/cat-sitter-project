@@ -8,7 +8,7 @@ import type {
 } from '../src/api/orderApi';
 import { step } from './support/evidence';
 import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
-import { apiPath, errorReply, mockApi, ok } from './support/mockApi';
+import { apiPath, errorReply, mockApi, mockSitterPublicProfile, ok } from './support/mockApi';
 import {
   MOCK_SERVER_TIME,
   addDaysYmd,
@@ -669,21 +669,8 @@ test.describe('TS-024 §2.2 爭議凍結、調解結果與協商期間限制畫�
         })
       )
     );
-    await mockApi(
-      page,
-      'GET',
-      `/api/sitter/profile/${SITTER_ID}`,
-      ok({
-        gated: false,
-        sitterId: SITTER_ID,
-        displayName: '王保母',
-        avatarUrl: '',
-        bio: '',
-        tags: [],
-        serviceAreas: [],
-        isOpen: true
-      })
-    );
+    // 頁首 SP5（SD-SUPPLY §6.3）：訂閱鎖定 = PAUSED，仍回完整檔案
+    await mockSitterPublicProfile(page, SITTER_ID, 'PAUSED');
     await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
     await mockApi(
       page,

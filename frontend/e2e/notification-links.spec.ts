@@ -1,7 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step, apiStep } from './support/evidence';
 import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
-import { apiPath, mockApi, mockBookingContext, mockOrderList, ok } from './support/mockApi';
+import {
+  apiPath,
+  mockApi,
+  mockBookingContext,
+  mockOrderList,
+  mockSitterPublicProfile,
+  ok
+} from './support/mockApi';
 import {
   buildBookingContext,
   buildBookingPlan,
@@ -88,24 +95,8 @@ async function mockReferralBookingPage(page: Page) {
       ]
     })
   );
-  await mockApi(
-    page,
-    'GET',
-    `/api/sitter/profile/${sitterId}`,
-    ok({
-      gated: false,
-      sitterId,
-      displayName: '推薦保母',
-      avatarUrl: '',
-      bio: '',
-      tags: [],
-      serviceAreas: [],
-      isOpen: true,
-      kycStatus: 'VERIFIED',
-      version: 1,
-      isVisible: true
-    })
-  );
+  // 預約頁頁首讀 SP5（SD-SUPPLY §6.3）
+  await mockSitterPublicProfile(page, sitterId, 'BOOKABLE', { displayName: '推薦保母' });
   await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
   await mockApi(page, 'GET', '/api/pets', ok({ data: [] }));
 }
@@ -145,7 +136,7 @@ test.describe('通知連結導向真實路由 (D1 迴歸)', () => {
       expected: new RegExp(`/booking/${sitterId}$`),
       label: '推薦通知 /booking/{id}',
       landed: async (page) => {
-        await expect(page.getByTestId('client-booking-sitter-name')).toHaveText('推薦保母');
+        await expect(page.getByTestId('public-booking-sitter-name')).toHaveText('推薦保母');
         await expect(
           page.getByTestId('public-booking-plan-card-p1023000-0000-0000-0000-0000000000d1')
         ).toContainText('基礎照顧');

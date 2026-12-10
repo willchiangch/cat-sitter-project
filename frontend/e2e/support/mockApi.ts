@@ -188,6 +188,8 @@ const enc = encodeURIComponent;
 /** 新契約 API 路徑（給 mockApi / trackApiCalls 共用，避免各 spec 手拼） */
 export const apiPath = {
   bookingContext: (sitterId: string) => `/api/sitters/${enc(sitterId)}/booking-context`,
+  /** SD-SUPPLY SP5（預約頁頁首，匿名可讀） */
+  sitterPublicProfile: (sitterId: string) => `/api/sitters/${enc(sitterId)}/profile`,
   orders: () => '/api/orders',
   order: (orderId: string) => `/api/orders/${enc(orderId)}`,
   ownerOrders: () => '/api/orders/owner',
@@ -264,6 +266,38 @@ export const apiPath = {
 /** E31（公開預約頁）。匿名與登入飼主都會打；匿名時不應帶 Authorization（見 journeys/helpers trackAnonymousApi） */
 export const mockBookingContext = (page: Page, ctx: BookingContext) =>
   mockApi(page, 'GET', apiPath.bookingContext(ctx.sitterId), ok(ctx));
+
+/**
+ * SP5 預約頁頁首（SD-SUPPLY §6.3）：`NOT_VERIFIED` / `UNAVAILABLE` 只回 `sitterId`、`bookability`，
+ * 其他回完整檔案（未給的欄位不輸出）。頁首只依 SP5 渲染，與 E31 各自 mock。
+ */
+export const buildSitterPublicProfile = (
+  sitterId: string,
+  bookability: BookingContext['bookability'],
+  profile: {
+    displayName?: string;
+    avatarUrl?: string;
+    bio?: string;
+    tags?: string[];
+    serviceAreas?: { city: string; district: string }[];
+  } = { displayName: '王保母' }
+) =>
+  bookability === 'NOT_VERIFIED' || bookability === 'UNAVAILABLE'
+    ? { sitterId, bookability }
+    : { sitterId, bookability, tags: [], serviceAreas: [], ...profile };
+
+export const mockSitterPublicProfile = (
+  page: Page,
+  sitterId: string,
+  bookability: BookingContext['bookability'] = 'BOOKABLE',
+  profile?: Parameters<typeof buildSitterPublicProfile>[2]
+) =>
+  mockApi(
+    page,
+    'GET',
+    apiPath.sitterPublicProfile(sitterId),
+    ok(buildSitterPublicProfile(sitterId, bookability, profile))
+  );
 
 /** E2 訂單詳情（OWNER / SITTER 共用同一端點，`role` 欄決定畫面分支） */
 export const mockOrderDetail = (page: Page, detail: OrderDetail) =>

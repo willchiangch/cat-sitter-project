@@ -67,37 +67,58 @@ const json = (body: unknown) => ({
   body: JSON.stringify(body)
 });
 
+/** K3 待審清單（SD-TRUST §6.3，GLOBAL 格式） */
 async function mockKycPending(page: Page, content: object[]) {
   await page.route('**/api/admin/kyc/pending**', (route) =>
-    route.fulfill(
+    route.fulfill(json({ content, page: 0, size: 20, totalElements: content.length }))
+  );
+}
+
+/** 保母 KYC 頁：K2（頁面）與 K9（橫幅）同一狀態（SD-TRUST §10.3） */
+async function mockSitterKyc(page: Page, get: () => { kycStatus: string; me?: object }) {
+  await page.route('**/api/sitter/kyc/me', (route) =>
+    route.fulfill(json({ kycStatus: get().kycStatus, ...(get().me ?? {}) }))
+  );
+  await page.route('**/api/sitter/kyc/summary', (route) => {
+    const { kycStatus, me } = get();
+    const m = (me ?? {}) as { suspendReason?: string; latestRecord?: { rejectReason?: string } };
+    return route.fulfill(
       json({
-        data: { content, page: 0, size: 10, totalElements: content.length, totalPages: 1 }
+        kycStatus,
+        ...(m.suspendReason ? { suspendReason: m.suspendReason } : {}),
+        ...(m.latestRecord?.rejectReason ? { rejectReason: m.latestRecord.rejectReason } : {})
       })
-    )
+    );
+  });
+}
+
+/** K4 保母認證詳情（SD-TRUST §6.3） */
+async function mockAdminKycSitter(page: Page, sitterId: string, body: object) {
+  await page.route(`**/api/admin/kyc/sitters/${sitterId}`, (route) =>
+    route.fulfill(json({ sitterId, ...body }))
   );
 }
 
 /**
  * 預約頁（/booking/{id}）mock：長顯示名稱、沒有頭像、一個貓咪方案、一隻貓。
  * ORDER 重建後方案 / 問卷 / 可預約狀態改由 E31 booking-context 一次取得（SD-ORDER §6.3 E31），
- * 舊 /api/sitters/{id}/plans、/questions 不再呼叫；頁首卡片仍讀公開檔案 API。
+ * 舊 /api/sitters/{id}/plans、/questions 不再呼叫；頁首卡片讀 SP5 `/api/sitters/{id}/profile`（SD-SUPPLY §9.1）。
  */
 const BOOKING_PLAN_ID = 'p-n3';
 const BOOKING_PET = { id: 'pet-n14', name: '咪咪', species: 'CAT' };
 async function mockLongNameBookingPage(page: Page) {
+  // 頁首讀 SP5（SD-SUPPLY §6.3），無頭像 → 預設頭像
   await mockApi(
     page,
     'GET',
-    `/api/sitter/profile/${SITTER_ID}`,
+    `/api/sitters/${SITTER_ID}/profile`,
     ok({
-      gated: false,
       sitterId: SITTER_ID,
+      bookability: 'BOOKABLE',
       displayName: `Journey保母A公開顯示名稱-${LONG_ID}`,
-      avatarUrl: '',
       bio: '版面測試',
       tags: [],
-      serviceAreas: [],
-      isOpen: true
+      serviceAreas: []
     })
   );
   await mockBookingContext(
@@ -185,27 +206,29 @@ test.describe('G5 版面溢出與對比度', () => {
   // N9：漏 mock 的 /api 請求會被 catch-all 攔下回 501，這裡讓它變紅而不是靜默打到正式站
   test.afterEach(({ page }) => assertNoUnmockedApi(page));
 
-  test('N1：/admin/kyc 單欄排版，停權工具卡在殼內，空清單文字不再一字一行', async ({ page }) => {
+  // 2026-12-10 起停權 / 解除改在 /admin/kyc/sitters/:sitterId，清單頁下方為 sitterId 查詢卡（SD-TRUST §9.1 CQ-6）
+  test('N1：/admin/kyc 單欄排版，查詢卡在殼內，空清單文字不再一字一行', async ({ page }) => {
     await mockDemoSession(page, 'admin');
     await mockKycPending(page, []);
 
     await step('空清單：兩張卡都在殼內、空狀態文字為單行寬度', page, async () => {
       await page.goto('/admin/kyc');
-      const empty = page.getByTestId('admin-kyc-empty');
-      await expect(empty).toHaveText('目前無待審核的實名認證申請。');
+      const empty = page.getByTestId('admin-kyc-pending-empty');
+      await expect(empty).toHaveText('目前沒有待審核的認證申請');
       await expectNoHorizontalOverflow(page);
       await expectInside(
-        page.getByTestId('admin-kyc-suspend-card'),
+        page.getByTestId('admin-kyc-lookup-card'),
         page.locator('main'),
-        '停權工具卡'
+        '保母 ID 查詢卡'
       );
+      await expectSingleLine(page.getByTestId('admin-kyc-lookup-btn-submit'), '查詢');
       // 過去欄寬被擠到只剩一兩個字：文字高度 > 寬度。現在至少要有 150px 寬
       const box = (await empty.boundingBox())!;
       expect(box.width, '空狀態文字寬度').toBeGreaterThan(150);
     });
   });
 
-  test('N1：/admin/kyc 長 Email 的待審列落在卡片內，「進入審查」可見', async ({ page }) => {
+  test('N1：/admin/kyc 長 Email 的待審列落在卡片內，整列可點進詳情', async ({ page }) => {
     await mockDemoSession(page, 'admin');
     await mockKycPending(page, [
       {
@@ -217,14 +240,17 @@ test.describe('G5 版面溢出與對比度', () => {
       }
     ]);
 
-    await step('待審列：Email 換行、審查按鈕在卡片內', page, async () => {
+    await step('待審列：Email 換行、整列在卡片內並連到詳情', page, async () => {
       await page.goto('/admin/kyc');
-      const row = page.getByTestId('admin-kyc-row');
-      await expect(row).toContainText(`journey-a-sitter-${LONG_ID}-k9edxl@e2e-journey.test`);
+      const row = page.getByTestId('admin-kyc-pending-row-s-long');
+      await expect(page.getByTestId('admin-kyc-pending-row-s-long-email')).toHaveText(
+        `journey-a-sitter-${LONG_ID}-k9edxl@e2e-journey.test`
+      );
       await expectNoHorizontalOverflow(page);
       const card = page.getByTestId('admin-kyc-pending-card');
       await expectInside(row, card, '待審列');
-      await expectInside(row.getByTestId('admin-kyc-review-btn'), card, '進入審查按鈕');
+      await expectInside(page.getByTestId('admin-kyc-pending-row-s-long-email'), card, 'Email');
+      await expect(row).toHaveAttribute('href', '/admin/kyc/sitters/s-long');
     });
   });
 
@@ -234,12 +260,12 @@ test.describe('G5 版面溢出與對比度', () => {
 
     await step('保母卡片：名稱、愛心都在卡片內', page, async () => {
       await page.goto(`/booking/${SITTER_ID}`);
-      await expect(page.getByTestId('client-booking-sitter-name')).toHaveText(
+      await expect(page.getByTestId('public-booking-sitter-name')).toHaveText(
         `Journey保母A公開顯示名稱-${LONG_ID}`
       );
       await expectNoHorizontalOverflow(page);
-      const card = page.getByTestId('client-booking-sitter-card');
-      await expectInside(page.getByTestId('client-booking-sitter-name'), card, '保母名稱');
+      const card = page.getByTestId('public-booking-sitter-header');
+      await expectInside(page.getByTestId('public-booking-sitter-name'), card, '保母名稱');
       await expectInside(page.getByTestId('client-booking-favorite-toggle'), card, '愛心');
     });
   });
@@ -254,12 +280,14 @@ test.describe('G5 版面溢出與對比度', () => {
 
     await step('保母卡：頭像與愛心同列，名稱佔滿卡片寬度、最多兩行', page, async () => {
       await page.goto(`/booking/${SITTER_ID}`);
-      const name = page.getByTestId('client-booking-sitter-name');
+      const name = page.getByTestId('public-booking-sitter-name');
       await expect(name).toHaveText(`Journey保母A公開顯示名稱-${LONG_ID}`);
       // 沒有頭像：名稱首字佔位，不再打外部 placeholder 服務
-      await expect(page.getByTestId('client-booking-sitter-avatar')).toHaveText('J');
+      const avatar = page.getByTestId('public-booking-sitter-avatar');
+      await expect(avatar).toHaveText('J');
+      await expect(avatar).toHaveAttribute('data-default', 'true');
       expect(placeholderRequests).toEqual([]);
-      const card = page.getByTestId('client-booking-sitter-card');
+      const card = page.getByTestId('public-booking-sitter-header');
       await expectInside(name, card, '保母名稱');
       await expectInside(page.getByTestId('client-booking-favorite-toggle'), card, '愛心');
       // 過去名稱欄只剩約 100px，同一個名稱是 6 行。新版標題 line-height 為 normal（無法用高度 / 行高換算），
@@ -472,35 +500,36 @@ test.describe('G5 版面溢出與對比度', () => {
     return c;
   };
 
-  test('K10：保母 KYC 頁「被駁回」「已停權」說明標題對比 ≥ 4.5:1', async ({ page }) => {
+  // 2026-12-10 起 KYC 頁依 SD-TRUST §9：未通過顯示 sitter-kyc-reject-reason、停權狀態由 sitter-kyc-banner 說明
+  // （PRD-017 BR-14 字面）；原意（說明文字對比 ≥ 4.5）改量測這兩個元素
+  test('K10：保母 KYC 頁「未通過」原因與「已停權」橫幅對比 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
-    let kycStatus = 'REJECTED';
-    await page.route('**/api/sitter/kyc/status', (route) =>
-      route.fulfill(
-        json({
-          data: { kycStatus, rejectReason: '證件照模糊', submittedAt: '2026-10-01T00:00:00Z' }
-        })
-      )
-    );
-    const mediaUrl = 'https://storage.example.test/kyc/k10-media.jpg?X-Goog-Signature=mock';
-    await page.route('**/api/sitter/kyc/media/*', (route) =>
-      route.fulfill(json({ data: { signedUrl: mediaUrl } }))
-    );
-    await serveFixtureImage(page, mediaUrl, 'kyc-selfie.jpg');
+    let state: { kycStatus: string; me?: object } = {
+      kycStatus: 'REJECTED',
+      me: {
+        latestRecord: {
+          recordId: 'r-k10',
+          status: 'REJECTED',
+          submittedAt: '2026-10-01T00:00:00Z',
+          rejectReason: '證件照模糊'
+        }
+      }
+    };
+    await mockSitterKyc(page, () => state);
 
-    await step('被駁回：說明標題', page, async () => {
+    await step('未通過：退件原因', page, async () => {
       await page.goto('/sitter/kyc');
-      const title = page.getByTestId('sitter-kyc-rejected-title');
-      await expect(title).toHaveText('前次認證申請已被駁回：');
-      return await expectAA(title, '駁回標題');
+      const reason = page.getByTestId('sitter-kyc-reject-reason');
+      await expect(reason).toHaveText('證件照模糊');
+      return await expectAA(reason, '退件原因');
     });
 
-    kycStatus = 'SUSPENDED';
-    await step('已停權：說明標題', page, async () => {
+    state = { kycStatus: 'SUSPENDED', me: { suspendReason: '多次違規' } };
+    await step('已停權：頂部橫幅', page, async () => {
       await page.goto('/sitter/kyc');
-      const title = page.getByTestId('sitter-kyc-suspended-title');
-      await expect(title).toHaveText('您的帳號已被管理員停權暫停接單資格。');
-      return await expectAA(title, '停權標題');
+      const banner = page.getByTestId('sitter-kyc-banner');
+      await expect(banner).toHaveText('帳號已暫停接受新預約：多次違規');
+      return await expectAA(banner, '停權橫幅');
     });
   });
 
@@ -597,19 +626,41 @@ test.describe('G5 版面溢出與對比度', () => {
   });
 
   // fix-batch13 K9（驗收 20261026-0007 A-04 08、11）：白字配 #ef4444（3.76）/ #10b981（2.54）
+  // 2026-12-10 起停權 / 解除在 /admin/kyc/sitters/:sitterId 依狀態只出現其中一顆（SD-TRUST §9.1）
   test('K9：管理端停權工具「執行停權」「解除停權」白字對底色對比 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'admin');
-    await mockKycPending(page, []);
+    let kycStatus = 'VERIFIED';
+    await page.route('**/api/admin/kyc/sitters/s-k9', (route) =>
+      route.fulfill(
+        json({
+          sitterId: 's-k9',
+          email: 'k9@example.test',
+          fullName: 'K9 保母',
+          kycStatus,
+          ...(kycStatus === 'SUSPENDED' ? { suspendReason: '測試' } : {})
+        })
+      )
+    );
 
     await step('停權工具兩顆按鈕的對比度', page, async () => {
-      await page.goto('/admin/kyc');
       const measured: Record<string, ContrastResult> = {};
-      for (const [id, label] of [
-        ['admin-kyc-suspend-btn', '執行停權'],
-        ['admin-kyc-unsuspend-btn', '解除停權']
+      for (const [id, label, status] of [
+        ['admin-kyc-sitter-btn-suspend', '執行停權', 'VERIFIED'],
+        ['admin-kyc-sitter-btn-unsuspend', '解除停權', 'SUSPENDED']
       ]) {
+        kycStatus = status;
+        await page.goto('/admin/kyc/sitters/s-k9');
         const btn = page.getByTestId(id);
         await expect(btn).toHaveText(label);
+        // 未填原因時按鈕停用（opacity 0.5），量的是填好原因後可按的樣式
+        await page
+          .getByTestId(
+            status === 'VERIFIED'
+              ? 'admin-kyc-sitter-input-suspend-reason'
+              : 'admin-kyc-sitter-input-unsuspend-reason'
+          )
+          .fill('測試原因');
+        await expect(btn).toBeEnabled();
         const c = await contrastOf(btn);
         expect(c.backgroundImage).toBe('none');
         expect(c.color, `${label} 白字`).toBe('rgb(255, 255, 255)');
@@ -880,19 +931,28 @@ test.describe('G5 版面溢出與對比度', () => {
   test('U7：保母 KYC 頁各狀態徽章對比度 ≥ 4.5:1', async ({ page }) => {
     await mockDemoSession(page, 'sitter');
     let kycStatus = 'PENDING_REVIEW';
-    await page.route('**/api/sitter/kyc/status', (route) =>
-      route.fulfill(json({ data: { kycStatus, rejectReason: '', submittedAt: '' } }))
-    );
-    // 已送件的狀態會載入證件照預覽
-    const mediaUrl = 'https://storage.example.test/kyc/u7-media.jpg?X-Goog-Signature=mock';
-    await page.route('**/api/sitter/kyc/media/*', (route) =>
-      route.fulfill(json({ data: { signedUrl: mediaUrl } }))
-    );
+    // 已送件的狀態會載入證件照（K2 簽名網址，SD-TRUST §9.2）
+    const mediaUrl = 'https://storage.googleapis.com/kyc/u7-media.jpg?X-Goog-Signature=mock';
+    await mockSitterKyc(page, () => ({
+      kycStatus,
+      me: {
+        latestRecord: {
+          recordId: 'r-u7',
+          status: kycStatus === 'PENDING_REVIEW' ? 'PENDING' : 'APPROVED',
+          submittedAt: '2026-10-01T00:00:00Z',
+          files: {
+            idCardFront: { url: mediaUrl, contentType: 'image/jpeg' },
+            selfie: { url: mediaUrl, contentType: 'image/jpeg' }
+          }
+        }
+      }
+    }));
     await serveFixtureImage(page, mediaUrl, 'kyc-selfie.jpg');
+    // 徽章字依 SD-TRUST §9.2 / PRD-017 BR-14（REJECTED「未通過」）
     const cases: Array<[string, string]> = [
       ['PENDING_REVIEW', '審核中'],
       ['VERIFIED', '已認證'],
-      ['REJECTED', '被駁回'],
+      ['REJECTED', '未通過'],
       ['SUSPENDED', '已停權']
     ];
     for (const [status, label] of cases) {
@@ -1115,39 +1175,29 @@ test.describe('G5 版面溢出與對比度', () => {
   // fix-batch14 L2（驗收 20261026-1517 截圖新問題 1 / A-04 10）：「返回待審清單」是 className="btn-secondary" 的
   // 原生 <button>，但 .btn-secondary 從未定義 → 直角、灰框、系統字
   test('L2：KYC 詳情「返回待審清單」為專案 Button secondary，單行不換行', async ({ page }) => {
-    const recordId = 'b1000000-0000-0000-0000-0000000014a1';
     const kycSitterId = 'b2000000-0000-0000-0000-0000000014a1';
-    const frontUrl = 'https://storage.example.test/kyc/l2-front.jpg?X-Goog-Signature=mock';
-    const selfieUrl = 'https://storage.example.test/kyc/l2-selfie.jpg?X-Goog-Signature=mock';
+    const frontUrl = 'https://storage.googleapis.com/kyc/l2-front.jpg?X-Goog-Signature=mock';
+    const selfieUrl = 'https://storage.googleapis.com/kyc/l2-selfie.jpg?X-Goog-Signature=mock';
     await mockDemoSession(page, 'admin');
-    await page.route(`**/api/admin/kyc/${recordId}`, (route) =>
-      route.fulfill(
-        json({
-          data: {
-            recordId,
-            sitterId: kycSitterId,
-            fullName: 'L2 返回鈕測試保母',
-            email: 'l2-back@example.test',
-            kycStatus: 'PENDING',
-            submittedAt: '2026-10-24T00:00:00Z',
-            idCardFrontKey: 'kyc/front',
-            selfieKey: 'kyc/selfie'
-          }
-        })
-      )
-    );
-    await page.route(`**/api/admin/kyc/${kycSitterId}/media/*`, (route) =>
-      route.fulfill(
-        json({
-          data: { signedUrl: route.request().url().endsWith('/selfie') ? selfieUrl : frontUrl }
-        })
-      )
-    );
+    await mockAdminKycSitter(page, kycSitterId, {
+      fullName: 'L2 返回鈕測試保母',
+      email: 'l2-back@example.test',
+      kycStatus: 'PENDING_REVIEW',
+      latestRecord: {
+        recordId: 'b1000000-0000-0000-0000-0000000014a1',
+        status: 'PENDING',
+        submittedAt: '2026-10-24T00:00:00Z',
+        files: {
+          idCardFront: { url: frontUrl, contentType: 'image/jpeg' },
+          selfie: { url: selfieUrl, contentType: 'image/jpeg' }
+        }
+      }
+    });
     await serveFixtureImage(page, frontUrl, 'kyc-id-front.jpg');
     await serveFixtureImage(page, selfieUrl, 'kyc-selfie.jpg');
 
     await step('返回鈕樣式與版面', page, async () => {
-      await page.goto(`/admin/kyc/${recordId}`);
+      await page.goto(`/admin/kyc/sitters/${kycSitterId}`);
       await expect(page.getByText('L2 返回鈕測試保母')).toBeVisible();
       const back = page.getByTestId('admin-kyc-detail-back-btn');
       await expect(back).toHaveText('返回待審清單');
@@ -1385,62 +1435,76 @@ test.describe('G5 版面溢出與對比度', () => {
     });
   });
 
+  // 2026-12-10 起依 SD-SUPPLY §9：SP1 / SP6、區域改縣市 + 行政區下拉、「新增服務區域」獨立一列、
+  // 公開 / 隱藏為 role="switch"；原意（按鈕單行、不撐寬、輸入框不被擠扁、頭像 / 開關不變形）不變
   test('N5：保母公開檔案設定「新增」標籤 / 區域鈕單行、不撐寬、輸入框不被擠扁', async ({
     page
   }) => {
     await mockDemoSession(page, 'sitter');
-    await page.route(
-      (url) => url.pathname === `/api/sitter/profile/${SITTER_ID}`,
-      (route) =>
-        route.fulfill(
-          json({
-            gated: false,
-            sitterId: SITTER_ID,
-            displayName: `版面測試保母-${LONG_ID}`,
-            avatarUrl: '',
-            bio: '版面測試',
-            tags: ['貓咪專門'],
-            serviceAreas: [{ city: '台北市', district: '大安區' }],
-            isOpen: true,
-            isVisible: true,
-            version: 1
-          })
-        )
+    await mockApi(
+      page,
+      'GET',
+      '/api/sitter/profile',
+      ok({
+        sitterId: SITTER_ID,
+        visibility: 'PUBLIC',
+        displayName: `版面測試保母-${LONG_ID}`,
+        bio: '版面測試',
+        tags: ['貓咪專門'],
+        serviceAreas: [{ city: '臺北市', district: '大安區' }]
+      })
+    );
+    await mockApi(
+      page,
+      'GET',
+      '/api/service-areas',
+      ok({
+        version: '2014-12-25',
+        cities: [
+          { city: '臺北市', districts: ['中正區', '大安區'] },
+          { city: '新北市', districts: ['板橋區'] }
+        ]
+      })
     );
 
     await step('新增標籤 / 區域列量測', page, async () => {
       await page.goto('/sitter/profile-settings');
       await expect(page.getByTestId('sitter-profile-input-tag')).toBeVisible();
       const measured: Record<string, unknown> = {};
-      for (const [btnId, inputId] of [
-        ['sitter-profile-btn-add-tag', 'sitter-profile-input-tag'],
-        ['sitter-profile-btn-add-area', 'sitter-profile-input-district']
-      ]) {
-        const btn = page.getByTestId(btnId);
-        await expect(btn).toHaveText('新增');
-        const look = await expectProjectButton(btn, btnId);
-        await expectSingleLine(btn, btnId);
-        const input = page.getByTestId(inputId);
-        await expectNoOverlap(btn, input, `${btnId} 與輸入框`);
-        const inputBox = (await input.boundingBox())!;
-        expect(inputBox.width, `${inputId} 寬度`).toBeGreaterThanOrEqual(80);
-        measured[btnId] = { look, button: await btn.boundingBox(), input: inputBox };
+      const addTag = page.getByTestId('sitter-profile-btn-add-tag');
+      await expect(addTag).toHaveText('新增');
+      measured.addTag = await expectProjectButton(addTag, '新增標籤');
+      await expectSingleLine(addTag, '新增標籤');
+      const tagInput = page.getByTestId('sitter-profile-input-tag');
+      await expectNoOverlap(addTag, tagInput, '新增標籤鈕與輸入框');
+      const tagBox = (await tagInput.boundingBox())!;
+      expect(tagBox.width, '標籤輸入框寬度').toBeGreaterThanOrEqual(80);
+
+      await page.getByTestId('sitter-profile-input-city').selectOption('新北市');
+      await page.getByTestId('sitter-profile-input-district').selectOption('板橋區');
+      const addArea = page.getByTestId('sitter-profile-btn-add-area');
+      await expect(addArea).toHaveText('新增服務區域');
+      measured.addArea = await expectProjectButton(addArea, '新增服務區域');
+      await expectSingleLine(addArea, '新增服務區域');
+      for (const id of ['sitter-profile-input-city', 'sitter-profile-input-district']) {
+        const box = (await page.getByTestId(id).boundingBox())!;
+        expect(box.width, `${id} 寬度`).toBeGreaterThanOrEqual(80);
+        await expectInside(page.getByTestId(id), page.locator('main'), id);
       }
-      // 頭像框與公開開關固定尺寸不被壓縮（過去頭像 66×96 橢圓、開關被擠窄）
-      const avatar = (await page.getByTestId('sitter-profile-avatar-frame').boundingBox())!;
-      expect([Math.round(avatar.width), Math.round(avatar.height)], '頭像框').toEqual([96, 96]);
-      const track = (await page.getByTestId('sitter-profile-toggle-visible-track').boundingBox())!;
-      expect(Math.round(track.width), '公開開關寬').toBe(50);
+      // 頭像與公開開關固定尺寸不被壓縮（過去頭像 66×96 橢圓、開關被擠窄）
+      const avatar = (await page.getByTestId('sitter-profile-avatar-img').boundingBox())!;
+      expect([Math.round(avatar.width), Math.round(avatar.height)], '頭像').toEqual([72, 72]);
+      const toggle = page.getByTestId('sitter-profile-visibility-toggle');
+      await expect(toggle).toHaveAttribute('role', 'switch');
+      await expect(toggle).toHaveAttribute('aria-checked', 'true');
+      await expect(toggle).toHaveAttribute('data-visibility', 'PUBLIC');
+      const track = (await toggle.boundingBox())!;
+      expect(Math.round(track.width), '公開開關寬').toBe(52);
       measured.avatar = avatar;
       measured.toggle = track;
-      await expectInside(
-        page.getByTestId('sitter-profile-btn-add-area'),
-        page.getByTestId('sitter-profile-input-tag').locator('xpath=ancestor::form[1]'),
-        '新增區域鈕'
-      );
       const save = page.getByTestId('sitter-profile-btn-save');
-      await expect(save).toHaveText('儲存公開檔案');
-      await expectSingleLine(save, '儲存公開檔案');
+      await expect(save).toHaveText('儲存');
+      await expectSingleLine(save, '儲存');
       await expectNoHorizontalOverflow(page);
       return measured;
     });
@@ -1453,23 +1517,21 @@ test.describe('G5 版面溢出與對比度', () => {
       (route) =>
         route.fulfill(
           json({
-            content: Array.from({ length: 10 }, (_, i) => ({
-              id: `kw-${i}`,
+            content: Array.from({ length: 20 }, (_, i) => ({
+              keywordId: `kw-${i}`,
               keyword: `敏感詞${i}`,
-              createdBy: 'admin',
               createdAt: '2026-10-20T00:00:00Z'
             })),
-            totalElements: 12,
-            totalPages: 2,
-            size: 10,
-            number: 0
+            page: 0,
+            size: 20,
+            totalElements: 22
           })
         )
     );
 
     await step('新增列、搜尋列、分頁列量測', page, async () => {
       await page.goto('/admin/forbidden-keywords');
-      await expect(page.getByTestId('admin-keyword-page-label')).toHaveText('頁碼 1 / 2');
+      await expect(page.getByTestId('admin-keyword-page-label')).toHaveText('第 1 / 2 頁');
       const add = page.getByTestId('admin-keyword-btn-add');
       const search = page.getByTestId('admin-keyword-btn-search');
       const prev = page.getByTestId('admin-keyword-btn-prev');
@@ -1488,14 +1550,13 @@ test.describe('G5 版面溢出與對比度', () => {
         [search, '搜尋'],
         [prev, '上一頁'],
         [next, '下一頁'],
-        [page.getByTestId('admin-keyword-page-label'), '頁碼'],
-        [page.getByTestId('admin-keyword-th-keyword'), '表頭 敏感詞'],
-        [page.getByTestId('admin-keyword-th-created'), '表頭 新增時間'],
-        [page.getByTestId('admin-keyword-th-action'), '表頭 操作']
+        [page.getByTestId('admin-keyword-page-label'), '頁碼']
       ] as const) {
         await expectSingleLine(l, name);
       }
       await expect(prev).toBeDisabled();
+      // 多欄表格改堆疊清單（SD-FRONTEND-SPEC §2.4）：每列在 main 內
+      await expectInside(page.getByTestId('admin-keyword-row-kw-0'), page.locator('main'), '列');
       await expectNoOverlap(add, page.getByTestId('admin-keyword-input-add'), '新增鈕與輸入框');
       await expectNoOverlap(
         search,
