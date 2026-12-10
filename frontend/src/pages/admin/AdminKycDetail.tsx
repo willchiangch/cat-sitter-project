@@ -1,544 +1,362 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Card from '../../components/ui/Card';
+import { useQueryClient } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
-import { getKycDetail, getAdminMediaUrl, reviewKyc } from '../../api/kycApi';
-import type { KycRecordDetailDto } from '../../api/kycApi';
-import { useRole } from '../../contexts/useRole';
-import { kycRecordStatusLabel } from '../../components/ui/statusLabels';
-import { PAGE_PADDING } from '../../components/layout/pageLayout';
-import { STATUS_TONE_STYLE, SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
-import type { LegacyHttpError } from '../../api/apiError';
+import KycStatusBadge from '../../components/ui/KycStatusBadge';
+import KycDocuments from '../../components/kyc/KycDocuments';
+import {
+  CountedTextArea,
+  KV,
+  LoadingBlock,
+  PageContainer,
+  SectionCard
+} from '../../components/orders/common';
+import { SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
+import { adminKycSitterQueryKey, useAdminKycSitterQuery } from '../../hooks/useKyc';
+import {
+  approveKycRecord,
+  rejectKycRecord,
+  suspendSitter,
+  unsuspendSitter,
+  type KycStatus
+} from '../../api/kycApi';
+import { getApiError, payloadString, type ApiError } from '../../api/apiError';
+import { errorMessage } from '../../api/errorMessages';
+import { formatDateTimeSlash } from '../../utils/datetime';
+import { codePointLength, isValidRequiredText, stripText } from '../../utils/text';
 
-interface AdminKycDetailProps {
-  kycRecordId: string;
-}
+type ReasonField = 'rejectReason' | 'suspendReason' | 'unsuspendReason';
 
-const AdminKycDetail: React.FC<AdminKycDetailProps> = ({ kycRecordId }) => {
-  const { currentRole } = useRole();
+/** 原因欄規則與文案（SD-TRUST §6.3 K6–K8、§9.2 `VALIDATION_FAILED` 列） */
+const REASON: Record<ReasonField, { max: number; message: string; slug: string; label: string }> = {
+  rejectReason: {
+    max: 500,
+    message: '請填寫退件原因（最多 500 字）',
+    slug: 'reject-reason',
+    label: '退件原因'
+  },
+  suspendReason: {
+    max: 300,
+    message: '請填寫停權原因（最多 300 字）',
+    slug: 'suspend-reason',
+    label: '停權原因'
+  },
+  unsuspendReason: {
+    max: 300,
+    message: '請填寫解除停權原因（最多 300 字）',
+    slug: 'unsuspend-reason',
+    label: '解除停權原因'
+  }
+};
+
+type Action = 'approve' | 'reject' | 'suspend' | 'unsuspend';
+
+/** 每個動作成功後的保母狀態：409 `currentStatus` 等於此值 → 視為已完成（BR-23） */
+const TARGET: Record<Action, KycStatus> = {
+  approve: 'VERIFIED',
+  reject: 'REJECTED',
+  suspend: 'SUSPENDED',
+  unsuspend: 'VERIFIED'
+};
+
+const STATE_CHANGED = '此申請狀態已變更';
+const BUSY = '系統忙碌，請稍後再試';
+
+/** K4–K8 錯誤碼 → ADMIN 端文案（SD-TRUST §9.2） */
+const adminKycErrorText = (err: ApiError): string => {
+  switch (err.code) {
+    case 'KYC_STATE_CONFLICT':
+      return STATE_CHANGED;
+    case 'VALIDATION_FAILED': {
+      const field = payloadString(err, 'field');
+      if (field === 'rejectReason' || field === 'suspendReason' || field === 'unsuspendReason')
+        return REASON[field].message;
+      return errorMessage(err);
+    }
+    case 'STORAGE_UNAVAILABLE':
+      return '檔案服務暫時無法使用，請稍後再試';
+    case 'INTERNAL_ERROR':
+    case 'ORDER_BUSY':
+      return BUSY;
+    case 'ROLE_MISMATCH':
+      return '無權限';
+    case 'NOT_FOUND':
+      return '找不到此認證申請';
+    default:
+      return errorMessage(err);
+  }
+};
+
+/**
+ * ADMIN 保母認證詳情（SD-TRUST §9.1 `/admin/kyc/sitters/:sitterId`，K4–K8；審核與停權合併，技術決策 12）。
+ * 動作區依 `kycStatus`：`PENDING_REVIEW` → 核准 / 退件；`VERIFIED` → 停權；`SUSPENDED` → 解除停權；其他無動作。
+ * 409 `KYC_STATE_CONFLICT`：`currentStatus` 等於本次目標 → 不顯示錯誤、重抓 K4；否則「此申請狀態已變更」並重抓（BR-23）。
+ */
+const AdminKycDetail: React.FC<{ sitterId: string }> = ({ sitterId }) => {
   const navigate = useNavigate();
-  const [detail, setDetail] = useState<KycRecordDetailDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
-  const [idCardFrontUrl, setIdCardFrontUrl] = useState('');
-  const [selfieUrl, setSelfieUrl] = useState('');
+  const qc = useQueryClient();
+  const query = useAdminKycSitterQuery(sitterId);
+  const detail = query.data;
+  const [reasons, setReasons] = useState<Record<ReasonField, string>>({
+    rejectReason: '',
+    suspendReason: '',
+    unsuspendReason: ''
+  });
+  const [touched, setTouched] = useState<Record<ReasonField, boolean>>({
+    rejectReason: false,
+    suspendReason: false,
+    unsuspendReason: false
+  });
+  const [pending, setPending] = useState<Action | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const [rejectReason, setRejectReason] = useState('');
-  const [actionLoading, setActionLoading] = useState(false);
-  const [showRejectInput, setShowRejectInput] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState('');
-  // 審核送出成功後到導回清單前的 1.5 秒：徽章立即反映結果、按鈕鎖住 (Backlog 第 3 批 U2)
-  const [reviewed, setReviewed] = useState(false);
+  const refetch = () => qc.invalidateQueries({ queryKey: adminKycSitterQueryKey(sitterId) });
 
-  const fetchDetail = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg('');
+  const reasonValid = (f: ReasonField) => isValidRequiredText(reasons[f], REASON[f].max);
+  const reasonError = (f: ReasonField): string | null => {
+    const len = codePointLength(stripText(reasons[f]));
+    if (len > REASON[f].max) return REASON[f].message;
+    return touched[f] && len === 0 ? REASON[f].message : null;
+  };
+
+  const run = async (action: Action, call: () => Promise<unknown>, field?: ReasonField) => {
+    if (pending) return;
+    setPending(action);
+    setActionError(null);
     try {
-      const data = await getKycDetail(kycRecordId);
-      setDetail(data);
-
-      const [frontUrl, backUrl] = await Promise.all([
-        getAdminMediaUrl(data.sitterId, 'id-front'),
-        getAdminMediaUrl(data.sitterId, 'selfie')
-      ]);
-      setIdCardFrontUrl(frontUrl);
-      setSelfieUrl(backUrl);
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      setErrorMsg('取得認證紀錄詳情失敗');
+      await call();
+      if (field) {
+        setReasons((r) => ({ ...r, [field]: '' }));
+        setTouched((t) => ({ ...t, [field]: false }));
+      }
+    } catch (e) {
+      const err = getApiError(e);
+      if (err.code === 'KYC_STATE_CONFLICT') {
+        const current = payloadString(err, 'currentStatus');
+        if (current !== TARGET[action]) setActionError(STATE_CHANGED);
+      } else {
+        setActionError(adminKycErrorText(err));
+      }
     } finally {
-      setLoading(false);
-    }
-  }, [kycRecordId]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 舊模組掛載 / 參數變更時抓資料（loader 同步設 loading），待模組重建改 React Query
-    setIdempotencyKey('review-' + kycRecordId + '-' + Date.now());
-    fetchDetail();
-  }, [kycRecordId, fetchDetail]);
-
-  const handleReview = async (action: 'APPROVE' | 'REJECT') => {
-    setErrorMsg('');
-    setSuccessMsg('');
-    if (action === 'REJECT' && !rejectReason.trim()) {
-      setErrorMsg('請輸入駁回原因');
-      return;
-    }
-
-    setActionLoading(true);
-    try {
-      await reviewKyc(
-        kycRecordId,
-        action,
-        action === 'REJECT' ? rejectReason : null,
-        idempotencyKey
-      );
-      setSuccessMsg(action === 'APPROVE' ? '實名認證審核已通過！' : '實名認證已被駁回。');
-      // 過去只顯示成功訊息，徽章要等導回清單前都還是 PENDING，看起來像沒生效
-      setDetail((prev) =>
-        prev ? { ...prev, kycStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED' } : prev
-      );
-      setReviewed(true);
-      setTimeout(() => {
-        navigate('/admin/kyc');
-      }, 1500);
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      const msg = err.response?.data?.message || '審核提交失敗';
-      setErrorMsg(msg);
-      setIdempotencyKey('review-' + kycRecordId + '-' + Date.now());
-    } finally {
-      setActionLoading(false);
+      setPending(null);
+      refetch();
     }
   };
 
-  if (loading) {
-    return (
-      <div
-        style={{ padding: '3rem', textAlign: 'center', color: 'var(--color-on-surface-variant)' }}
-      >
-        載入 KYC 申請詳情中...
-      </div>
-    );
-  }
+  const recordId = detail?.latestRecord?.recordId;
+  const latest = detail?.latestRecord;
+  const loadError = query.error ? adminKycErrorText(getApiError(query.error)) : null;
+  const shownError = actionError ?? loadError;
 
-  if (!detail) {
-    return (
-      <div
-        style={{ padding: '3rem', textAlign: 'center', color: 'var(--color-on-surface-variant)' }}
-      >
-        找不到該筆審查紀錄
-      </div>
-    );
-  }
+  const reasonField = (f: ReasonField) => (
+    <CountedTextArea
+      id={`admin-kyc-sitter-input-${REASON[f].slug}`}
+      label={REASON[f].label}
+      value={reasons[f]}
+      onChange={(v) => {
+        setReasons((r) => ({ ...r, [f]: v }));
+        setTouched((t) => ({ ...t, [f]: true }));
+      }}
+      max={REASON[f].max}
+      testId={`admin-kyc-sitter-input-${REASON[f].slug}`}
+      overLimitMessage={REASON[f].message}
+      error={reasonError(f)}
+      disabled={pending !== null}
+    />
+  );
 
   return (
-    <div
-      style={{
-        // 與其他頁同一標準內距（驗收 N17）；照片寬度改由媒體卡片縮小內距保住（見下方）
-        padding: PAGE_PADDING,
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1080px',
-        margin: '0 auto'
-      }}
-    >
+    <PageContainer testId="admin-kyc-sitter-page">
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '0.75rem',
-          marginBottom: '1.5rem'
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.5rem'
         }}
       >
-        <h2
-          style={{
-            fontSize: '1.75rem',
-            fontWeight: '700',
-            color: 'var(--color-on-surface)',
-            margin: 0
-          }}
-        >
-          管理端 - 實名認證審查
-        </h2>
-        {/* fix-batch14 L2：過去是 className="btn-secondary" 的原生 <button>，但 .btn-secondary 從未定義，
-            呈現瀏覽器原生外觀（直角、灰框、系統字，驗收 20261026-1517 A-04 10） */}
+        <h2 style={{ margin: 0 }}>保母認證詳情</h2>
         <Button
+          type="button"
           variant="secondary"
-          onClick={() => navigate('/admin/kyc')}
           data-testid="admin-kyc-detail-back-btn"
-          style={{ padding: '8px 16px', fontSize: '0.9rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+          onClick={() => navigate('/admin/kyc')}
+          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
         >
           返回待審清單
         </Button>
       </div>
 
-      {currentRole !== 'admin' && (
-        <div
-          style={{
-            padding: '1rem',
-            backgroundColor: '#f8d7da',
-            color: '#721c24',
-            borderRadius: '8px',
-            marginBottom: '1.5rem',
-            fontWeight: '600'
-          }}
-        >
-          ⚠️ 警告：當前角色非管理員，無法調用後端審查 API。請先切換為管理員角色。
-        </div>
+      {shownError && (
+        <p role="alert" className="field-error" data-testid="admin-kyc-sitter-error">
+          {shownError}
+        </p>
       )}
 
-      {/* AppShell 是 390px 行動版寬度：過去用 '400px 1fr' 兩欄 grid，左欄就超過可用寬度，
-          右欄的證件照/自拍被 AppShell overflow:hidden 裁掉，管理員看不到要審的照片 (Backlog 第 3 批 U1)。
-          改成單欄：基本資料 → 媒體預覽 → 審核決策（先看照片再決定） */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', minWidth: 0 }}>
-        <Card style={{ padding: '1.5rem' }}>
-          <h3
-            style={{
-              fontSize: '1.2rem',
-              fontWeight: '600',
-              marginBottom: '1.25rem',
-              color: 'var(--color-on-surface)'
-            }}
-          >
-            申請者基本資料
-          </h3>
+      <div className="btn-row">
+        <Button
+          type="button"
+          variant="secondary"
+          data-testid="admin-kyc-sitter-btn-reload"
+          disabled={query.isFetching}
+          onClick={() => {
+            setActionError(null);
+            refetch();
+          }}
+        >
+          重新載入
+        </Button>
+      </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block'
-                }}
-              >
-                保母 ID
-              </span>
-              <span style={{ fontSize: '0.9rem', fontWeight: '600', wordBreak: 'break-all' }}>
-                {detail.sitterId}
-              </span>
-            </div>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block'
-                }}
-              >
-                真實姓名
-              </span>
-              <span style={{ fontSize: '1rem', fontWeight: '600' }}>{detail.fullName}</span>
-            </div>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block'
-                }}
-              >
-                電子信箱
-              </span>
-              <span style={{ fontSize: '0.95rem' }}>{detail.email}</span>
-            </div>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block'
-                }}
-              >
-                申請時間
-              </span>
-              <span style={{ fontSize: '0.9rem' }}>
-                {new Date(detail.submittedAt).toLocaleString()}
-              </span>
-            </div>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block'
-                }}
-              >
+      {query.isLoading ? (
+        <LoadingBlock />
+      ) : detail ? (
+        <>
+          <SectionCard>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem'
+              }}
+            >
+              <span className="muted" style={{ fontWeight: 600 }}>
                 認證狀態
               </span>
-              <span
-                data-testid="admin-kyc-detail-status-badge"
-                style={{
-                  display: 'inline-block',
-                  marginTop: '0.25rem',
-                  padding: '4px 10px',
-                  borderRadius: '9999px',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  ...getKycBadgeStyle(detail.kycStatus)
-                }}
-              >
-                {kycRecordStatusLabel(detail.kycStatus)}
-              </span>
+              <KycStatusBadge status={detail.kycStatus} testId="admin-kyc-sitter-status-badge" />
             </div>
-          </div>
-        </Card>
-
-        {/* 媒體卡內距 1rem（其他卡 1.5rem）：頁面改回標準內距後內容寬約 294px，照片仍要 > 250px 才看得清楚 */}
-        <Card style={{ padding: '1rem' }}>
-          <h3
-            style={{
-              fontSize: '1.2rem',
-              fontWeight: '600',
-              marginBottom: '1.5rem',
-              color: 'var(--color-on-surface)'
-            }}
-          >
-            認證媒體檔案預覽
-          </h3>
-
-          <div
-            style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
-            data-testid="admin-kyc-detail-media"
-          >
-            <div>
-              <h4
-                style={{
-                  fontSize: '0.95rem',
-                  fontWeight: '600',
-                  marginBottom: '0.75rem',
-                  color: 'var(--color-on-surface-variant)'
-                }}
-              >
-                身分證正面照片
-              </h4>
-              {idCardFrontUrl ? (
-                <div
-                  style={{
-                    borderRadius: '8px',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    aspectRatio: '1.58 / 1',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: '#111'
-                  }}
+            <KV label="註冊姓名" testId="admin-kyc-sitter-full-name">
+              {detail.fullName}
+            </KV>
+            <KV label="Email" testId="admin-kyc-sitter-email">
+              {detail.email}
+            </KV>
+            {latest && (
+              <KV label="提交時間" testId="admin-kyc-sitter-submitted-at">
+                {formatDateTimeSlash(latest.submittedAt)}
+              </KV>
+            )}
+            {latest?.status === 'REJECTED' && latest.rejectReason && (
+              <div className="surface-block">
+                <span className="field-label">退件原因</span>
+                <p
+                  data-testid="admin-kyc-sitter-reject-reason"
+                  style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
                 >
-                  <img
-                    src={idCardFrontUrl}
-                    alt="身分證正面"
-                    data-testid="admin-kyc-detail-id-front-img"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: '2rem',
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-low)',
-                    borderRadius: '8px'
-                  }}
-                >
-                  無法載入證件照片
-                </div>
-              )}
-            </div>
-
-            <div>
-              <h4
-                style={{
-                  fontSize: '0.95rem',
-                  fontWeight: '600',
-                  marginBottom: '0.75rem',
-                  color: 'var(--color-on-surface-variant)'
-                }}
-              >
-                五官清晰半身自拍照
-              </h4>
-              {selfieUrl ? (
-                <div
-                  style={{
-                    borderRadius: '8px',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    aspectRatio: '1',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: '#111'
-                  }}
-                >
-                  <img
-                    src={selfieUrl}
-                    alt="自拍照"
-                    data-testid="admin-kyc-detail-selfie-img"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: '2rem',
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-low)',
-                    borderRadius: '8px'
-                  }}
-                >
-                  無法載入自拍照
-                </div>
-              )}
-            </div>
-          </div>
-        </Card>
-        <Card style={{ padding: '1.5rem' }}>
-          <h3
-            style={{
-              fontSize: '1.2rem',
-              fontWeight: '600',
-              marginBottom: '1.25rem',
-              color: 'var(--color-on-surface)'
-            }}
-          >
-            審核決策
-          </h3>
-
-          {errorMsg && (
-            <div
-              style={{
-                color: 'var(--color-error)',
-                fontSize: '0.9rem',
-                fontWeight: '500',
-                marginBottom: '1rem'
-              }}
-            >
-              ⚠️ {errorMsg}
-            </div>
-          )}
-
-          {successMsg && (
-            <div
-              style={{
-                color: SUCCESS_TEXT_COLOR,
-                fontSize: '0.9rem',
-                fontWeight: '500',
-                marginBottom: '1rem'
-              }}
-            >
-              ✅ {successMsg}
-            </div>
-          )}
-
-          {!showRejectInput ? (
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <button
-                onClick={() => handleReview('APPROVE')}
-                disabled={actionLoading || reviewed}
-                className="btn-primary"
-                data-testid="admin-kyc-detail-approve-btn"
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  fontSize: '0.95rem',
-                  fontWeight: '600',
-                  borderRadius: '8px',
-                  backgroundColor: '#047857'
-                }}
-              >
-                批准認證
-              </button>
-              <button
-                onClick={() => setShowRejectInput(true)}
-                disabled={actionLoading || reviewed}
-                data-testid="admin-kyc-detail-reject-btn"
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  fontSize: '0.95rem',
-                  fontWeight: '600',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(239, 68, 68, 0.5)',
-                  backgroundColor: 'transparent',
-                  color: 'var(--color-error)',
-                  // 不是 .btn-primary，停用樣式要自己給（驗收 N2）
-                  cursor: actionLoading || reviewed ? 'not-allowed' : 'pointer',
-                  opacity: actionLoading || reviewed ? 0.45 : 1
-                }}
-              >
-                駁回申請
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.85rem',
-                    fontWeight: '600',
-                    marginBottom: '0.5rem'
-                  }}
-                >
-                  請填寫駁回原因 <span style={{ color: 'red' }}>*</span>
-                </label>
-                <textarea
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="請詳細敘述駁回原因，例如：證件照片模糊、自拍與證件不符..."
-                  rows={4}
-                  style={{
-                    width: '100%',
-                    padding: '8px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    backgroundColor: 'var(--color-surface-low)',
-                    color: 'white',
-                    fontSize: '0.875rem',
-                    resize: 'none'
-                  }}
-                />
+                  {latest.rejectReason}
+                </p>
               </div>
-
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button
-                  onClick={() => handleReview('REJECT')}
-                  disabled={actionLoading || reviewed}
-                  style={{
-                    flex: 1,
-                    padding: '10px',
-                    backgroundColor: 'var(--color-error)',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontWeight: '600',
-                    cursor: 'pointer'
-                  }}
+            )}
+            {detail.kycStatus === 'SUSPENDED' && detail.suspendReason && (
+              <div className="surface-block">
+                <span className="field-label">停權原因</span>
+                <p
+                  data-testid="admin-kyc-sitter-suspend-reason"
+                  style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
                 >
-                  確定駁回
-                </button>
-                <button
-                  onClick={() => {
-                    setShowRejectInput(false);
-                    setRejectReason('');
-                  }}
-                  disabled={actionLoading || reviewed}
-                  style={{
-                    padding: '10px 15px',
-                    backgroundColor: 'var(--color-surface-low)',
-                    color: 'var(--color-on-surface)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '6px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  取消
-                </button>
+                  {detail.suspendReason}
+                </p>
               </div>
-            </div>
+            )}
+            {!latest && (
+              <p className="muted" style={{ margin: 0 }} data-testid="admin-kyc-sitter-no-record">
+                尚無認證資料
+              </p>
+            )}
+          </SectionCard>
+
+          {latest?.files && (
+            <SectionCard title="證件">
+              <KycDocuments files={latest.files} prefix="admin-kyc-sitter" />
+            </SectionCard>
           )}
-        </Card>
-      </div>
-    </div>
+
+          {detail.kycStatus === 'PENDING_REVIEW' && recordId && latest?.status === 'PENDING' && (
+            <SectionCard title="審核">
+              <div className="btn-row">
+                <Button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="admin-kyc-sitter-btn-approve"
+                  disabled={pending !== null}
+                  onClick={() => run('approve', () => approveKycRecord(recordId))}
+                >
+                  {pending === 'approve' ? '處理中…' : '核准'}
+                </Button>
+              </div>
+              {reasonField('rejectReason')}
+              <div className="btn-row">
+                <Button
+                  type="button"
+                  variant="danger-outline"
+                  data-testid="admin-kyc-sitter-btn-reject"
+                  disabled={pending !== null || !reasonValid('rejectReason')}
+                  onClick={() =>
+                    run(
+                      'reject',
+                      () => rejectKycRecord(recordId, stripText(reasons.rejectReason)),
+                      'rejectReason'
+                    )
+                  }
+                >
+                  {pending === 'reject' ? '處理中…' : '退件'}
+                </Button>
+              </div>
+            </SectionCard>
+          )}
+
+          {detail.kycStatus === 'VERIFIED' && (
+            <SectionCard title="停權">
+              {reasonField('suspendReason')}
+              <div className="btn-row">
+                <Button
+                  type="button"
+                  data-testid="admin-kyc-sitter-btn-suspend"
+                  disabled={pending !== null || !reasonValid('suspendReason')}
+                  style={{ background: 'var(--color-error)', color: 'var(--color-on-error)' }}
+                  onClick={() =>
+                    run(
+                      'suspend',
+                      () => suspendSitter(sitterId, stripText(reasons.suspendReason)),
+                      'suspendReason'
+                    )
+                  }
+                >
+                  {pending === 'suspend' ? '處理中…' : '執行停權'}
+                </Button>
+              </div>
+            </SectionCard>
+          )}
+
+          {detail.kycStatus === 'SUSPENDED' && (
+            <SectionCard title="解除停權">
+              {reasonField('unsuspendReason')}
+              <div className="btn-row">
+                <Button
+                  type="button"
+                  data-testid="admin-kyc-sitter-btn-unsuspend"
+                  disabled={pending !== null || !reasonValid('unsuspendReason')}
+                  style={{ background: SUCCESS_TEXT_COLOR, color: '#ffffff' }}
+                  onClick={() =>
+                    run(
+                      'unsuspend',
+                      () => unsuspendSitter(sitterId, stripText(reasons.unsuspendReason)),
+                      'unsuspendReason'
+                    )
+                  }
+                >
+                  {pending === 'unsuspend' ? '處理中…' : '解除停權'}
+                </Button>
+              </div>
+            </SectionCard>
+          )}
+        </>
+      ) : null}
+    </PageContainer>
   );
-};
-
-const getKycBadgeStyle = (status: string) => {
-  switch (status) {
-    case 'PENDING':
-      return STATUS_TONE_STYLE.info;
-    case 'APPROVED':
-      return STATUS_TONE_STYLE.success;
-    case 'REJECTED':
-      return STATUS_TONE_STYLE.warning;
-    default:
-      return STATUS_TONE_STYLE.neutral;
-  }
 };
 
 export default AdminKycDetail;

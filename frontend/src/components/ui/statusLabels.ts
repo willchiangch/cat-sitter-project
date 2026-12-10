@@ -63,12 +63,15 @@ export const VISIT_STATUS_LABELS: Record<string, string> = {
 /** `DONE` 且完成來源 `SYSTEM` 的加註（PRD-008 BR-17、SD-FULFILL） */
 export const VISIT_AUTO_COMPLETED_NOTE = '系統自動結束';
 
-/** 保母 profiles.kyc_status */
-export const PROFILE_KYC_STATUS_LABELS: Record<string, string> = {
+/**
+ * 保母認證 kyc_standings.kyc_status（SD-TRUST §9.2 / PRD-017 BR-14 徽章字；保母端與 ADMIN 端同一組）。
+ * `REJECTED` 為「未通過」（SD-TRUST 定案；SD-FRONTEND-SPEC §6.4 表內舊字「被駁回」以模組 SD 為準）。
+ */
+export const KYC_STATUS_LABELS: Record<string, string> = {
   UNVERIFIED: '未認證',
   PENDING_REVIEW: '審核中',
   VERIFIED: '已認證',
-  REJECTED: '被駁回',
+  REJECTED: '未通過',
   SUSPENDED: '已停權'
 };
 
@@ -136,8 +139,7 @@ export const modificationStatusLabel = (s: string | null | undefined) =>
 export const careLogStatusLabel = (s: string | null | undefined) =>
   label(CARE_LOG_STATUS_LABELS, s);
 export const visitStatusLabel = (s: string | null | undefined) => label(VISIT_STATUS_LABELS, s);
-export const profileKycStatusLabel = (s: string | null | undefined) =>
-  label(PROFILE_KYC_STATUS_LABELS, s);
+export const kycStatusLabel = (s: string | null | undefined) => label(KYC_STATUS_LABELS, s);
 export const kycRecordStatusLabel = (s: string | null | undefined) =>
   label(KYC_RECORD_STATUS_LABELS, s);
 export const modificationTypeLabel = (s: string | null | undefined) =>

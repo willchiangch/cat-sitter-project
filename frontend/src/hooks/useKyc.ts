@@ -1,19 +1,53 @@
 import { useQuery } from '@tanstack/react-query';
-import { getSitterKycStatus } from '../api/kycApi';
-import type { KycStatusDto } from '../api/kycApi';
+import {
+  getAdminKycSitter,
+  getPendingKycList,
+  getSitterKycMe,
+  getSitterKycSummary
+} from '../api/kycApi';
 
 /**
- * 保母 KYC 狀態的共用快取 (Backlog 第 3 批 U3)。AppHeader 的 KYC 橫幅與 /sitter/kyc 頁面讀同一份：
- * 過去兩邊各自打 API，送出 KYC 後頁面徽章已是「審核中」，橫幅仍掛著送出前抓的「尚未完成實名認證」，
- * 要換頁才會更新。SitterKycSubmit 每次取得最新狀態後以 setQueryData 寫回這個 key。
+ * 保母認證查詢（SD-TRUST §9）。AppHeader 橫幅讀 K9（不簽網址），`/sitter/kyc` 讀 K2；
+ * 送出成功、409 `KYC_STATE_CONFLICT` 後兩者一起失效重抓（`KYC_QUERY_ROOT`）。
  */
-export const KYC_STATUS_QUERY_KEY = ['kyc', 'status'] as const;
+export const KYC_QUERY_ROOT = ['kyc'] as const;
+export const KYC_SUMMARY_QUERY_KEY = ['kyc', 'summary'] as const;
+export const KYC_ME_QUERY_KEY = ['kyc', 'me'] as const;
 
-export const useSitterKycStatusQuery = (enabled: boolean) =>
-  useQuery<KycStatusDto, Error>({
-    queryKey: KYC_STATUS_QUERY_KEY,
-    queryFn: getSitterKycStatus,
+export const useSitterKycSummaryQuery = (enabled: boolean) =>
+  useQuery({
+    queryKey: KYC_SUMMARY_QUERY_KEY,
+    queryFn: getSitterKycSummary,
     enabled,
     staleTime: 0,
+    retry: false
+  });
+
+export const useSitterKycMeQuery = () =>
+  useQuery({
+    queryKey: KYC_ME_QUERY_KEY,
+    queryFn: getSitterKycMe,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false
+  });
+
+export const usePendingKycQuery = (page: number, size = 20) =>
+  useQuery({
+    queryKey: ['admin-kyc', 'pending', page, size],
+    queryFn: () => getPendingKycList(page, size),
+    staleTime: 0,
+    retry: false
+  });
+
+export const adminKycSitterQueryKey = (sitterId: string) => ['admin-kyc', 'sitter', sitterId];
+
+export const useAdminKycSitterQuery = (sitterId: string) =>
+  useQuery({
+    queryKey: adminKycSitterQueryKey(sitterId),
+    queryFn: () => getAdminKycSitter(sitterId),
+    enabled: !!sitterId,
+    staleTime: 0,
+    gcTime: 0,
     retry: false
   });
