@@ -3,6 +3,8 @@ package com.petsitter.application.service;
 import com.petsitter.application.dto.UpdateSitterPaymentInfoRequest;
 import com.petsitter.application.dto.order.TestDataRequests;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import com.petsitter.application.exception.PersistenceErrorClassifier;
 import com.petsitter.application.exception.TestDataException;
 import com.petsitter.infrastructure.security.gating.PlanTier;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -27,6 +29,7 @@ import java.util.regex.Pattern;
  * 過渡方法實作」），收款帳號經既有 {@link PaymentService}（加密）。陣列項目以 (userId, key) 的 name-based UUID 作為 id，
  * 重複呼叫即逐項 upsert。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class E2eTestSetupService {
@@ -104,8 +107,16 @@ public class E2eTestSetupService {
         try {
             return applySitterSetup(uid, req);
         } catch (DataIntegrityViolationException e) {
+            logIntegrityViolation("sitter-setup", e);
             throw TestDataException.validation("body");
         }
+    }
+
+    /** 只印 SQLSTATE 與約束名：PostgreSQL 的 Detail（Failing row contains ...）會帶出整列資料值，不得入 log。 */
+    private static void logIntegrityViolation(String endpoint, DataIntegrityViolationException e) {
+        PersistenceErrorClassifier.Classification c = PersistenceErrorClassifier.classify(e);
+        log.warn("[E2eTestSetup] {} integrity violation: sqlState={}, constraint={}",
+                endpoint, c.sqlState(), c.constraintName());
     }
 
     private static void validateSitterSetup(TestDataRequests.SitterSetup req) {
@@ -291,6 +302,7 @@ public class E2eTestSetupService {
         try {
             return applyOwnerSetup(uid, req);
         } catch (DataIntegrityViolationException e) {
+            logIntegrityViolation("owner-setup", e);
             throw TestDataException.validation("body");
         }
     }

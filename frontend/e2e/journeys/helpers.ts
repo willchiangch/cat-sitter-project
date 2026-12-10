@@ -2157,10 +2157,12 @@ export const notificationIds = async (
 // 8. SD-TRUST（K1–K9、KT1–KT3、KC1 / KC2、C11 ?recipientUserId=）
 // ============================================================================
 
-/** PRD-014 所有可關閉的 Email 偏好類別一律關（TS-017 §1.1 S-ap / S-sm `emailPreferences`） */
+/**
+ * PRD-014 所有可關閉的 Email 偏好類別一律關（TS-017 §1.1 S-ap / S-sm `emailPreferences`）。
+ * ACCOUNT_AUTH 受 DB `chk_pref_account_auth_locked` 鎖定、不可關，帶 false 會 400 field=body。
+ */
 export const ALL_EMAIL_PREFERENCES_OFF: Record<string, boolean> = {
   ORDER_AFFAIR: false,
-  ACCOUNT_AUTH: false,
   SUBSCRIPTION_MAINTENANCE: false,
   SERVICE_RECORD: false,
   REFERRAL: false

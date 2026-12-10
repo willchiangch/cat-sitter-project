@@ -874,7 +874,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | 帳號註銷 | KT3 | SD-IDENTITY（過渡由本次發布實作） |
 | 排程觸發 | KC1、KC2 帶 `?sitterId=` | 本 SD |
 | 保母狀態造資料 | `sitter-setup` 的 `kycStatus` / `suspended`（§6.4） | 本 SD 過渡方法 |
-| 通知偏好關閉所有可關閉類別 | `sitter-setup.emailPreferences` 擴充 | SD-NOTIFY（KYC 保母通知為 mandatory，不影響本卡斷言） |
+| 通知偏好關閉所有可關閉類別 | `sitter-setup.emailPreferences` 擴充；可關閉類別 = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`，`ACCOUNT_AUTH` 不在可關閉範圍（DB 約束 `chk_pref_account_auth_locked`，帶 `false` 回 400 `field=body`） | SD-NOTIFY（KYC 保母通知為 mandatory，不影響本卡斷言） |
 | Cleanup | `KycTestSupport.purgeForUsers` | 本 SD |
 | Email 派送觸發 | `POST /api/internal/cron/notifications/email-dispatch?recipientUserId={測試帳號}`（§7.2）；讀 KT1 `emailStatus` 前呼叫 | SD-NOTIFY 過渡（本次發布實作，CQ-2） |
 
@@ -990,6 +990,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-11 | 實作回饋（狀態維持 Approved）：§10.2 通知偏好列明列可關閉類別 4 類，`ACCOUNT_AUTH` 不在可關閉範圍 | 正式站 E2E `sitter-setup` 400（TS-017 §6） |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved）：§6.4 KC2 註明 K1 上傳前延長認領；§6.5 刪除未使用的 `KycStandingLockNotHeldException`；K5–K8 鎖內重驗 `account_closed_at` 有值 → 404 | 後端 9dd5250 |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§9.1 非 SITTER 直接開頁沿用 RequireRole 導回；§9.2 ADMIN 原因欄空白錯誤於輸入過後才顯示 | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |

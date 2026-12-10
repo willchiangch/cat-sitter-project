@@ -66,7 +66,7 @@
 | `KC1` | `POST /api/internal/cron/kyc/file-retention?sitterId=` | 回 `job`、`processed`、`skipped`、`failed`、`startedAt`、`finishedAt`；無 `sitterId`（排程自動觸發）時跳過測試帳號 |
 | `KC2` | `POST /api/internal/cron/storage/kyc-orphans?sitterId=` | 回同 KC1 格式，`processed` = 刪除物件數；帶 `sitterId` 時不設 24 小時年齡門檻 |
 | C11 | `POST /api/internal/cron/notifications/email-dispatch?recipientUserId=` | 原 `KC-EMAIL`；只處理該收件者的待寄通知，收件者非測試帳號 → 404 |
-| `sitter-setup` | SD-ORDER §10.4 | `kycStatus`（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED`，不建紀錄）、`suspended`（原因固定「E2E 測試停權」）；`emailPreferences` 需能關閉 PRD-014 **所有可關閉類別**（SD-NOTIFY 擴充，§5 #6） |
+| `sitter-setup` | SD-ORDER §10.4 | `kycStatus`（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED`，不建紀錄）、`suspended`（原因固定「E2E 測試停權」）；`emailPreferences` 需能關閉 PRD-014 **所有可關閉類別** = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`（SD-NOTIFY 擴充，§5 #6）；`ACCOUNT_AUTH` 由 DB 約束 `chk_pref_account_auth_locked` 鎖定為開、不可關（PRD-014 帳號安全類強制開啟），帶 `ACCOUNT_AUTH=false` 會 400 `VALIDATION_FAILED` `field=body` |
 
 **定案值**（SD-TRUST §10.3）
 
@@ -113,9 +113,9 @@
 | `S-noprof` | SITTER | `roles=[SITTER]`、`sitterProfile=false` | 無保母 profile |
 | `S-lock` | SITTER | 同 `S-new`，`subscriptionExpiresAt=D-1` | `UNVERIFIED`、訂閱鎖定 |
 | `S-A`、`S-B`、`S-C` | SITTER | 同 `S-new` | 待審清單用 |
-| `S-ap` | SITTER | `sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30`、`profileVisible=true`、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關（§0.3） | `UNVERIFIED` → 經 `SUBMIT` 成 `PENDING_REVIEW`；本月 0 張 `CONFIRMED`、無全域白名單 |
+| `S-ap` | SITTER | `sitter-setup`：`tier=FREE`、`subscriptionExpiresAt=D+30`、`profileVisible=true`、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別（`ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`）= 關，`ACCOUNT_AUTH` 不帶（DB 鎖定不可關，§0.3） | `UNVERIFIED` → 經 `SUBMIT` 成 `PENDING_REVIEW`；本月 0 張 `CONFIRMED`、無全域白名單 |
 | `S-rj` | SITTER | 同 `S-ap` | 經 `SUBMIT` 成 `PENDING_REVIEW` |
-| `S-sm` | SITTER | `displayName="小明"`；`sitter-setup`：`tier=PRO`、`subscriptionExpiresAt=D+30`、`profileVisible=true`（公開顯示名稱未儲存時以帳號名稱「小明」自動補上，SD-SUPPLY §10.2）、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別 = 關 | 經 `SUBMIT` + `APPROVE` 成 `VERIFIED`；訂單見 §1.3 |
+| `S-sm` | SITTER | `displayName="小明"`；`sitter-setup`：`tier=PRO`、`subscriptionExpiresAt=D+30`、`profileVisible=true`（公開顯示名稱未儲存時以帳號名稱「小明」自動補上，SD-SUPPLY §10.2）、`payoutAccount` 四欄、`plans=[P1（單價 500、CAT）]`、`emailPreferences` 所有可關閉類別（`ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`）= 關，`ACCOUNT_AUTH` 不帶（DB 鎖定不可關，§0.3） | 經 `SUBMIT` + `APPROVE` 成 `VERIFIED`；訂單見 §1.3 |
 | `S-us2` | SITTER | 同 `S-ap`，`kycStatus=VERIFIED` | AC-2.5-情境 3 |
 | `S-cc` | SITTER | 同 `S-new` | 經 `SUBMIT` 成 `PENDING_REVIEW`（ADMIN 併發） |
 | `S-cu` | SITTER | 同 `S-new`，`kycStatus=VERIFIED` | 經 `K7` 成 `SUSPENDED`（ADMIN 併發） |
@@ -368,7 +368,7 @@
 | 3 | KY-07、KY-38、KY-39 的「同時」在正式站未必真正交錯 | 只驗不變式 | 交錯路徑由 §4 後端整合測試確定性驗證；e2e-author 可重複 3 次 |
 | 4 | `sitter-setup` 仍接受 `kycStatus=PENDING_REVIEW` / `REJECTED` 但不建紀錄（SD-TRUST 決策 13，未採本 TS Q-5 建議） | 這類保母 `K2` / `K4` 無 `latestRecord`、`K3` 不列、`K5` / `K6` 無目標 | 本 TS 一律以真實 `K1` / `K6` 造這兩種狀態；不改 |
 | 5 | 方案新增端點屬 PRD-003 / SD-003 現行版（尚未重建） | KY-14 依現行 `POST /api/sitter/plans` | PRD-003 重建後若路徑改變，KY-14 跟著改 |
-| 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 擴充前只關 `ORDER_AFFAIR`，並在證據註明 |
+| 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 現行實作已接受任意類別；可關閉類別 = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`，`ACCOUNT_AUTH` 受 DB 約束鎖定、不得帶 `false`（2026-12-11 正式站因此 400，見 §6） |
 | 7 | C11 `?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布（CQ-2 已決此項） | 未部署時 KY-21、KY-24、KY-33、KY-36 的 `emailStatus` 仍為 `PENDING` | 部署順序檢查：SD-TRUST 發布後才跑本 spec |
 
 ### 5.1 佔位符與待釐清事項的定案（SD-TRUST §10.3、§10.4；SD-SUPPLY §10.3）
@@ -424,10 +424,13 @@
 | 2026-10-26 | 舊版 fix-batch13 K10 | KYC 駁回 / 停權說明標題低對比；改深色字並將錯誤字改 `--color-error`；迴歸 `ui-layout-contrast.spec.ts` K10 | 見 git 歷史 |
 | 2026-10-26 | 舊版 fix-batch14 L2 | KYC 詳情「返回待審清單」是未定義樣式的原生按鈕；改 `Button variant="secondary"`；迴歸 `ui-layout-contrast.spec.ts` L2 | 見 git 歷史 |
 
+> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：§2.1–§2.3 前置 `S-ap` 的 `emailPreferences` 帶 `ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked`，`sitter-setup` 400 `field=body`（helper 常數拿掉 `ACCOUNT_AUTH`；後端 catch 補 WARN log 印 SQLSTATE 與約束名；迴歸 `InternalTestDataErrorFormatIntegrationTest.setupErrors`）。
+
 ## 7. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-11 | §0.3、§1.1 `S-ap` / `S-sm`、§5 #6 明列可關閉類別 4 類，註明 `ACCOUNT_AUTH` 受 DB 約束鎖定不可關；§6 補正式站首跑測試端 bug 說明。狀態維持 Approved | 正式站 E2E `sitter-setup` 400（`chk_pref_account_auth_locked`） |
 | 2026-12-10 | 自動化：`journeys/sitter-kyc.spec.ts`（KY-01 ~ KY-45）、`journeys/sitter-kyc-retention.spec.ts`（KY-50 ~ KY-55）、`sitter-kyc-ui.spec.ts`（KYU-01 ~ KYU-15）；§1.4 fixture 改於執行時產生（`e2e/support/imageFixtures.ts`），不放 `frontend/e2e/fixtures/kyc/` | /e2e-write |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-TRUST §10.3 / §10.4 / §14 與 SD-SUPPLY §10.3 / §11.3 R-8b 回填：§0.2–§0.4 改為定案路徑、testid、稽核 / 通知 / 錯誤碼值，`TID-*`、`S1`、`S2`、`RS`、`KC-EMAIL` 全數替換（舊代號對照留 §5.1 A）；K2 = `GET /api/sitter/kyc/me`、無紀錄時 `latestRecord` 不輸出；KY-02 保存攔截的 K1 原文與 part bytes，KY-03 改以攔截原文原樣回放，KY-41 SHA-256 改比對攔截 bytes；KY-21 / 24 / 33 / 36 讀 `emailStatus` 前呼叫 C11 `?recipientUserId=`；KY-33 Q-3 已決 `ORDER_AFFAIR`，O3 改偏好關斷言 `SKIPPED_PREFERENCE`；KY-14 舊端點補 `GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` 404；KY-15 補 K9；KY-55 補 `accountClosedAt` 與已註銷 K4 404（CQ-13）；§2.5 mock 一律同時 mock K2 與 K9、文案改定案、KYU-06 大小案例改 `png-noise-4096`、新增 KYU-15（`ORDER_BUSY` 自動重試一次）；§3 EX-17 碼定為 `ORDER_BUSY`；§4 改填 SD-TRUST §10.1 類別名；§5 / §5.1 Q-1~Q-8 標已決（Q-5 未採建議）。狀態維持 Draft | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |
