@@ -265,11 +265,14 @@ export async function provisionAndLogin(
   });
 }
 
-/** `POST /api/auth/switch-role`：雙角色帳號取得另一個 currentRole 的 token（SD-ORDER G4a 測試用） */
+/**
+ * `POST /api/auth/switch-role`：雙角色帳號取得另一個 currentRole 的 token（SD-ORDER G4a 測試用）。
+ * 後端只收 `CLIENT` / `SITTER`（AuthService.switchRole）；回傳的 TestAccount.role 換回 OWNER / SITTER 命名。
+ */
 export async function switchRole(
   request: APIRequestContext,
   account: TestAccount,
-  targetRole: 'OWNER' | 'SITTER'
+  targetRole: 'CLIENT' | 'SITTER'
 ): Promise<TestAccount> {
   const res = await request.post('/api/auth/switch-role', {
     headers: apiAuthed(account),
@@ -279,7 +282,7 @@ export async function switchRole(
   const body = (await res.json()) as AuthBody;
   return {
     ...account,
-    role: targetRole,
+    role: targetRole === 'CLIENT' ? 'OWNER' : 'SITTER',
     accessToken: body.accessToken,
     refreshToken: body.refreshToken ?? account.refreshToken
   };
@@ -2967,7 +2970,7 @@ export async function provisionDualRoleU(
     profile: { ...STANDARD_PROFILE, displayName: '雙角色保母' }
   });
   await sitterSetup(request, { userId: u.account.userId, subscriptionExpiresAt: daysFromNow(-1) });
-  const owner = await switchRole(request, u.account, 'OWNER');
+  const owner = await switchRole(request, u.account, 'CLIENT');
   const sitter = await switchRole(request, owner, 'SITTER');
   return { owner, sitter, userId: u.account.userId };
 }
