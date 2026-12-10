@@ -11,7 +11,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("SD-SUPPLY SupplyMigrationIntegrationTest（V20261207_20 回填、_21 收縮）")
+@DisplayName("SD-SUPPLY SupplyMigrationIntegrationTest（V20261207_20 回填；_21 收縮屬第二次發布）")
 class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
 
     private UUID sitter(JdbcTemplate j, String name, String bio, boolean visible, boolean open) {
@@ -27,7 +27,7 @@ class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-SUPPLY §5.1 回填：is_visible AND is_open 且名稱合法 → PUBLIC，其餘 HIDDEN；名稱只含 U+2002 / U+3000 → NULL 且 HIDDEN；超長名稱 / 自介 → NULL；去頭尾空白；標籤 / 區域不回填；_21 刪舊欄與舊表")
+    @DisplayName("SD-SUPPLY §5.1 回填：is_visible AND is_open 且名稱合法 → PUBLIC，其餘 HIDDEN；名稱只含 U+2002 / U+3000 → NULL 且 HIDDEN；超長名稱 / 自介 → NULL；去頭尾空白；標籤 / 區域不回填；第一次發布保留舊欄與舊表；第二次發布 _21（db/pending）可套用")
     void backfill() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
             db.migrate("20261207.10");
@@ -44,7 +44,14 @@ class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
             assertThat(row(j, blankName)).containsEntry("display_name", null).containsEntry("visibility", "HIDDEN");
             assertThat(row(j, longName)).containsEntry("display_name", null).containsEntry("bio", null).containsEntry("visibility", "HIDDEN");
             assertThat(j.queryForObject("SELECT count(*) FROM sitter_profile_tags", Integer.class)).isZero();
-            db.migrate("20261207.21");
+            // 第一次發布：舊欄位 / 舊表保留（SD-SUPPLY §5.2：_21 屬第二次發布），新程式不讀寫它們
+            assertThat(j.queryForList("SELECT column_name FROM information_schema.columns WHERE table_name = 'profiles'", String.class))
+                    .contains("is_visible", "display_name", "bio", "avatar_url");
+            assertThat(j.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",
+                    Integer.class)).isEqualTo(2);
+            // 第二次發布的收縮腳本（db/pending，不在 Flyway 路徑）可在 _20 之後套用
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(db.dataSource().getConnection(),
+                    new org.springframework.core.io.ClassPathResource("db/pending/V20261207_21__supply_public_profile_contract.sql.next"));
             List<String> cols = j.queryForList("SELECT column_name FROM information_schema.columns WHERE table_name = 'profiles'", String.class);
             assertThat(cols).doesNotContain("is_visible", "display_name", "bio", "avatar_url").contains("is_open", "kyc_status", "version");
             assertThat(j.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",

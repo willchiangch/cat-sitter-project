@@ -181,13 +181,15 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-TRUST §5.1 / 決策 21 從空 DB 依版號跑完第一次發布全部遷移（_10 → _20 → _21）成功，SD-SUPPLY _20 回填時 is_open 仍存在")
+    @DisplayName("SD-TRUST §5.1 / 決策 21 從空 DB 依版號跑完第一次發布全部遷移（_10 → _20）成功，SD-SUPPLY _20 回填時 is_open 仍存在；_21 / _30 屬第二次發布、不在 Flyway 路徑")
     void fullChainFromEmpty() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
             db.migrate(null);
             List<String> versions = db.jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE version LIKE '20261207.%' ORDER BY installed_rank", String.class);
-            assertThat(versions).containsExactly("20261207.10", "20261207.20", "20261207.21");
+            assertThat(versions).containsExactly("20261207.10", "20261207.20");
+            assertThat(db.jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",
+                    Integer.class)).isEqualTo(2);
             assertThat(db.jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name = 'profiles' AND column_name = 'is_open'",
                     Integer.class)).isEqualTo(1);
         }
