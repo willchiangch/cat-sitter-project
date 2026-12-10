@@ -6,7 +6,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -75,8 +74,7 @@ class KycAdminReviewIntegrationTest extends TrustIntegrationTestBase {
     void reject() throws Exception {
         UUID s = newSitter(null);
         UUID r = submitOk(s);
-        Map<String, Object> nullReason = new HashMap<>();
-        nullReason.put("rejectReason", null);
+        String nullReason = "{\"rejectReason\":null}";
         for (Object bad : List.of(Map.of(), nullReason, Map.of("rejectReason", ""), Map.of("rejectReason", "   "),
                 Map.of("rejectReason", "　　"), Map.of("rejectReason", 123))) {
             reject(r, bad).andExpect(status().isBadRequest()).andExpect(jsonPath("$.payload.field").value("rejectReason"));

@@ -125,4 +125,17 @@ class AnonymousAccessIntegrationTest extends SecurityIntegrationTestBase {
         // actuator 只暴露 health（§6.3、SEC-LOG-3.1）
         assertThat(mvc.perform(get("/actuator/env").header("Authorization", ownerToken())).andReturn().getResponse().getStatus()).isEqualTo(404);
     }
+
+    @Test
+    @DisplayName("SD-SUPPLY R-3：GET /api/sitters/*/profile 匿名 200；舊 /api/sitter/profile/{id} 不再匿名（401）且帶 token 404；local 限定 GET /local-media/public/** 匿名放行、/local-media/ 其他路徑仍 401")
+    void supplyWhitelist() throws Exception {
+        assertThat(mvc.perform(get("/api/sitters/{id}/profile", sitter)).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mvc.perform(get("/api/sitter/profile/{id}", sitter)).andReturn().getResponse().getStatus()).isEqualTo(401);
+        assertThat(mvc.perform(get("/api/sitter/profile/{id}", sitter).header("Authorization", sitterToken())).andReturn().getResponse()
+                .getStatus()).isEqualTo(404);
+        assertThat(environment.matchesProfiles("local")).isTrue();
+        assertThat(mvc.perform(get("/local-media/public/avatars/x/none.jpg")).andReturn().getResponse().getStatus()).isNotEqualTo(401);
+        MvcResult priv = mvc.perform(get("/local-media/kyc/x/selfie.png")).andReturn();
+        assertThat(priv.getResponse().getStatus()).isEqualTo(401);
+    }
 }

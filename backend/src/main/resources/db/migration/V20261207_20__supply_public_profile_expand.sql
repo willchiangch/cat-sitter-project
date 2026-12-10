@@ -69,10 +69,10 @@ SELECT gen_random_uuid(), p.user_id, n.name, b.bio,
        CASE WHEN p.is_visible AND (to_jsonb(p) ->> 'is_open')::boolean AND n.name IS NOT NULL THEN 'PUBLIC' ELSE 'HIDDEN' END
 FROM profiles p
 CROSS JOIN LATERAL (SELECT NULLIF(regexp_replace(coalesce(p.display_name, ''),
-        '^[\u0009-\u000d\u001c-\u001f    -  -    　]+|[\u0009-\u000d\u001c-\u001f    -  -    　]+$', '', 'g'), '') AS s) t
+        '^[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$', '', 'g'), '') AS s) t
 CROSS JOIN LATERAL (SELECT CASE WHEN char_length(t.s) <= 20 THEN t.s END AS name) n
 CROSS JOIN LATERAL (SELECT CASE WHEN char_length(nullif(regexp_replace(coalesce(p.bio, ''),
-        '^[\u0009-\u000d\u001c-\u001f    -  -    　]+|[\u0009-\u000d\u001c-\u001f    -  -    　]+$', '', 'g'), '')) <= 1000
+        '^[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$', '', 'g'), '')) <= 1000
         THEN nullif(regexp_replace(coalesce(p.bio, ''),
-        '^[\u0009-\u000d\u001c-\u001f    -  -    　]+|[\u0009-\u000d\u001c-\u001f    -  -    　]+$', '', 'g'), '') END AS bio) b
+        '^[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u001f\u0020\u00a0\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$', '', 'g'), '') END AS bio) b
 WHERE p.type = 'SITTER';
