@@ -280,6 +280,7 @@ function DemoHome() {
         >
           <button
             className="btn-primary"
+            data-testid="btn-role-switch-sitter"
             onClick={() => switchTo('sitter')}
             aria-pressed={currentRole === 'sitter'}
             style={roleToggleStyle('sitter')}
