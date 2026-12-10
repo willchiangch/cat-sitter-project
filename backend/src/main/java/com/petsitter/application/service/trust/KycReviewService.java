@@ -107,6 +107,10 @@ public class KycReviewService {
 
     private Locked lockAndRecheck(UUID sitterId, UUID recordId) {
         KycStanding standing = standingLock.lock(sitterId);
+        if (standing.getAccountClosedAt() != null) {
+            // 鎖前檢查到鎖內之間帳號被註銷（CQ-13：已註銷視同不存在）
+            throw KycException.notFound();
+        }
         KycRecord record = recordRepository.findById(recordId).orElseThrow(KycException::notFound);
         entityManager.refresh(record);
         boolean ok = standing.getKycStatus() == KycStatus.PENDING_REVIEW

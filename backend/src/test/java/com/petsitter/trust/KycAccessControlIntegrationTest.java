@@ -152,4 +152,26 @@ class KycAccessControlIntegrationTest extends TrustIntegrationTestBase {
         mvc.perform(getAs("/api/sitter/kyc/summary", sitterToken(s))).andExpect(status().isNotFound());
         submit(s, key(), JPEG, PNG).andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("CQ-13 鎖前檢查通過、鎖內才看到 account_closed_at（註銷與審核 / 停權交錯）→ K5 / K6 / K7 / K8 皆 404，無任何寫入")
+    void closedDetectedInsideLock() throws Exception {
+        UUID s = newSitter(null);
+        UUID r = submitOk(s);
+        // users.is_deleted 仍為 false（鎖前 isActiveSitter 通過），但 kyc_standings 已有 account_closed_at（hook 已在註銷交易內寫入）
+        jdbc.update("UPDATE kyc_standings SET account_closed_at = now() WHERE sitter_id = ?", s);
+        approve(r).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        reject(r, Map.of("rejectReason", "x")).andExpect(status().isNotFound());
+        UUID v = newSitter("VERIFIED");
+        jdbc.update("UPDATE kyc_standings SET account_closed_at = now() WHERE sitter_id = ?", v);
+        suspend(v, Map.of("suspendReason", "x")).andExpect(status().isNotFound());
+        UUID sus = newSitter("SUSPENDED");
+        jdbc.update("UPDATE kyc_standings SET account_closed_at = now() WHERE sitter_id = ?", sus);
+        unsuspend(sus, Map.of("unsuspendReason", "x")).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT status FROM kyc_records WHERE id = ?", String.class, r)).isEqualTo("PENDING");
+        assertThat(standing(v)).isEqualTo("VERIFIED");
+        assertThat(standing(sus)).isEqualTo("SUSPENDED");
+        assertThat(auditActions(v)).isEmpty();
+        assertThat(auditActions(s)).containsExactly("KYC_SUBMITTED");
+    }
 }

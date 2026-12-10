@@ -122,4 +122,39 @@ class KycOrphanCleanupIntegrationTest extends TrustIntegrationTestBase {
         assertThat(res.get("processed").asInt()).isZero();
         assertThat(kycObjects(s)).hasSize(2);
     }
+
+    @Test
+    @DisplayName("SD-TRUST §6.4 進行中的 K1 超過預設認領鎖定 30 秒（停在上傳後、時鐘前進 35 秒）時，KC2 ?sitterId= 仍視為有效認領不刪（K1 上傳前延長認領）；放行後 201 且物件齊全")
+    void longRunningSubmitProtected() throws Exception {
+        UUID s = testSitter(null);
+        clock.freezeAt(Instant.parse("2026-12-10T00:00:00Z"));
+        CountDownLatch uploaded = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        storage.afterUpload = k -> {
+            if (k.endsWith("selfie.png") && uploaded.getCount() > 0) {
+                uploaded.countDown();
+                try {
+                    release.await(20, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        CompletableFuture<MvcResult> k1 = CompletableFuture.supplyAsync(() -> {
+            try {
+                return submit(s, key(), JPEG, PNG).andReturn();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(uploaded.await(10, TimeUnit.SECONDS)).isTrue();
+        clock.advance(java.time.Duration.ofSeconds(35));
+        JsonNode res = body(kc2(s).andExpect(status().isOk()));
+        assertThat(res.get("processed").asInt()).isZero();
+        assertThat(kycObjects(s)).hasSize(2);
+        release.countDown();
+        assertThat(k1.get(20, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
+        assertThat(kycObjects(s)).hasSize(2);
+        assertThat(body(kc2(s).andExpect(status().isOk())).get("processed").asInt()).isZero();
+    }
 }

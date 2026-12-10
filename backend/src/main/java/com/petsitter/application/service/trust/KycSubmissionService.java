@@ -108,6 +108,9 @@ public class KycSubmissionService {
         KycFileInspector.Inspected front = inspector.inspect("idCardFront", idCardFront);
         KycFileInspector.Inspected self = inspector.inspect("selfie", selfie);
 
+        // 上傳前延長認領：兩檔上傳最長 2 × upload-timeout，之後的交易再保留 PROCESSING_LOCK 餘裕，
+        // 讓 KC2（帶 sitterId 不設年齡門檻）的 hasActiveClaim 在本請求提交前一定為真，不會刪到進行中的物件
+        idempotencyService.extendClaim(claim, settings.getUploadTimeout().multipliedBy(2).plus(IdempotencyService.PROCESSING_LOCK));
         UUID recordId = UUID.randomUUID();
         String frontKey = objectKey(sitterId, recordId, "id-card-front", front.format());
         String selfieKey = objectKey(sitterId, recordId, "selfie", self.format());

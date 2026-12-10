@@ -12,4 +12,10 @@ import java.util.UUID;
 public interface SitterBookabilityQuery {
 
     BookingRules.Bookability evaluate(UUID sitterId, UUID viewerId);
+
+    /**
+     * 同 {@link #evaluate}，另回傳判斷時使用的訂閱狀態與門禁結果（E31 依門禁過濾方案、依等級決定是否輸出可預約區間）；
+     * {@code evaluate(...) == evaluateGate(...).bookability()}。E31 與 SP5 都經本介面，判斷只有一份（SD-ORDER §2.4.1）。
+     */
+    BookingRules.Gate evaluateGate(UUID sitterId, UUID viewerId);
 }

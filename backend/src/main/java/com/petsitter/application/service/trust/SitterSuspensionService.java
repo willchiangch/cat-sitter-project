@@ -61,6 +61,9 @@ public class SitterSuspensionService {
         String reason = KycReasonParser.parse(body, "suspendReason", settings.getSuspendReasonMax());
         return tx.execute(s -> {
             KycStanding standing = standingLock.lock(sitterId);
+            if (standing.getAccountClosedAt() != null) {
+                throw KycException.notFound(); // 鎖前檢查到鎖內之間被註銷（CQ-13）
+            }
             if (standing.getKycStatus() != KycStatus.VERIFIED) {
                 throw KycException.stateConflict(standing.getKycStatus());
             }
@@ -95,6 +98,9 @@ public class SitterSuspensionService {
         String reason = KycReasonParser.parse(body, "unsuspendReason", settings.getUnsuspendReasonMax());
         return tx.execute(s -> {
             KycStanding standing = standingLock.lock(sitterId);
+            if (standing.getAccountClosedAt() != null) {
+                throw KycException.notFound(); // 鎖前檢查到鎖內之間被註銷（CQ-13）
+            }
             if (standing.getKycStatus() != KycStatus.SUSPENDED) {
                 throw KycException.stateConflict(standing.getKycStatus());
             }

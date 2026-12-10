@@ -22,6 +22,12 @@ public class SitterBookabilityQueryImpl implements SitterBookabilityQuery {
     @Override
     @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public BookingRules.Bookability evaluate(UUID sitterId, UUID viewerId) {
-        return bookingRules.evaluate(sitterId, viewerId, planPolicy.status(sitterId)).bookability();
+        return evaluateGate(sitterId, viewerId).bookability();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public BookingRules.Gate evaluateGate(UUID sitterId, UUID viewerId) {
+        return bookingRules.evaluate(sitterId, viewerId, planPolicy.status(sitterId));
     }
 }

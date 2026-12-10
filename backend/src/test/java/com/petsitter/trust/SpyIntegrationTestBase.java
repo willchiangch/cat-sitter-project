@@ -24,6 +24,9 @@ public abstract class SpyIntegrationTestBase extends TrustIntegrationTestBase {
     @MockitoSpyBean
     protected ForbiddenKeywordAuditWriter forbiddenKeywordAuditWriter;
 
+    @MockitoSpyBean
+    protected com.petsitter.application.service.supply.PublicProfileRowLocker publicProfileRowLocker;
+
     /**
      * 取得 Spring AOP 代理後面的 Mockito spy：{@code @Transactional(MANDATORY)} 的 bean 若直接以代理 stub，代理的交易攔截器會在
      * stub 呼叫時先執行而拋例外，所以一律對 ultimate target stub。

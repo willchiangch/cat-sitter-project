@@ -39,7 +39,8 @@ public class LegacyTrustScoreService {
     public void adjustTrustScore(UUID sitterId, UUID adminId, int delta, String reason, String idempotencyKey) {
         legacyIdempotencyService.checkAndConsume(idempotencyKey, adminId);
         if (reason == null || reason.trim().isEmpty()) {
-            throw LegacyBusinessException.invalidParameter("異動原因不可為空");
+            // M12 行為不變：沿用原 KycException 的 400 MSG_DATA_INVALID_INPUT
+            throw new LegacyBusinessException(org.springframework.http.HttpStatus.BAD_REQUEST, "MSG_DATA_INVALID_INPUT", "異動原因不可為空");
         }
         Profile profile = profileRepository.findByUserIdAndType(sitterId, "SITTER")
                 .orElseThrow(() -> new LegacyBusinessException(org.springframework.http.HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到該保母資料"));

@@ -87,6 +87,15 @@ class IdempotencyRecordRepository {
                 """, newToken, lockedUntil, id, now) == 1;
     }
 
+    /** 延長處理中鎖定（帶 token 條件、只延不縮）。 */
+    boolean extendLock(UUID id, UUID token, OffsetDateTime lockedUntil) {
+        return jdbcTemplate.update("""
+                UPDATE idempotency_records
+                   SET locked_until = GREATEST(locked_until, ?)
+                 WHERE id = ? AND status = 'PROCESSING' AND claim_token = ?
+                """, lockedUntil, id, token) == 1;
+    }
+
     /** 段 3 / 失敗段記錄：改 COMPLETED 並存回應（帶 token 條件）。 */
     boolean markCompleted(UUID id, UUID token, int responseStatus, String responseBodyJson) {
         return jdbcTemplate.update("""

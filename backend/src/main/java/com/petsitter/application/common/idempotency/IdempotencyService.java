@@ -115,6 +115,17 @@ public class IdempotencyService {
     }
 
     /**
+     * 延長本請求認領的處理中鎖定到 {@code now + lockFor}（只延不縮、帶 claim_token 條件，自行開短交易；傳播 {@code NEVER}）。
+     * 用途：交易外 I/O 可能超過 {@link #PROCESSING_LOCK} 的端點（SD-TRUST K1 兩檔上傳）在 I/O 前延長，使
+     * {@link #hasActiveClaim} 在請求提交前持續為真（KC2 不會刪到進行中的上傳）。回傳 false = 已不持有 token。
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public boolean extendClaim(IdempotencyClaim claim, Duration lockFor) {
+        OffsetDateTime until = now().plus(lockFor);
+        return Boolean.TRUE.equals(shortTx.execute(status -> repository.extendLock(claim.recordId(), claim.claimToken(), until)));
+    }
+
+    /**
      * 段 3 完成：在呼叫端的業務交易內把紀錄改 {@code COMPLETED} 並存回應。
      * 影響 0 列（已被接手）→ 拋 {@link IdempotencyException}（{@code IN_PROGRESS}），業務交易隨之回滾。
      *

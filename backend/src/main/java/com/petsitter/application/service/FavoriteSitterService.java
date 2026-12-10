@@ -31,10 +31,12 @@ public class FavoriteSitterService {
     private final FavoriteSitterRepository favoriteSitterRepository;
     private final UserRepository userRepository;
     private final PublicProfileQuery publicProfileQuery;
+    private final com.petsitter.application.port.UserDisplayQuery userDisplayQuery;
 
     /**
      * SD-SUPPLY §8.4 過渡改寫（PRD-019 未重寫）：{@code hidden} = 不在 {@code findVisibleIds} 內；名稱與頭像取 {@code findCards}
-     * （各 1 次批次查詢，上限 50 筆收藏 &lt; 200）。名稱未設定時退回帳號名稱（DN-1）。不再讀 {@code profiles.is_open} / 舊標籤。
+     * （各 1 次批次查詢，上限 50 筆收藏 &lt; 200）；名稱一律取 {@code UserDisplayQuery.sitterDisplayNames}（DN-1 完整退回的唯一實作，
+     * 不自行組合）。不再讀 {@code profiles.is_open} / 舊標籤。
      */
     @Transactional(readOnly = true)
     public List<FavoriteSitterDto> listFavorites(UUID ownerId) {
@@ -43,7 +45,8 @@ public class FavoriteSitterService {
                 .filter(u -> !u.isDeleted()).map(User::getId).collect(Collectors.toSet());
         java.util.Map<UUID, PublicProfileQuery.ProfileCard> cards = publicProfileQuery.findCards(ids);
         java.util.Set<UUID> visible = publicProfileQuery.findVisibleIds(ids);
-        return favorites.stream().map(f -> toDto(f, cards, visible)).toList();
+        java.util.Map<UUID, String> names = userDisplayQuery.sitterDisplayNames(ids);
+        return favorites.stream().map(f -> toDto(f, cards, visible, names)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -121,7 +124,7 @@ public class FavoriteSitterService {
     }
 
     private FavoriteSitterDto toDto(FavoriteSitter favorite, java.util.Map<UUID, PublicProfileQuery.ProfileCard> cards,
-                                    java.util.Set<UUID> visible) {
+                                    java.util.Set<UUID> visible, java.util.Map<UUID, String> names) {
         User sitter = favorite.getSitter();
         if (sitter == null || sitter.isDeleted()) {
             return FavoriteSitterDto.builder()
@@ -131,10 +134,9 @@ public class FavoriteSitterService {
         }
 
         PublicProfileQuery.ProfileCard card = cards.get(sitter.getId());
-        String name = card != null && card.displayName() != null ? card.displayName() : sitter.getFullName();
         return FavoriteSitterDto.builder()
                 .sitterId(sitter.getId())
-                .displayName(name)
+                .displayName(names.get(sitter.getId()))
                 .avatarUrl(card == null ? null : card.avatarUrl())
                 .removed(false)
                 .hidden(!visible.contains(sitter.getId()))
