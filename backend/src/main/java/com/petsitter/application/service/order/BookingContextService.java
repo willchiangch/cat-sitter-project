@@ -20,8 +20,8 @@ public class BookingContextService {
 
     private final PublicProfileQuery publicProfileQuery;
     private final ServicePlanQuery servicePlanQuery;
-    private final PlanPolicy planPolicy;
     private final BookingRules bookingRules;
+    private final com.petsitter.application.port.SitterBookabilityQuery bookabilityQuery;
     private final OrderClock clock;
 
     @Transactional(readOnly = true)
@@ -30,8 +30,9 @@ public class BookingContextService {
             throw OrderException.notFound();
         }
         UUID viewerId = TokenContext.tryGetUserId().orElse(null);
-        SubscriptionStatus sub = planPolicy.status(sitterId);
-        BookingRules.Gate gate = bookingRules.evaluate(sitterId, viewerId, sub);
+        // SD-ORDER §2.4.1：bookability 經 SitterBookabilityQuery（與 SP5 同一實作）；門禁結果用於過濾方案
+        BookingRules.Gate gate = bookabilityQuery.evaluateGate(sitterId, viewerId);
+        SubscriptionStatus sub = gate.subscription();
         List<BookingContextResponse.Plan> plans = List.of();
         if (gate.bookability() != BookingRules.Bookability.NOT_VERIFIED
                 && gate.bookability() != BookingRules.Bookability.UNAVAILABLE) {

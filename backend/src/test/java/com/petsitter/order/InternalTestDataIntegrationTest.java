@@ -58,10 +58,14 @@ class InternalTestDataIntegrationTest extends OrderIntegrationTestBase {
     void setupAndInspect() throws Exception {
         UUID s = provision(email("sitter"), List.of("SITTER"), null);
         UUID o = provision(email("owner"), List.of("OWNER"), null);
-        JsonNode setup = body(internalPost("sitter-setup", Map.of("userId", s.toString(), "tier", "PRO", "kycStatus", "VERIFIED",
+        JsonNode setup = body(internalPost("sitter-setup", Map.of("userId", s.toString(), "tier", "PRO", "kycStatus", "VERIFIED", "profileVisible", true,
                 "payoutAccount", Map.of("bankCode", "812", "branch", "b", "accountNumber", "123456", "accountName", "n"),
                 "plans", List.of(Map.of("key", "p1", "title", "餵食", "unitPrice", 500)))).andExpect(status().isOk()));
         UUID plan = UUID.fromString(setup.get("plans").get(0).get("planId").asString());
+        // SD-TRUST §6.4 / SD-SUPPLY §10.2：寫 kyc_standings；profileVisible=true 時以帳號名稱自動補公開名稱
+        assertThat(jdbc.queryForObject("SELECT kyc_status FROM kyc_standings WHERE sitter_id = ?", String.class, s)).isEqualTo("VERIFIED");
+        assertThat(jdbc.queryForMap("SELECT display_name, visibility FROM sitter_public_profiles WHERE sitter_id = ?", s))
+                .containsEntry("display_name", "測試").containsEntry("visibility", "PUBLIC");
         JsonNode again = body(internalPost("sitter-setup", Map.of("userId", s.toString(),
                 "plans", List.of(Map.of("key", "p1", "unitPrice", 600)))).andExpect(status().isOk()));
         assertThat(again.get("plans").get(0).get("planId").asString()).isEqualTo(plan.toString());

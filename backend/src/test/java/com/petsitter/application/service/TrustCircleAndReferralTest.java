@@ -44,6 +44,9 @@ class TrustCircleAndReferralTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
     private TrustCircleService trustCircleService;
 
     @Autowired
@@ -84,7 +87,10 @@ class TrustCircleAndReferralTest {
         sitterBId = sitterB.getId();
         ownerId = owner.getId();
 
-        profileRepository.save(Profile.builder().userId(sitterBId).type("SITTER").isOpen(true).kycStatus("VERIFIED").build());
+        profileRepository.save(Profile.builder().userId(sitterBId).type("SITTER").build());
+        // SD-TRUST / SD-SUPPLY：認證狀態與公開設定改存 kyc_standings / sitter_public_profiles
+        jdbc.update("INSERT INTO kyc_standings (sitter_id, kyc_status) VALUES (?, 'VERIFIED')", sitterBId);
+        jdbc.update("INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, '保母乙', 'PUBLIC')", UUID.randomUUID(), sitterBId);
     }
 
     @Test

@@ -94,12 +94,13 @@ export async function mockSessionApis(page: Page): Promise<MockSession> {
       })
     })
   );
-  // 保母角色 AppHeader 會查 KYC 狀態（橫幅）；各 spec 需要別的狀態時自行再 route（後註冊者優先）
-  await page.route('**/api/sitter/kyc/status', (route) =>
+  // 保母角色 AppHeader 會查 K9 認證摘要（橫幅，SD-TRUST §9.1）；各 spec 需要別的狀態時自行再 route（後註冊者優先）。
+  // 開 /sitter/kyc 的 spec 須同時 mock K2 `/api/sitter/kyc/me`，兩者狀態一致（SD-TRUST §10.3）
+  await page.route('**/api/sitter/kyc/summary', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ data: { kycStatus: 'VERIFIED', rejectReason: '', submittedAt: '' } })
+      body: JSON.stringify({ kycStatus: 'VERIFIED' })
     })
   );
   const session: MockSession = {

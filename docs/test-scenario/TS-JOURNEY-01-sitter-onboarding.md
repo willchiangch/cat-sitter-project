@@ -5,8 +5,8 @@
 | **對應需求** | PRD-000/SD-000（帳號）、PRD-017/SD-TRUST（KYC，Approved 2026-12-10）、PRD-003/SD-003（服務方案）、PRD-018/SD-SUPPLY（保母公開檔案，Approved 2026-12-10）；預約頁 `/booking/{sitterId}` 屬 SD-ORDER §9.1 |
 | **測試類型** | ✅ 跨模組整合測試（真後端、真資料庫，非 mock） |
 | **優先級** | P0（保母上架是平台供給端的起點，任一環節斷裂則後續 Journey 皆無法進行） |
-| **自動化狀態** | ⬜ 待重寫（2026-12-10 依 SD-TRUST / SD-SUPPLY 改寫步驟，`sitter-onboarding.spec.ts` 需整支重寫） |
-| **自動化路徑** | `frontend/e2e/journeys/sitter-onboarding.spec.ts`（依 SD-TRUST §8.5 M23 需按本版重寫：刪 `PUT /api/sitter/kyc/open` 步驟、改用新端點與 testid） |
+| **自動化狀態** | ✅ 已自動化（2026-12-10 依本版整支重寫；待 e2e-runner 對正式站執行） |
+| **自動化路徑** | `frontend/e2e/journeys/sitter-onboarding.spec.ts` |
 
 ---
 
@@ -69,4 +69,5 @@
 
 | 日期 | 變更 | 原因 |
 | :--- | :--- | :--- |
+| 2026-12-10 | 自動化：`sitter-onboarding.spec.ts` 依本版整支重寫（已無 `/api/sitter/kyc/status`、`/kyc/open`、`GET /api/sitter/profile/{id}`）；步驟 1 以 `sitterProfile=false` provision，步驟 2 以 KT1 `profileExists` 驗 lazy 建立 | /e2e-write |
 | 2026-12-10 | 依 Approved SD-TRUST §14 與 SD-SUPPLY §11.3 R-8c 修訂：步驟 2–3 的 `GET /api/sitter/kyc/status` 改為 K2 `GET /api/sitter/kyc/me` 與 K9 `GET /api/sitter/kyc/summary`、送出改 K1 `POST /api/sitter/kyc/submissions`、橫幅文案改 PRD-017 BR-14「資料審核中，審核結果將以通知告知」、KYC 頁 testid 改定案名；刪除步驟 6 `PUT /api/sitter/kyc/open`；步驟 6.5 改為 SP2（四鍵、不含 visibility）+ SP4 `PUT /api/sitter/profile/visibility {visibility:PUBLIC}`；步驟 8 改開 `/booking/{sitterId}`，以 SP5 `GET /api/sitters/{sitterId}/profile` 斷言 `bookability=BOOKABLE` 與 `displayName`，刪除 `GET /api/sitter/profile/{sitterId}` 與 `gated=false` 斷言；步驟 4–5 依 SD-TRUST §9.1 改用 `/admin/kyc/sitters/{sitterId}`、`admin-kyc-sitter-*` testid 與 K5（舊 `admin-kyc-detail-*` 與「1.5 秒導回清單」不再適用）；刪除 `isOpen` / `gated` 相關敘述與「雙重卡控」舊模型備註；新增本變更紀錄節 | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |

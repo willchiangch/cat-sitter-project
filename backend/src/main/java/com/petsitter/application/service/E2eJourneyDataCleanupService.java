@@ -40,6 +40,8 @@ public class E2eJourneyDataCleanupService {
 
     private final MediaStorageService mediaStorageService;
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private final com.petsitter.application.service.trust.KycTestSupport kycTestSupport;
+    private final com.petsitter.application.service.supply.PublicProfileTestSupport publicProfileTestSupport;
 
     /**
      * SD-ORDER §10.4 三段：(1) 唯讀收集 GCS 物件鍵 → (2) 單一 DB 交易依 FK 順序硬刪除 → (3) commit 後在交易外逐一刪物件
@@ -48,18 +50,29 @@ public class E2eJourneyDataCleanupService {
     public int cleanup() {
         org.springframework.transaction.support.TransactionTemplate tx =
                 new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        List<UUID> userIds = tx.execute(s -> findTestUserIds());
-        if (userIds == null || userIds.isEmpty()) {
+        List<UUID> found = tx.execute(s -> findTestUserIds());
+        if (found == null || found.isEmpty()) {
             log.info("[E2eJourneyDataCleanupService] No @e2e-journey.test accounts found, nothing to clean up");
             return 0;
         }
+        // SD-TRUST §6.4：被非測試保母 kyc_audit_logs 以 operator 引用的測試帳號跳過刪除（append-only 不改寫），其他帳號照常清除
+        java.util.Set<UUID> retained = kycTestSupport.retainedByForeignAudit(new java.util.HashSet<>(found));
+        List<UUID> userIds = found.stream().filter(id -> !retained.contains(id)).toList();
+        if (userIds.isEmpty()) {
+            return 0;
+        }
+        java.util.Set<UUID> idSet = new java.util.LinkedHashSet<>(userIds);
         List<String> objectKeys = tx.execute(s -> collectObjectKeys(userIds));
-        Integer deleted = tx.execute(s -> deleteRows(userIds));
+        List<String> kycKeys = new java.util.ArrayList<>();
+        Integer deleted = tx.execute(s -> deleteRows(userIds, idSet, kycKeys));
         objectKeys.stream().filter(java.util.Objects::nonNull).distinct().forEach(this::deleteMediaSafely);
+        // (3) commit 後交易外：KYC 物件（含 kyc/{sitterId}/ 前綴孤兒）、公開 bucket avatars/{sitterId}/ 整個前綴
+        kycTestSupport.deleteObjects(kycKeys, idSet);
+        publicProfileTestSupport.deleteAvatarPrefixes(idSet);
         return deleted == null ? 0 : deleted;
     }
 
-    private int deleteRows(List<UUID> userIds) {
+    private int deleteRows(List<UUID> userIds, java.util.Set<UUID> idSet, List<String> kycKeys) {
 
         // SD-ORDER §10.4 Cleanup：依 FK 順序硬刪除訂單聚合與行程 / 日誌（必須在 service_plans、pets 之前）
         String orders = "(SELECT id FROM orders WHERE owner_id IN (:ids) OR sitter_id IN (:ids))";
@@ -95,7 +108,6 @@ public class E2eJourneyDataCleanupService {
         nativeDelete("DELETE FROM trust_relationships WHERE requester_id IN (:ids) OR target_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM sitter_questions WHERE sitter_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM gatekeeper_rules WHERE sitter_id IN (:ids) OR target_user_id IN (:ids)", userIds);
-        nativeDelete("DELETE FROM kyc_records WHERE sitter_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM service_plans WHERE sitter_id IN (:ids)", userIds);
         // pet_edit_logs.editor_id 參照 users 且無 ON DELETE：測試帳號編輯過的紀錄要先清，否則刪 users 失敗
         nativeDelete("DELETE FROM pet_edit_logs WHERE editor_id IN (:ids) OR pet_id IN (SELECT id FROM pets WHERE owner_id IN (:ids))", userIds);
@@ -110,6 +122,10 @@ public class E2eJourneyDataCleanupService {
         nativeDelete("DELETE FROM idempotency_keys WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM notifications WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM notification_preferences WHERE user_id IN (:ids)", userIds);
+        // SD-TRUST §6.4 / SD-SUPPLY §10.2：KYC 與公開檔案 / 敏感詞（皆 FK 到 users），必須在刪 profiles / users 之前
+        entityManager.flush();
+        kycKeys.addAll(kycTestSupport.purgeForUsers(idSet));
+        publicProfileTestSupport.cleanup(idSet, idSet);
         nativeDelete("DELETE FROM profiles WHERE user_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM log_user_action WHERE operator_id IN (:ids) OR target_id IN (:ids)", userIds);
         nativeDelete("DELETE FROM subscriptions WHERE sitter_id IN (:ids)", userIds);
@@ -139,16 +155,10 @@ public class E2eJourneyDataCleanupService {
         return rows.stream().map(row -> UUID.fromString(row.toString())).toList();
     }
 
-    /** 第 (1) 段：唯讀收集要刪的物件鍵（KYC、毛孩頭像、保母頭像、照護媒體庫、付款憑證、日誌上傳槽位、日誌媒體）。 */
+    /** 第 (1) 段：唯讀收集要刪的物件鍵（毛孩頭像、照護媒體庫、付款憑證、日誌上傳槽位、日誌媒體；KYC / 保母頭像由各模組 test support 處理）。 */
     private List<String> collectObjectKeys(List<UUID> userIds) {
         List<String> keys = new java.util.ArrayList<>();
-        selectStrings("SELECT id_card_front_key FROM kyc_records WHERE sitter_id IN (:ids)", userIds)
-                .forEach(keys::add);
-        selectStrings("SELECT selfie_key FROM kyc_records WHERE sitter_id IN (:ids)", userIds)
-                .forEach(keys::add);
         selectStrings("SELECT photo_url FROM pets WHERE owner_id IN (:ids) AND photo_url IS NOT NULL", userIds)
-                .forEach(keys::add);
-        selectStrings("SELECT avatar_url FROM profiles WHERE user_id IN (:ids) AND avatar_url IS NOT NULL", userIds)
                 .forEach(keys::add);
         selectStrings("SELECT media_url FROM care_media WHERE sitter_id IN (:ids) OR owner_id IN (:ids)", userIds)
                 .forEach(keys::add);

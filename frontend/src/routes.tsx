@@ -8,7 +8,6 @@ import RegisterPage from './pages/auth/RegisterPage';
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 import DemoHome from './pages/DemoHome';
-import PublicSitterProfilePage from './pages/public/PublicSitterProfilePage';
 
 import SitterOrders from './pages/sitter/SitterOrders';
 import SitterLedger from './pages/sitter/SitterLedger';
@@ -123,8 +122,14 @@ function SitterReferralRoute() {
 }
 
 function AdminKycDetailRoute() {
-  const { kycRecordId } = useParams<{ kycRecordId: string }>();
-  return <AdminKycDetail kycRecordId={kycRecordId!} />;
+  const { sitterId } = useParams<{ sitterId: string }>();
+  return <AdminKycDetail key={sitterId} sitterId={sitterId!} />;
+}
+
+/** 舊公開檔案頁轉址（SD-SUPPLY §9.1，使用者 2026-12-07 決定：只保留 `/booking/{sitterId}`） */
+function LegacySitterProfileRedirect() {
+  const { sitterId } = useParams<{ sitterId: string }>();
+  return <Navigate to={`/booking/${encodeURIComponent(sitterId!)}`} replace />;
 }
 
 function AppRoutes() {
@@ -134,7 +139,7 @@ function AppRoutes() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/sitter/:sitterId/profile" element={<PublicSitterProfilePage />} />
+      <Route path="/sitter/:sitterId/profile" element={<LegacySitterProfileRedirect />} />
 
       {/* 公開預約頁：匿名 / 任一角色可瀏覽，送出才要求登入且為飼主（PRD-005 AC-1.1、EX-1；SD-ORDER §9.1） */}
       <Route element={<PublicPageShell />}>
@@ -216,7 +221,7 @@ function AppRoutes() {
             />
             <Route path="/admin/kyc" element={<AdminKycList />} />
             <Route path="/admin/trust-scores" element={<AdminTrustScores />} />
-            <Route path="/admin/kyc/:kycRecordId" element={<AdminKycDetailRoute />} />
+            <Route path="/admin/kyc/sitters/:sitterId" element={<AdminKycDetailRoute />} />
             <Route path="/admin/forbidden-keywords" element={<AdminForbiddenKeywords />} />
             <Route path="/admin/subscription" element={<AdminSubscriptionPage />} />
           </Route>

@@ -1,635 +1,769 @@
-import React, { useState, useRef } from 'react';
-import Card from '../../components/ui/Card';
+import React, { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { X } from 'lucide-react';
 import Button from '../../components/ui/Button';
+import { LoadingBlock, PageContainer, SectionCard } from '../../components/orders/common';
+import { INFO_BANNER_STYLE, SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
 import {
-  usePublicProfileQuery,
-  useUpdateProfileMutation,
-  useUploadAvatarMutation
+  SELF_PROFILE_QUERY_KEY,
+  useSelfProfileQuery,
+  useServiceAreasQuery
 } from '../../hooks/usePublicProfile';
-import { useCurrentUser } from '../../hooks/useCurrentUser';
-import { Camera, Plus, X, CheckCircle2, AlertCircle } from 'lucide-react';
-import type { LegacyHttpError } from '../../api/apiError';
+import {
+  saveSelfProfile,
+  setProfileVisibility,
+  uploadAvatar,
+  type ProfileVisibility,
+  type SelfProfileView,
+  type ServiceArea
+} from '../../api/publicProfileApi';
+import { getApiError, payloadNumber, payloadString, type ApiError } from '../../api/apiError';
+import { errorMessage } from '../../api/errorMessages';
+import { codePointLength, stripText } from '../../utils/text';
+import { detectImageFormat } from '../../utils/imageFormat';
+import { ImageTooLargeError, reencodeAvatarFile } from '../../utils/imageReencode';
 
-/** 標籤 / 區域「新增」鈕：不換行、不被輸入框壓縮（fix-batch14 N5） */
-const ADD_BUTTON_STYLE: React.CSSProperties = {
-  padding: '0.5rem 1rem',
-  display: 'flex',
-  alignItems: 'center',
-  gap: '4px',
-  whiteSpace: 'nowrap',
-  flexShrink: 0
+const LIMIT = { displayName: 20, bio: 1000, tag: 10, tags: 10, areas: 30 } as const;
+const AVATAR_RAW_MAX = 2_097_152;
+
+type Field = 'displayName' | 'bio' | 'tags' | 'serviceAreas';
+
+interface FieldError {
+  field: Field;
+  index?: number;
+  text: string;
+}
+
+const MSG = {
+  locked: '帳號目前無法變更公開檔案',
+  role: '請切換至保母身分',
+  notFound: '找不到保母資料',
+  busy: '資料已變更，請重新載入',
+  incomplete: '請先填寫顯示名稱並儲存',
+  avatarType: '僅支援 JPG / PNG',
+  avatarSize: '圖片不可超過 2 MB',
+  storage: '檔案服務暫時無法使用，請稍後再試'
+} as const;
+
+/** 400 `VALIDATION_FAILED`（SP2）→ 欄位文案（SD-SUPPLY §9.5） */
+const validationFieldError = (err: ApiError): FieldError | null => {
+  const field = payloadString(err, 'field');
+  const index = payloadNumber(err, 'index');
+  const max = payloadNumber(err, 'max');
+  switch (field) {
+    case 'displayName':
+      return { field, text: max ? '最多 20 字' : '請輸入顯示名稱' };
+    case 'bio':
+      return { field, text: '最多 1000 字' };
+    case 'tags':
+      if (index === undefined) return { field, text: '最多 10 個標籤' };
+      return { field, index, text: max ? '標籤最多 10 字' : '標籤不可空白' };
+    case 'serviceAreas':
+      return index === undefined
+        ? { field, text: '最多 30 個服務區域' }
+        : { field, index, text: '請重新選擇服務區域' };
+    default:
+      return null;
+  }
 };
 
+/** SP1 / SP2 / SP4 的頁面層錯誤（SD-SUPPLY §9.5） */
+const pageErrorText = (err: ApiError): string => {
+  switch (err.code) {
+    case 'SUBSCRIPTION_LOCKED':
+      return MSG.locked;
+    case 'ROLE_MISMATCH':
+      return MSG.role;
+    case 'NOT_FOUND':
+      return MSG.notFound;
+    case 'ORDER_BUSY':
+      return MSG.busy;
+    case 'PROFILE_INCOMPLETE':
+      return MSG.incomplete;
+    default:
+      return errorMessage(err);
+  }
+};
+
+/** SP3 錯誤 → 頭像欄位文案；回 null 表示屬頁面層（ROLE_MISMATCH / NOT_FOUND / ORDER_BUSY） */
+const avatarErrorText = (err: ApiError): string | null => {
+  switch (err.code) {
+    case 'AVATAR_FILE_TYPE_UNSUPPORTED':
+      return MSG.avatarType;
+    case 'AVATAR_FILE_TOO_LARGE':
+    case 'VALIDATION_FAILED':
+      return MSG.avatarSize;
+    case 'STORAGE_UNAVAILABLE':
+    case 'INTERNAL_ERROR':
+      return MSG.storage;
+    case 'SUBSCRIPTION_LOCKED':
+      return MSG.locked;
+    case 'ROLE_MISMATCH':
+    case 'NOT_FOUND':
+    case 'ORDER_BUSY':
+      return null;
+    default:
+      return errorMessage(err);
+  }
+};
+
+const len = (v: string) => codePointLength(stripText(v));
+
+const ICON_BUTTON_STYLE: React.CSSProperties = {
+  padding: '0.25rem',
+  minWidth: 0,
+  flexShrink: 0,
+  lineHeight: 0
+};
+
+/**
+ * 保母公開檔案設定（SD-SUPPLY §9.1 `/sitter/profile-settings`；SP1 + SP6 開頁，SP2 整筆儲存、SP3 頭像、SP4 公開 / 隱藏）。
+ * 輸入不截斷（SD-FRONTEND-SPEC §2.9）：超過上限時欄位下方立即顯示錯誤並停用儲存。
+ */
 const SitterProfileSettings: React.FC = () => {
-  const { userId: sitterId } = useCurrentUser();
-  const { data: profile, isLoading, error, refetch } = usePublicProfileQuery(sitterId, 'edit');
-  const updateProfileMutation = useUpdateProfileMutation(sitterId);
-  const uploadAvatarMutation = useUploadAvatarMutation(sitterId);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const selfQuery = useSelfProfileQuery();
+  const areasQuery = useServiceAreasQuery();
+  const self = selfQuery.data;
 
   const [displayName, setDisplayName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
   const [bio, setBio] = useState('');
-  const [isVisible, setIsVisible] = useState(true);
   const [tags, setTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState('');
-  const [serviceAreas, setServiceAreas] = useState<{ city: string; district: string }[]>([]);
-  const [newCity, setNewCity] = useState('');
-  const [newDistrict, setNewDistrict] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState('');
+  const [areas, setAreas] = useState<ServiceArea[]>([]);
+  const [city, setCity] = useState('');
+  const [district, setDistrict] = useState('');
+  const [localTagsError, setLocalTagsError] = useState<string | null>(null);
+  const [localAreasError, setLocalAreasError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<FieldError | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [visPending, setVisPending] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarPending, setAvatarPending] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [uploadMessage, setUploadMessage] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // profile（查詢結果）換新時於 render 期間同步表單（React「依 props 調整 state」寫法，取代 effect 內 setState）
-  const [syncedProfile, setSyncedProfile] = useState<typeof profile>(undefined);
-  if (profile !== syncedProfile) {
-    setSyncedProfile(profile);
-    if (profile) {
-      setDisplayName(profile.displayName || '');
-      setBio(profile.bio || '');
-      setIsVisible(profile.isVisible ?? true);
-      setTags(profile.tags || []);
-      setServiceAreas(profile.serviceAreas || []);
-      setAvatarPreview(profile.avatarUrl || '');
-    }
+  // 表單只在「首次載入」與「SP2 儲存成功」時由伺服器資料同步（render 期間「依 props 調整 state」寫法）。
+  // SP3 頭像、SP4 公開 / 隱藏的回應也會更新 query 快取，但只影響頭像 / 開關，不得蓋掉未儲存的表單內容
+  const [formSyncKey, setFormSyncKey] = useState(0);
+  const [syncedKey, setSyncedKey] = useState(-1);
+  if (self && syncedKey !== formSyncKey) {
+    setSyncedKey(formSyncKey);
+    setDisplayName(self.displayName ?? '');
+    setBio(self.bio ?? '');
+    setTags(self.tags ?? []);
+    setAreas(self.serviceAreas ?? []);
   }
 
-  const handleAddTag = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanTag = newTag.trim();
-    if (!cleanTag) return;
-    if (cleanTag.length > 10) {
-      setMessage({ type: 'error', text: '單一標籤最多 10 字' });
+  const applyResponse = (view: SelfProfileView) => qc.setQueryData(SELF_PROFILE_QUERY_KEY, view);
+
+  // 前端即時檢查（不截斷）
+  const nameLen = len(displayName);
+  const nameError =
+    nameLen > LIMIT.displayName
+      ? '最多 20 字'
+      : nameTouched && nameLen === 0
+        ? '請輸入顯示名稱'
+        : null;
+  const bioError = len(bio) > LIMIT.bio ? '最多 1000 字' : null;
+  const newTagOver = len(newTag) > LIMIT.tag;
+  const tagsCountOver = tags.length > LIMIT.tags;
+  const areasCountOver = areas.length > LIMIT.areas;
+  const hasClientError =
+    nameLen === 0 ||
+    nameLen > LIMIT.displayName ||
+    !!bioError ||
+    tagsCountOver ||
+    areasCountOver ||
+    tags.some((t) => len(t) > LIMIT.tag || len(t) === 0);
+
+  const serverErrorFor = (field: Field, index?: number) =>
+    serverError && serverError.field === field && serverError.index === index
+      ? serverError.text
+      : null;
+
+  const clearMessages = () => {
+    setServerError(null);
+    setPageError(null);
+    setSuccess(null);
+  };
+
+  const addTag = () => {
+    const t = stripText(newTag);
+    if (!t || newTagOver) return;
+    if (tags.length >= LIMIT.tags) {
+      setLocalTagsError('最多 10 個標籤');
       return;
     }
-    if (tags.length >= 10) {
-      setMessage({ type: 'error', text: '最多僅能設定 10 個標籤' });
-      return;
-    }
-    if (tags.includes(cleanTag)) {
-      setMessage({ type: 'error', text: '標籤已存在' });
-      return;
-    }
-    setTags([...tags, cleanTag]);
+    setLocalTagsError(null);
+    setServerError(null);
+    setTags([...tags, t]);
     setNewTag('');
-    setMessage(null);
   };
 
-  const handleRemoveTag = (indexToRemove: number) => {
-    setTags(tags.filter((_, i) => i !== indexToRemove));
+  const addArea = () => {
+    if (!city || !district) return;
+    if (areas.length >= LIMIT.areas) {
+      setLocalAreasError('最多 30 個服務區域');
+      return;
+    }
+    setLocalAreasError(null);
+    setServerError(null);
+    if (!areas.some((a) => a.city === city && a.district === district))
+      setAreas([...areas, { city, district }]);
+    setDistrict('');
   };
 
-  const handleAddArea = (e: React.FormEvent) => {
-    e.preventDefault();
-    const city = newCity.trim();
-    const district = newDistrict.trim();
-    if (!city || !district) {
-      setMessage({ type: 'error', text: '縣市與行政區不可為空' });
-      return;
-    }
-    if (serviceAreas.some((a) => a.city === city && a.district === district)) {
-      setMessage({ type: 'error', text: '此服務區域已設定' });
-      return;
-    }
-    setServiceAreas([...serviceAreas, { city, district }]);
-    setNewCity('');
-    setNewDistrict('');
-    setMessage(null);
-  };
-
-  const handleRemoveArea = (indexToRemove: number) => {
-    setServiceAreas(serviceAreas.filter((_, i) => i !== indexToRemove));
-  };
-
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 2 * 1024 * 1024) {
-      setUploadMessage({ type: 'error', text: '頭像檔案大小不可超過 2MB' });
-      return;
-    }
-    if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
-      setUploadMessage({ type: 'error', text: '僅支援 JPG 或 PNG 格式圖片' });
-      return;
-    }
-
-    setUploadMessage(null);
+  const save = async () => {
+    if (saving || hasClientError) return;
+    clearMessages();
+    setSaving(true);
     try {
-      const newAvatarUrl = await uploadAvatarMutation.mutateAsync(file);
-      setAvatarPreview(newAvatarUrl);
-      setUploadMessage({ type: 'success', text: '頭像上傳成功！' });
-      refetch();
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      setUploadMessage({ type: 'error', text: err.response?.data?.message || '頭像上傳失敗' });
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMessage(null);
-
-    if (!displayName.trim()) {
-      setMessage({ type: 'error', text: '暱稱不可為空' });
-      return;
-    }
-
-    try {
-      await updateProfileMutation.mutateAsync({
-        displayName: displayName.trim(),
-        bio: bio.trim(),
-        isVisible: isVisible,
-        tags: tags,
-        serviceAreas: serviceAreas,
-        version: profile?.version ?? 0
+      const view = await saveSelfProfile({
+        displayName,
+        bio: bio === '' ? null : bio,
+        tags,
+        serviceAreas: areas
       });
-      setMessage({ type: 'success', text: '公開檔案儲存成功！' });
-      refetch();
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      const errMsg = err.response?.data?.message || '更新失敗，請檢查輸入欄位格式';
-      setMessage({ type: 'error', text: errMsg });
+      applyResponse(view);
+      setFormSyncKey((k) => k + 1);
+      setNameTouched(false);
+      setSuccess('已儲存');
+    } catch (e) {
+      const err = getApiError(e);
+      if (err.code === 'VALIDATION_FAILED') {
+        const fe = validationFieldError(err);
+        if (fe) setServerError(fe);
+        else setPageError(errorMessage(err));
+      } else if (err.code === 'PROFILE_FORBIDDEN_KEYWORD') {
+        const field = payloadString(err, 'field');
+        const text = `內容含有禁止輸入之文字：${payloadString(err, 'keyword') ?? ''}`;
+        if (field === 'displayName' || field === 'bio' || field === 'tags')
+          setServerError({ field, index: payloadNumber(err, 'index'), text });
+        else setPageError(text);
+      } else {
+        setPageError(pageErrorText(err));
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (isLoading) {
-    return (
-      <div
-        style={{
-          padding: '4rem 2rem',
-          textAlign: 'center',
-          color: 'var(--color-on-surface-variant)'
-        }}
-      >
-        <div style={{ fontSize: '1.25rem', fontWeight: '800' }}>載入個人公開檔案中...</div>
-      </div>
-    );
-  }
+  const toggleVisibility = async () => {
+    if (!self || visPending) return;
+    clearMessages();
+    const target: ProfileVisibility = self.visibility === 'PUBLIC' ? 'HIDDEN' : 'PUBLIC';
+    setVisPending(true);
+    try {
+      applyResponse(await setProfileVisibility(target));
+    } catch (e) {
+      // 失敗時切換鈕維持伺服器值（self.visibility 未變）
+      setPageError(pageErrorText(getApiError(e)));
+    } finally {
+      setVisPending(false);
+    }
+  };
 
-  if (error) {
+  const onAvatarPick = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || avatarPending) return;
+    setAvatarError(null);
+    clearMessages();
+    // 選檔即檢查原檔：格式 → 大小，皆不送出（TS-018 PE-23）
+    if (!(await detectImageFormat(file))) {
+      setAvatarError(MSG.avatarType);
+      return;
+    }
+    if (file.size > AVATAR_RAW_MAX) {
+      setAvatarError(MSG.avatarSize);
+      return;
+    }
+    setAvatarPending(true);
+    try {
+      let jpeg: File;
+      try {
+        jpeg = await reencodeAvatarFile(file);
+      } catch (e) {
+        setAvatarError(e instanceof ImageTooLargeError ? MSG.avatarSize : MSG.avatarType);
+        return;
+      }
+      applyResponse(await uploadAvatar(jpeg));
+    } catch (e) {
+      const err = getApiError(e);
+      const text = avatarErrorText(err);
+      if (text) setAvatarError(text);
+      else setPageError(pageErrorText(err));
+    } finally {
+      setAvatarPending(false);
+    }
+  };
+
+  if (selfQuery.isLoading)
     return (
-      <div style={{ padding: '4rem 2rem', textAlign: 'center', color: 'var(--color-error)' }}>
-        <div style={{ fontSize: '1.25rem', fontWeight: '800' }}>載入公開檔案失敗</div>
-        <p style={{ marginTop: '0.5rem' }}>請確認保母帳號設定是否正確。</p>
-      </div>
+      <PageContainer testId="sitter-profile-page">
+        <h2 style={{ margin: 0 }}>公開檔案設定</h2>
+        <LoadingBlock />
+      </PageContainer>
     );
-  }
+
+  if (selfQuery.error || !self)
+    return (
+      <PageContainer testId="sitter-profile-page">
+        <h2 style={{ margin: 0 }}>公開檔案設定</h2>
+        <p role="alert" className="field-error" data-testid="sitter-profile-page-error">
+          {pageErrorText(getApiError(selfQuery.error))}
+        </p>
+        <div className="btn-row">
+          <Button type="button" variant="secondary" onClick={() => selfQuery.refetch()}>
+            重試
+          </Button>
+        </div>
+      </PageContainer>
+    );
+
+  const isPublic = self.visibility === 'PUBLIC';
+  const districts = areasQuery.data?.cities.find((c) => c.city === city)?.districts ?? [];
+  const areasDisabled = !areasQuery.data;
+  const tagsFieldError = localTagsError ?? serverErrorFor('tags');
+  const areasFieldError = localAreasError ?? serverErrorFor('serviceAreas');
+  const shownNameError = nameError ?? serverErrorFor('displayName');
+  const shownBioError = bioError ?? serverErrorFor('bio');
 
   return (
-    <div
-      style={{
-        padding: '2rem 1.5rem',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '640px',
-        margin: '0 auto'
-      }}
-    >
-      <h2
+    <PageContainer testId="sitter-profile-page">
+      <div
         style={{
-          fontSize: '1.75rem',
-          fontWeight: '700',
-          color: 'var(--color-on-surface)',
-          fontFamily: 'var(--font-display)',
-          marginBottom: '0.5rem'
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.5rem'
         }}
       >
-        保母公開檔案管理
-      </h2>
-      <p
-        style={{
-          fontSize: '0.875rem',
-          color: 'var(--color-on-surface-variant)',
-          marginBottom: '2rem'
-        }}
-      >
-        設定您的展示資訊與個人簡介。這些內容將公開在您的專屬預約頁面上，讓飼主能夠更快速地了解您。
-      </p>
+        <h2 style={{ margin: 0 }}>公開檔案設定</h2>
+        <Button
+          type="button"
+          variant="secondary"
+          data-testid="sitter-profile-btn-preview"
+          onClick={() => navigate(`/booking/${encodeURIComponent(self.sitterId)}`)}
+          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+        >
+          預覽客戶預約畫面
+        </Button>
+      </div>
 
-      {/* 大頭貼上傳卡片 */}
-      <Card style={{ marginBottom: '1.5rem', padding: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          {/* fix-batch14 N5：沒有 flexShrink 0，390px 下被右側說明文字擠成 66×96 的橢圓 */}
-          <div
-            data-testid="sitter-profile-avatar-frame"
-            style={{ position: 'relative', width: '96px', height: '96px', flexShrink: 0 }}
+      {pageError && (
+        <p role="alert" className="field-error" data-testid="sitter-profile-page-error">
+          {pageError}
+        </p>
+      )}
+      {success && (
+        <p role="status" style={{ margin: 0, color: SUCCESS_TEXT_COLOR, fontWeight: 600 }}>
+          {success}
+        </p>
+      )}
+
+      <SectionCard title="公開 / 隱藏">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem'
+          }}
+        >
+          <span id="sitter-profile-visibility-label" style={{ minWidth: 0 }}>
+            在預約頁公開我的檔案
+          </span>
+          <Button
+            type="button"
+            role="switch"
+            aria-checked={isPublic}
+            aria-busy={visPending || undefined}
+            aria-labelledby="sitter-profile-visibility-label"
+            data-visibility={self.visibility}
+            data-testid="sitter-profile-visibility-toggle"
+            disabled={visPending}
+            onClick={toggleVisibility}
+            style={{
+              width: 52,
+              height: 30,
+              padding: 3,
+              flexShrink: 0,
+              borderRadius: 9999,
+              display: 'flex',
+              justifyContent: isPublic ? 'flex-end' : 'flex-start',
+              alignItems: 'center',
+              background: isPublic ? 'var(--color-primary)' : 'var(--color-surface-high)'
+            }}
           >
-            <img
-              src={avatarPreview || 'https://via.placeholder.com/150'}
-              alt="Avatar Preview"
+            <span
+              aria-hidden="true"
               style={{
-                width: '100%',
-                height: '100%',
+                width: 24,
+                height: 24,
                 borderRadius: '50%',
-                objectFit: 'cover',
-                border: '3px solid var(--color-primary-light)'
+                background: 'var(--color-surface-lowest)',
+                boxShadow: '0 1px 3px rgba(45, 47, 46, 0.2)'
               }}
             />
-            <button
-              onClick={() => fileInputRef.current?.click()}
+          </Button>
+        </div>
+        {!isPublic && (
+          <p data-testid="sitter-profile-hidden-hint" role="status" style={INFO_BANNER_STYLE}>
+            您的預約頁目前為隱藏
+          </p>
+        )}
+      </SectionCard>
+
+      <SectionCard title="頭像">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          {self.avatarUrl ? (
+            <img
+              src={self.avatarUrl}
+              alt="目前頭像"
+              data-testid="sitter-profile-avatar-img"
               style={{
-                position: 'absolute',
-                bottom: '0',
-                right: '0',
-                backgroundColor: 'var(--color-primary)',
-                color: 'white',
-                border: 'none',
+                width: 72,
+                height: 72,
                 borderRadius: '50%',
-                width: '32px',
-                height: '32px',
+                objectFit: 'cover',
+                flexShrink: 0
+              }}
+            />
+          ) : (
+            <div
+              data-testid="sitter-profile-avatar-img"
+              data-default="true"
+              aria-label="預設頭像"
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: '50%',
+                flexShrink: 0,
+                background: 'var(--color-primary-container)',
+                color: 'var(--color-on-primary-container)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: 'pointer',
-                boxShadow: 'var(--shadow-md)'
+                fontWeight: 700,
+                fontSize: '1.5rem'
               }}
-              data-testid="sitter-profile-btn-trigger-avatar"
             >
-              <Camera size={16} />
-            </button>
+              {[...(self.displayName ?? '保')][0]}
+            </div>
+          )}
+          <div className="stack" style={{ gap: '0.25rem', minWidth: 0 }}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={avatarPending}
+              onClick={() => avatarInputRef.current?.click()}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              {avatarPending ? '上傳中…' : '更換頭像'}
+            </Button>
             <input
+              ref={avatarInputRef}
+              id="sitter-profile-input-avatar"
               type="file"
-              ref={fileInputRef}
-              onChange={handleAvatarChange}
               accept="image/jpeg,image/png"
-              style={{ display: 'none' }}
               data-testid="sitter-profile-input-avatar"
+              disabled={avatarPending}
+              onChange={(e) => onAvatarPick(e.currentTarget)}
+              style={{ display: 'none' }}
             />
-          </div>
-          <div>
-            <h4 style={{ margin: 0, fontWeight: '700', color: 'var(--color-on-surface)' }}>
-              大頭照
-            </h4>
-            <p
-              style={{
-                margin: '4px 0 0 0',
-                fontSize: '0.75rem',
-                color: 'var(--color-on-surface-variant)'
-              }}
-            >
-              支援 JPG 或 PNG，檔案大小上限為 2MB。
-            </p>
-            {uploadMessage && (
-              <div
-                style={{
-                  marginTop: '8px',
-                  padding: '4px 8px',
-                  borderRadius: '4px',
-                  fontSize: '0.75rem',
-                  backgroundColor: uploadMessage.type === 'success' ? '#dcfce7' : '#fee2e2',
-                  color: uploadMessage.type === 'success' ? '#047857' : 'var(--color-error)'
-                }}
-              >
-                {uploadMessage.text}
-              </div>
-            )}
+            <span className="muted" style={{ fontSize: '0.75rem' }}>
+              JPG / PNG，2 MB 以內
+            </span>
           </div>
         </div>
-      </Card>
+        {avatarError && (
+          <p role="alert" className="field-error" data-testid="sitter-profile-error-avatar">
+            {avatarError}
+          </p>
+        )}
+      </SectionCard>
 
-      {/* 公開檔案設定卡片 */}
-      <Card style={{ padding: '1.5rem' }}>
-        <form
-          onSubmit={handleSubmit}
-          style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
-        >
-          {/* 暱稱 */}
-          <div>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '0.875rem',
-                fontWeight: '600',
-                marginBottom: '0.5rem',
-                color: 'var(--color-on-surface)'
-              }}
-            >
-              暱稱 (展示名稱)
-            </label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="例如 愛貓保母阿香"
-              maxLength={100}
-              style={{
-                width: '100%',
-                padding: '0.75rem',
-                borderRadius: '8px',
-                border: '1px solid var(--color-surface-high)',
-                backgroundColor: 'var(--color-surface)',
-                color: 'var(--color-on-surface)'
-              }}
-              data-testid="sitter-profile-input-display-name"
-            />
-          </div>
-
-          {/* 自我介紹 */}
-          <div>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '0.875rem',
-                fontWeight: '600',
-                marginBottom: '0.5rem',
-                color: 'var(--color-on-surface)'
-              }}
-            >
-              自我介紹 (Bio)
-            </label>
-            <textarea
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="詳細說明您的照顧理念、經驗與特色..."
-              maxLength={2000}
-              style={{
-                width: '100%',
-                height: '140px',
-                padding: '0.75rem',
-                borderRadius: '8px',
-                border: '1px solid var(--color-surface-high)',
-                backgroundColor: 'var(--color-surface)',
-                color: 'var(--color-on-surface)',
-                fontFamily: 'var(--font-sans)',
-                resize: 'none'
-              }}
-              data-testid="sitter-profile-input-bio"
-            />
-          </div>
-
-          {/* 是否公開顯示（fix-batch14 N5：開關 flexShrink 0，過去被說明文字擠窄、圓鈕畫到軌道外） */}
+      <SectionCard title="基本資料">
+        <div>
+          <label className="field-label" htmlFor="sitter-profile-input-display-name">
+            顯示名稱
+          </label>
+          <input
+            id="sitter-profile-input-display-name"
+            className="form-input"
+            value={displayName}
+            aria-invalid={shownNameError ? true : undefined}
+            data-testid="sitter-profile-input-display-name"
+            onChange={(e) => {
+              setDisplayName(e.target.value);
+              setNameTouched(true);
+              if (serverError?.field === 'displayName') setServerError(null);
+            }}
+          />
+          {shownNameError && (
+            <p role="alert" className="field-error" data-testid="sitter-profile-error-displayName">
+              {shownNameError}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="field-label" htmlFor="sitter-profile-input-bio">
+            自我介紹
+          </label>
+          <textarea
+            id="sitter-profile-input-bio"
+            className="form-input"
+            rows={6}
+            value={bio}
+            aria-invalid={shownBioError ? true : undefined}
+            aria-describedby="sitter-profile-bio-hint"
+            data-testid="sitter-profile-input-bio"
+            onChange={(e) => {
+              setBio(e.target.value);
+              if (serverError?.field === 'bio') setServerError(null);
+            }}
+          />
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '0.75rem',
-              padding: '0.5rem 0'
+              gap: '0.5rem',
+              flexWrap: 'wrap'
             }}
           >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h4
-                style={{
-                  margin: 0,
-                  fontSize: '0.875rem',
-                  fontWeight: '600',
-                  color: 'var(--color-on-surface)'
-                }}
-              >
-                公開此檔案
-              </h4>
-              <p
-                style={{
-                  margin: '4px 0 0 0',
-                  fontSize: '0.75rem',
-                  color: 'var(--color-on-surface-variant)'
-                }}
-              >
-                關閉後，飼主將無法搜尋到您，已預約的飼主不受影響。
-              </p>
-            </div>
-            <label
-              className="switch"
-              data-testid="sitter-profile-toggle-visible-track"
-              style={{
-                position: 'relative',
-                display: 'inline-block',
-                width: '50px',
-                height: '26px',
-                flexShrink: 0
-              }}
+            <span
+              id="sitter-profile-bio-hint"
+              className="muted"
+              style={{ fontSize: '0.75rem' }}
+              data-testid="sitter-profile-bio-hint"
             >
-              <input
-                type="checkbox"
-                checked={isVisible}
-                onChange={(e) => setIsVisible(e.target.checked)}
-                data-testid="sitter-profile-toggle-visible"
-                style={{ opacity: 0, width: 0, height: 0 }}
-              />
-              <span
-                style={{
-                  position: 'absolute',
-                  cursor: 'pointer',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  backgroundColor: isVisible ? 'var(--color-primary)' : '#ccc',
-                  borderRadius: '34px',
-                  transition: '0.4s'
-                }}
-              >
-                <span
-                  style={{
-                    position: 'absolute',
-                    content: '""',
-                    height: '18px',
-                    width: '18px',
-                    left: isVisible ? '28px' : '4px',
-                    bottom: '4px',
-                    backgroundColor: 'white',
-                    borderRadius: '50%',
-                    transition: '0.4s'
-                  }}
-                />
-              </span>
-            </label>
+              建議 100–500 字
+            </span>
+            <span className="muted" style={{ fontSize: '0.75rem' }}>
+              {len(bio)} / {LIMIT.bio}
+            </span>
           </div>
-
-          {/* 標籤管理 */}
-          <div>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '0.875rem',
-                fontWeight: '600',
-                marginBottom: '0.5rem',
-                color: 'var(--color-on-surface)'
-              }}
-            >
-              特點標籤 (最多 10 個，上限 10 字)
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-              {tags.map((tag, idx) => (
-                <span
-                  key={idx}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '0.75rem',
-                    backgroundColor: 'var(--color-primary-lowest)',
-                    color: 'var(--color-primary)',
-                    border: '1px solid var(--color-primary-light)'
-                  }}
-                >
-                  {tag}
-                  <X
-                    size={12}
-                    onClick={() => handleRemoveTag(idx)}
-                    style={{ cursor: 'pointer', color: 'var(--color-primary)' }}
-                  />
-                </span>
-              ))}
-            </div>
-            {/* fix-batch14 N5：input 預設固有寬度（min-width:auto）把「新增」擠成「新 / 增」 */}
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input
-                type="text"
-                value={newTag}
-                onChange={(e) => setNewTag(e.target.value)}
-                placeholder="新增特色標籤"
-                maxLength={10}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: '0.5rem',
-                  borderRadius: '6px',
-                  border: '1px solid var(--color-surface-high)',
-                  backgroundColor: 'var(--color-surface)',
-                  color: 'var(--color-on-surface)',
-                  fontSize: '0.875rem'
-                }}
-                data-testid="sitter-profile-input-tag"
-              />
-              <Button
-                type="button"
-                onClick={handleAddTag}
-                variant="secondary"
-                style={ADD_BUTTON_STYLE}
-                data-testid="sitter-profile-btn-add-tag"
-              >
-                <Plus size={16} /> 新增
-              </Button>
-            </div>
-          </div>
-
-          {/* 服務區域管理 */}
-          <div>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '0.875rem',
-                fontWeight: '600',
-                marginBottom: '0.5rem',
-                color: 'var(--color-on-surface)'
-              }}
-            >
-              服務行政區設定
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-              {serviceAreas.map((area, idx) => (
-                <span
-                  key={idx}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.75rem',
-                    backgroundColor: 'var(--color-surface-high)',
-                    color: 'var(--color-on-surface)',
-                    border: '1px solid var(--color-surface-higher)'
-                  }}
-                >
-                  {area.city} {area.district}
-                  <X
-                    size={12}
-                    onClick={() => handleRemoveArea(idx)}
-                    style={{ cursor: 'pointer', color: 'var(--color-on-surface-variant)' }}
-                  />
-                </span>
-              ))}
-            </div>
-            {/* fix-batch14 N5：兩個輸入框 + 新增鈕過去不換行，「新增」被推到卡片外（右緣超出約 140px）。
-                改為可換行：輸入框各至少 6rem，放不下時新增鈕換到下一列 */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <input
-                type="text"
-                value={newCity}
-                onChange={(e) => setNewCity(e.target.value)}
-                placeholder="縣市 (e.g. 台北市)"
-                style={{
-                  flex: '1 1 6rem',
-                  minWidth: 0,
-                  padding: '0.5rem',
-                  borderRadius: '6px',
-                  border: '1px solid var(--color-surface-high)',
-                  backgroundColor: 'var(--color-surface)',
-                  color: 'var(--color-on-surface)',
-                  fontSize: '0.875rem'
-                }}
-                data-testid="sitter-profile-input-city"
-              />
-              <input
-                type="text"
-                value={newDistrict}
-                onChange={(e) => setNewDistrict(e.target.value)}
-                placeholder="行政區 (e.g. 信義區)"
-                style={{
-                  flex: '1 1 6rem',
-                  minWidth: 0,
-                  padding: '0.5rem',
-                  borderRadius: '6px',
-                  border: '1px solid var(--color-surface-high)',
-                  backgroundColor: 'var(--color-surface)',
-                  color: 'var(--color-on-surface)',
-                  fontSize: '0.875rem'
-                }}
-                data-testid="sitter-profile-input-district"
-              />
-              <Button
-                type="button"
-                onClick={handleAddArea}
-                variant="secondary"
-                style={ADD_BUTTON_STYLE}
-                data-testid="sitter-profile-btn-add-area"
-              >
-                <Plus size={16} /> 新增
-              </Button>
-            </div>
-          </div>
-
-          {message && (
-            <div
-              style={{
-                padding: '0.75rem',
-                borderRadius: '6px',
-                fontSize: '0.875rem',
-                fontWeight: '500',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: message.type === 'success' ? '#dcfce7' : '#fee2e2',
-                color: message.type === 'success' ? '#047857' : 'var(--color-error)'
-              }}
-              data-testid="sitter-profile-message"
-            >
-              {message.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-              {message.text}
-            </div>
+          {shownBioError && (
+            <p role="alert" className="field-error" data-testid="sitter-profile-error-bio">
+              {shownBioError}
+            </p>
           )}
+        </div>
+      </SectionCard>
 
+      <SectionCard title="專長標籤">
+        <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: '0.5rem' }}>
+          {tags.map((tag, n) => {
+            const rowError = serverErrorFor('tags', n);
+            return (
+              <li
+                key={`${n}-${tag}`}
+                data-testid={`sitter-profile-tag-${n}`}
+                className="surface-block"
+                style={{ padding: '0.5rem 0.75rem' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{tag}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={`移除標籤 ${tag}`}
+                    data-testid={`sitter-profile-btn-remove-tag-${n}`}
+                    style={ICON_BUTTON_STYLE}
+                    onClick={() => {
+                      setTags(tags.filter((_, i) => i !== n));
+                      setServerError(null);
+                      setLocalTagsError(null);
+                    }}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+                {rowError && (
+                  <p role="alert" className="field-error" data-testid="sitter-profile-error-tags">
+                    {rowError}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div>
+          <label className="field-label" htmlFor="sitter-profile-input-tag">
+            新增標籤（每個最多 10 字，最多 10 個）
+          </label>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input
+              id="sitter-profile-input-tag"
+              className="form-input"
+              value={newTag}
+              data-testid="sitter-profile-input-tag"
+              onChange={(e) => {
+                setNewTag(e.target.value);
+                setLocalTagsError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  addTag();
+                }
+              }}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="sitter-profile-btn-add-tag"
+              disabled={!stripText(newTag) || newTagOver}
+              onClick={addTag}
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              新增
+            </Button>
+          </div>
+          {newTagOver && (
+            <p role="alert" className="field-error">
+              標籤最多 10 字
+            </p>
+          )}
+        </div>
+        {(tagsFieldError && serverError?.index === undefined) || tagsCountOver ? (
+          <p role="alert" className="field-error" data-testid="sitter-profile-error-tags">
+            {tagsCountOver ? '最多 10 個標籤' : tagsFieldError}
+          </p>
+        ) : null}
+      </SectionCard>
+
+      <SectionCard title="服務區域">
+        <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: '0.5rem' }}>
+          {areas.map((a, n) => {
+            const rowError = serverErrorFor('serviceAreas', n);
+            return (
+              <li
+                key={`${n}-${a.city}-${a.district}`}
+                data-testid={`sitter-profile-area-${n}`}
+                className="surface-block"
+                style={{ padding: '0.5rem 0.75rem' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {`${a.city}${a.district}`}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={`移除服務區域 ${a.city}${a.district}`}
+                    data-testid={`sitter-profile-btn-remove-area-${n}`}
+                    style={ICON_BUTTON_STYLE}
+                    onClick={() => {
+                      setAreas(areas.filter((_, i) => i !== n));
+                      setServerError(null);
+                      setLocalAreasError(null);
+                    }}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+                {rowError && (
+                  <p
+                    role="alert"
+                    className="field-error"
+                    data-testid="sitter-profile-error-serviceAreas"
+                  >
+                    {rowError}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+            gap: '0.5rem'
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <label className="field-label" htmlFor="sitter-profile-input-city">
+              縣市
+            </label>
+            <select
+              id="sitter-profile-input-city"
+              className="form-input"
+              value={city}
+              disabled={areasDisabled}
+              data-testid="sitter-profile-input-city"
+              onChange={(e) => {
+                setCity(e.target.value);
+                setDistrict('');
+              }}
+            >
+              <option value="">請選擇</option>
+              {(areasQuery.data?.cities ?? []).map((c) => (
+                <option key={c.city} value={c.city}>
+                  {c.city}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label className="field-label" htmlFor="sitter-profile-input-district">
+              行政區
+            </label>
+            <select
+              id="sitter-profile-input-district"
+              className="form-input"
+              value={district}
+              disabled={areasDisabled || !city}
+              data-testid="sitter-profile-input-district"
+              onChange={(e) => setDistrict(e.target.value)}
+            >
+              <option value="">請選擇</option>
+              {districts.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="btn-row">
           <Button
-            type="submit"
-            disabled={updateProfileMutation.isPending}
-            className="btn-primary"
-            style={{ width: '100%', padding: '0.875rem', fontSize: '1rem', fontWeight: '700' }}
-            data-testid="sitter-profile-btn-save"
+            type="button"
+            variant="secondary"
+            data-testid="sitter-profile-btn-add-area"
+            disabled={!city || !district}
+            onClick={addArea}
           >
-            {updateProfileMutation.isPending ? '儲存中...' : '儲存公開檔案'}
+            新增服務區域
           </Button>
-        </form>
-      </Card>
-    </div>
+        </div>
+        {(areasFieldError && serverError?.index === undefined) || areasCountOver ? (
+          <p role="alert" className="field-error" data-testid="sitter-profile-error-serviceAreas">
+            {areasCountOver ? '最多 30 個服務區域' : areasFieldError}
+          </p>
+        ) : null}
+      </SectionCard>
+
+      <Button
+        type="button"
+        className="btn-primary"
+        fullWidth
+        data-testid="sitter-profile-btn-save"
+        disabled={saving || hasClientError}
+        onClick={save}
+      >
+        {saving ? '儲存中…' : '儲存'}
+      </Button>
+    </PageContainer>
   );
 };
 

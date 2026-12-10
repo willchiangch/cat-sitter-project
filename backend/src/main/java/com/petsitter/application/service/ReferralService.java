@@ -8,7 +8,9 @@ import com.petsitter.domain.model.TrustRelationship;
 import com.petsitter.domain.model.User;
 import com.petsitter.application.exception.OrderException;
 import com.petsitter.application.service.order.OrderQueryService;
-import com.petsitter.domain.repository.ProfileRepository;
+import com.petsitter.application.port.PublicProfileQuery;
+import com.petsitter.application.port.SitterStandingQuery;
+import com.petsitter.application.port.SubscriptionQuery;
 import com.petsitter.domain.repository.ReferralLogRepository;
 import com.petsitter.domain.repository.TrustRelationshipRepository;
 import com.petsitter.domain.repository.UserRepository;
@@ -32,20 +34,38 @@ public class ReferralService {
     private final ReferralLogRepository referralLogRepository;
     private final OrderQueryService orderQueryService;
     private final UserRepository userRepository;
-    private final ProfileRepository profileRepository;
+    private final PublicProfileQuery publicProfileQuery;
+    private final SitterStandingQuery sitterStandingQuery;
+    private final SubscriptionQuery subscriptionQuery;
     private final GatekeeperService gatekeeperService;
     private final NotificationService notificationService;
 
+    /**
+     * SD-SUPPLY §2.5 過渡改寫：{@code available} = {@code findVisibleIds} 含該保母 且 {@code kycPassed()} 且 {@code !suspended}
+     * 且 {@code !SubscriptionQuery.current().locked()}（本節為唯一定義）；可見性與 KYC 各 1 次批次查詢，訂閱逐筆（RR-2）。
+     * 黑名單前置過濾不變。
+     */
     @Transactional(readOnly = true)
     public List<ReferralCandidateDto> getReferralCandidates(UUID referringSitterId, UUID ownerId) {
-        return trustRelationshipRepository.findAcceptedBySitterId(referringSitterId).stream()
+        List<User> candidates = trustRelationshipRepository.findAcceptedBySitterId(referringSitterId).stream()
                 .map(r -> r.getRequester().getId().equals(referringSitterId) ? r.getTarget() : r.getRequester())
                 // 黑名單前置過濾：已將該飼主列入黑名單的信任圈保母不顯示於可選清單 (PRD-010 主流程 B.2)
                 .filter(candidate -> !gatekeeperService.isBlocked(candidate.getId(), ownerId, null))
+                .toList();
+        java.util.Set<UUID> ids = candidates.stream().map(User::getId).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<UUID> visible = new java.util.HashSet<>();
+        java.util.Map<UUID, SitterStandingQuery.SitterStanding> standings = new java.util.HashMap<>();
+        List<UUID> idList = List.copyOf(ids);
+        for (int i = 0; i < idList.size(); i += PublicProfileQuery.MAX_BATCH) {
+            java.util.Set<UUID> chunk = java.util.Set.copyOf(idList.subList(i, Math.min(idList.size(), i + PublicProfileQuery.MAX_BATCH)));
+            visible.addAll(publicProfileQuery.findVisibleIds(chunk));
+            standings.putAll(sitterStandingQuery.getAll(chunk));
+        }
+        return candidates.stream()
                 .map(candidate -> {
-                    boolean available = profileRepository.findByUserIdAndType(candidate.getId(), "SITTER")
-                            .map(p -> p.isOpen() && "VERIFIED".equals(p.getKycStatus()))
-                            .orElse(false);
+                    SitterStandingQuery.SitterStanding st = standings.get(candidate.getId());
+                    boolean available = visible.contains(candidate.getId()) && st != null && st.kycPassed() && !st.suspended()
+                            && !subscriptionQuery.current(candidate.getId()).locked();
                     return ReferralCandidateDto.builder()
                             .sitterId(candidate.getId())
                             .displayName(candidate.getFullName())

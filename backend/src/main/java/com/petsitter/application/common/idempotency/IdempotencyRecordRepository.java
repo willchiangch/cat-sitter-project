@@ -87,6 +87,15 @@ class IdempotencyRecordRepository {
                 """, newToken, lockedUntil, id, now) == 1;
     }
 
+    /** 延長處理中鎖定（帶 token 條件、只延不縮）。 */
+    boolean extendLock(UUID id, UUID token, OffsetDateTime lockedUntil) {
+        return jdbcTemplate.update("""
+                UPDATE idempotency_records
+                   SET locked_until = GREATEST(locked_until, ?)
+                 WHERE id = ? AND status = 'PROCESSING' AND claim_token = ?
+                """, lockedUntil, id, token) == 1;
+    }
+
     /** 段 3 / 失敗段記錄：改 COMPLETED 並存回應（帶 token 條件）。 */
     boolean markCompleted(UUID id, UUID token, int responseStatus, String responseBodyJson) {
         return jdbcTemplate.update("""
@@ -110,6 +119,15 @@ class IdempotencyRecordRepository {
                 DELETE FROM idempotency_records WHERE id IN (
                   SELECT id FROM idempotency_records WHERE expires_at < ? ORDER BY expires_at LIMIT ?)
                 """, now, limit);
+    }
+
+    /** {@link IdempotencyService#hasActiveClaim}：該使用者在此 scope 有未到期的處理中認領。 */
+    boolean hasActiveClaim(UUID userId, String scope, OffsetDateTime now) {
+        Integer n = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM idempotency_records
+                 WHERE user_id = ? AND scope = ? AND status = 'PROCESSING' AND locked_until > ?
+                """, Integer.class, userId, scope, now);
+        return n != null && n > 0;
     }
 
     /** C10：該紀錄是否仍為 PROCESSING（處理中的上傳物件不可清除）。 */

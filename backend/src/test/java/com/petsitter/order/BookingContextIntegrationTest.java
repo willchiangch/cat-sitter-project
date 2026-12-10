@@ -36,7 +36,7 @@ class BookingContextIntegrationTest extends OrderIntegrationTestBase {
     @Test
     @DisplayName("PRD-005 AC-1.2 KYC 未通過 → NOT_VERIFIED 且不回方案")
     void notVerified() throws Exception {
-        jdbc.update("UPDATE profiles SET kyc_status = 'UNVERIFIED' WHERE user_id = ?", sitter);
+        fx.kyc(sitter, "UNVERIFIED");
         JsonNode r = ctx(ownerToken());
         assertThat(r.get("bookability").asString()).isEqualTo("NOT_VERIFIED");
         assertThat(r.get("plans").size()).isZero();
@@ -45,9 +45,9 @@ class BookingContextIntegrationTest extends OrderIntegrationTestBase {
     @Test
     @DisplayName("PRD-005 AC-1.3 / AC-1.5 隱藏、全域黑名單、全域白名單外 → UNAVAILABLE（三者回應相同、不回方案）")
     void unavailable() throws Exception {
-        jdbc.update("UPDATE profiles SET is_visible = false WHERE user_id = ?", sitter);
+        fx.visible(sitter, false);
         JsonNode hidden = ctx(ownerToken());
-        jdbc.update("UPDATE profiles SET is_visible = true WHERE user_id = ?", sitter);
+        fx.visible(sitter, true);
         jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'BLACK', 'GLOBAL', ?)",
                 UUID.randomUUID(), sitter, owner);
         JsonNode black = ctx(ownerToken());
@@ -87,11 +87,11 @@ class BookingContextIntegrationTest extends OrderIntegrationTestBase {
         jdbc.update("UPDATE subscriptions SET expired_at = ? WHERE sitter_id = ?", OffsetDateTime.now(clock).minusDays(3), sitter);
         assertThat(ctx(ownerToken()).get("bookability").asString()).isEqualTo("PAUSED");
         jdbc.update("UPDATE subscriptions SET expired_at = NULL WHERE sitter_id = ?", sitter);
-        jdbc.update("UPDATE profiles SET kyc_status = 'SUSPENDED' WHERE user_id = ?", sitter);
+        fx.kyc(sitter, "SUSPENDED");
         JsonNode suspended = ctx(ownerToken());
         assertThat(suspended.get("bookability").asString()).isEqualTo("PAUSED");
         assertThat(suspended.get("plans").size()).isEqualTo(2);
-        jdbc.update("UPDATE profiles SET kyc_status = 'VERIFIED' WHERE user_id = ?", sitter);
+        fx.kyc(sitter, "VERIFIED");
         tier(sitter, "FREE");
         for (int i = 0; i < 3; i++) {
             UUID o = fx.order(owner, sitter, "CONFIRMED");
@@ -103,7 +103,7 @@ class BookingContextIntegrationTest extends OrderIntegrationTestBase {
     @Test
     @DisplayName("PRD-005 AC-1.8 自己的頁面 → SELF（即使鎖定且隱藏）")
     void self() throws Exception {
-        jdbc.update("UPDATE profiles SET is_visible = false WHERE user_id = ?", sitter);
+        fx.visible(sitter, false);
         jdbc.update("UPDATE subscriptions SET expired_at = ? WHERE sitter_id = ?", OffsetDateTime.now(clock).minusDays(3), sitter);
         mvc.perform(getAs("/api/sitters/{id}/booking-context", bearer(sitter, "OWNER"), sitter))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.bookability").value("SELF"));

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { FavoriteSitter } from '../src/api/favoriteApi';
 import { assertNoUnmockedApi, mockDemoSession } from './support/mockSession';
-import { mockBookingContext } from './support/mockApi';
+import { mockBookingContext, mockSitterPublicProfile } from './support/mockApi';
 import { buildBookingContext, buildBookingPlan } from './support/orderFixtures';
 
 const sitterId = '3d498178-14c0-4376-b81e-7fb02e615dda';
@@ -160,31 +160,11 @@ test.describe('PRD-019 我的最愛保母', () => {
       }
     );
 
-    await page.route(
-      (url) => url.pathname === `/api/sitter/profile/${sitterId}`,
-      async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            gated: false,
-            sitterId,
-            displayName: '測試保母',
-            avatarUrl: '',
-            bio: '',
-            tags: [],
-            serviceAreas: [],
-            isOpen: true,
-            kycStatus: 'VERIFIED',
-            version: 1,
-            isVisible: true
-          })
-        });
-      }
-    );
+    // 預約頁頁首讀 SP5（SD-SUPPLY §6.3）
+    await mockSitterPublicProfile(page, sitterId, 'BOOKABLE', { displayName: '測試保母' });
 
     // 預約頁改由 E31 booking-context 一次取得可預約狀態、方案與問卷（SD-ORDER §6.3 E31），
-    // 舊 /api/sitters/{id}/plans、/questions 已不再呼叫；頁首卡片（含愛心）在 E31 載入後才渲染
+    // 舊 /api/sitters/{id}/plans、/questions 已不再呼叫；頁首卡片（含愛心）依 SP5 渲染，與 E31 並行
     await mockBookingContext(
       page,
       buildBookingContext({
@@ -240,7 +220,7 @@ test.describe('PRD-019 我的最愛保母', () => {
     }
     await page.click('text=進入預約精靈 (飼主端)');
 
-    await expect(page.getByTestId('client-booking-sitter-name')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('public-booking-sitter-name')).toBeVisible({ timeout: 15000 });
 
     const heartBtn = page.getByTestId('client-booking-favorite-toggle');
     await expect(heartBtn).toBeVisible();

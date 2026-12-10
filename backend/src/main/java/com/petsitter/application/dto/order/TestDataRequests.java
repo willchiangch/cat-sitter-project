@@ -38,7 +38,7 @@ public final class TestDataRequests {
     public record SitterSetup(UUID userId, String tier, OffsetDateTime subscriptionExpiresAt, Boolean suspended,
                               String kycStatus, Boolean profileVisible, PayoutAccount payoutAccount, Boolean clearPayoutAccount,
                               List<Plan> plans, List<Question> questions, Gatekeeper gatekeeper,
-                              Map<String, Boolean> emailPreferences, List<UUID> trustCirclePartnerIds) {
+                              Map<String, Boolean> emailPreferences, List<UUID> trustCirclePartnerIds, String publicDisplayName) {
     }
 
     public record Pet(String key, String name, String type, Boolean deleted) {

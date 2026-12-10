@@ -30,6 +30,7 @@ import { addDays, formatDateTime, toTaipeiDate } from '../../utils/datetime';
 import { codePointLength, isWithinLimit, stripText } from '../../utils/text';
 import { getSafeRedirectTarget } from '../../utils/safeRedirect';
 import { clearBookingDraft, loadBookingDraft, saveBookingDraft } from '../../utils/bookingDraft';
+import { publicSitterProfileQueryKey } from '../../hooks/usePublicProfile';
 
 const URGENT_WINDOW_MS = 2 * 60 * 60 * 1000;
 const AMOUNT_MAX = 999_999;
@@ -111,15 +112,18 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
         <p className="muted">找不到此保母</p>
       </PageContainer>
     );
+  // 頁首（SP5）與方案區（E31）並行載入、各自顯示骨架 / 錯誤（SD-ORDER §9.1）
   if (ctxQuery.isLoading)
     return (
-      <PageContainer>
+      <PageContainer testId="public-booking-page">
+        <BookingSitterCard sitterId={sitterId} canFavorite={isOwner} />
         <LoadingBlock />
       </PageContainer>
     );
   if (ctxQuery.error || !ctx)
     return (
-      <PageContainer>
+      <PageContainer testId="public-booking-page">
+        <BookingSitterCard sitterId={sitterId} canFavorite={isOwner} />
         <QueryErrorBlock
           error={ctxQuery.error}
           context="booking"
@@ -267,6 +271,12 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
         }
         if (err.code === 'PRICE_CHANGED') {
           qc.invalidateQueries({ queryKey: ['booking-context', sitterId] });
+        }
+        // 保母瀏覽期間被停權 / 訂閱鎖定（TS-JOURNEY-05 Q-6，SD-ORDER §9.2）：不清除已選內容、不自動重送，
+        // 重抓 E31 與 SP5，頁面依新回應（PAUSED）顯示「保母目前暫停接受新預約」並停用送出
+        if (err.code === 'SUBSCRIPTION_LOCKED') {
+          qc.invalidateQueries({ queryKey: ['booking-context', sitterId] });
+          qc.invalidateQueries({ queryKey: publicSitterProfileQueryKey(sitterId) });
         }
         throw e;
       }

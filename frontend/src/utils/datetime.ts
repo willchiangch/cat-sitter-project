@@ -34,6 +34,15 @@ export const formatDateTime = (iso: string | null | undefined): string => {
   return `${p.y}-${p.m}-${p.d} ${p.hh}:${p.mm}`;
 };
 
+/** Asia/Taipei `YYYY/MM/DD HH:mm`（PRD-017 AC-2.1、SD-TRUST §9.2 的 KYC 時間格式），無值顯示「—」 */
+export const formatDateTimeSlash = (iso: string | null | undefined): string => {
+  if (!iso) return EMPTY_TIME;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return EMPTY_TIME;
+  const p = partsOf(date);
+  return `${p.y}/${p.m}/${p.d} ${p.hh}:${p.mm}`;
+};
+
 /** ISO 時間 → Asia/Taipei 日期 `YYYY-MM-DD` */
 export const toTaipeiDate = (iso: string | Date): string => {
   const date = typeof iso === 'string' ? new Date(iso) : iso;

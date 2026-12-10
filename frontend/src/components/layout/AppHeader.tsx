@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { useRole } from '../../contexts/useRole';
 import {
@@ -8,10 +8,12 @@ import {
   useMarkAsReadMutation,
   useMarkAllAsReadMutation
 } from '../../hooks/useNotifications';
-import { useSitterKycStatusQuery } from '../../hooks/useKyc';
+import { useSitterKycSummaryQuery } from '../../hooks/useKyc';
+import { kycBannerText } from './kycBanner';
 import type { NotificationDto } from '../../api/notificationApi';
 import { resolveNotificationLink } from '../notifications/resolveNotificationLink';
 import { formatDateTime } from '../../utils/datetime';
+import { STATUS_TONE_STYLE } from '../ui/statusTone';
 
 const AppHeader: React.FC = () => {
   const { currentRole } = useRole();
@@ -34,15 +36,14 @@ const AppHeader: React.FC = () => {
   const markAsReadMutation = useMarkAsReadMutation(roleParam);
   const markAllAsReadMutation = useMarkAllAsReadMutation(roleParam);
 
-  // 3. 獲取保母 KYC 狀態 (僅當角色為 sitter 時)。與 /sitter/kyc 頁面共用同一份快取 (useKyc.ts)，
-  // 頁面送出/重抓後橫幅立即同步；換頁時仍重新檢查（管理員可能已審核）。
-  // 取不到狀態時不顯示橫幅：過去 catch 一律當 UNVERIFIED，API 失敗也會掛「尚未完成實名認證」
+  // 3. 保母認證橫幅（SD-TRUST §9.1）：只在 SITTER 角色呼叫 K9（不簽網址）；載入中 / 失敗 → 不顯示橫幅（不擋頁面）。
+  // 與 /sitter/kyc 頁面共用同一個 query key，送出 / 409 後一起失效重抓；換頁時重新檢查（管理員可能已審核）
   const isSitter = currentRole === 'sitter';
   const {
-    data: kycData,
+    data: kycSummary,
     isError: kycError,
     refetch: refetchKyc
-  } = useSitterKycStatusQuery(isSitter);
+  } = useSitterKycSummaryQuery(isSitter);
   const kycCheckedPathRef = useRef(currentViewName);
   useEffect(() => {
     // 首次掛載由 useQuery 自己抓，這裡只負責「換頁後」重新檢查，避免一進站就打兩次
@@ -50,7 +51,7 @@ const AppHeader: React.FC = () => {
     kycCheckedPathRef.current = currentViewName;
     if (isSitter) refetchKyc();
   }, [isSitter, currentViewName, refetchKyc]);
-  const kycStatus = isSitter && !kycError ? (kycData?.kycStatus ?? null) : null;
+  const bannerText = isSitter && !kycError && kycSummary ? kycBannerText(kycSummary) : null;
 
   // 4. 點選外部關閉 Dropdown
   useEffect(() => {
@@ -73,47 +74,6 @@ const AppHeader: React.FC = () => {
     const target = resolveNotificationLink(noti.linkUrl);
     if (target) navigate(target);
   };
-
-  const getKycBannerConfig = () => {
-    switch (kycStatus) {
-      case 'UNVERIFIED':
-        return {
-          text: '⚠️ 您尚未完成保母實名認證，將限制開啟接單狀態。',
-          actionText: '立即填寫',
-          color: '#b54708',
-          bg: '#fffaeb',
-          border: '#fedf89'
-        };
-      case 'PENDING_REVIEW':
-        return {
-          text: '⏳ 您的認證資料正在審核中，通過後將開放接單。',
-          actionText: '查看申請',
-          color: '#027a48',
-          bg: '#ecfdf3',
-          border: '#abefc6'
-        };
-      case 'REJECTED':
-        return {
-          text: '❌ 您的實名認證未通過，請點選重新提交文件。',
-          actionText: '重新認證',
-          color: '#b42318',
-          bg: '#fef3f2',
-          border: '#fee4e2'
-        };
-      case 'SUSPENDED':
-        return {
-          text: '🚫 您的保母接單帳號已被系統限制停權。',
-          actionText: '查看詳情',
-          color: '#363f72',
-          bg: '#f8f9fc',
-          border: '#e4e7ec'
-        };
-      default:
-        return null;
-    }
-  };
-
-  const bannerConfig = getKycBannerConfig();
 
   return (
     <div
@@ -449,41 +409,26 @@ const AppHeader: React.FC = () => {
         </div>
       </header>
 
-      {/* KYC 置頂 Banner 警示 (僅在保母角色，且 status !== VERIFIED 時呈現) */}
-      {bannerConfig && (
-        <div
-          data-testid={`${currentRole}-kyc-banner`}
+      {/* 保母認證橫幅（SD-TRUST §9.2 / PRD-017 BR-14）：VERIFIED 無橫幅；整條可點，導向 /sitter/kyc */}
+      {bannerText && (
+        <Link
+          to="/sitter/kyc"
+          data-testid="sitter-kyc-banner"
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
+            display: 'block',
             padding: '10px 1.5rem',
-            backgroundColor: bannerConfig.bg,
-            borderBottom: `1px solid ${bannerConfig.border}`,
-            fontSize: '0.8rem',
-            color: bannerConfig.color,
-            fontWeight: 500,
+            backgroundColor: STATUS_TONE_STYLE.warning.backgroundColor,
+            color: STATUS_TONE_STYLE.warning.color,
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            lineHeight: 1.4,
+            overflowWrap: 'anywhere',
+            textDecoration: 'none',
             animation: 'fade-in 0.3s ease'
           }}
         >
-          <span>{bannerConfig.text}</span>
-          <button
-            onClick={() => navigate('/sitter/kyc')}
-            data-testid={`${currentRole}-kyc-banner-action`}
-            style={{
-              backgroundColor: bannerConfig.color,
-              color: 'white',
-              border: 'none',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: '0.75rem'
-            }}
-          >
-            {bannerConfig.actionText}
-          </button>
-        </div>
+          {bannerText}
+        </Link>
       )}
     </div>
   );

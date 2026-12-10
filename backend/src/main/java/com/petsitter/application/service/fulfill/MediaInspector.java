@@ -62,6 +62,14 @@ public class MediaInspector {
         return new Result(HexFormat.of().formatHex(sha.digest()), type, counting.count, duration);
     }
 
+    /**
+     * 只讀檔頭判定、不計算 SHA-256（SD-SUPPLY §4.2、決策 D-16：頭像前置檢查不持有連線）。回傳判定的 {@code Content-Type}；
+     * 呼叫端依自己的白名單過濾（頭像只接受 {@code image/jpeg} / {@code image/png}）。讀取失敗拋 {@link IOException}。
+     */
+    public String inspectHeader(InputStream in) throws IOException {
+        return detect(in.readNBytes(16));
+    }
+
     static String detect(byte[] h) {
         if (h.length >= 3 && (h[0] & 0xFF) == 0xFF && (h[1] & 0xFF) == 0xD8 && (h[2] & 0xFF) == 0xFF) {
             return "image/jpeg";

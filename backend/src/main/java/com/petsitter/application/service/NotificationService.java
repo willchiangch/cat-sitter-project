@@ -43,17 +43,18 @@ public class NotificationService {
     /**
      * Outbox 寫入（SD-ORDER §2.3.3、baseline §3.6）：傳播 {@code MANDATORY}，必須在呼叫端的轉移交易內；
      * 轉移回滾則通知一併回滾。站內通知一律寫入；Email 投遞狀態：{@code mandatory} → PENDING，
-     * 否則依收件人 {@code ORDER_AFFAIR} 偏好（關 → SKIPPED_PREFERENCE）。實際寄送由 C11 排程負責。
+     * 否則依收件人在 {@code cmd.category()}（預設 {@code ORDER_AFFAIR}，SD-TRUST CQ-2）的偏好（關 → SKIPPED_PREFERENCE）。
+     * 實際寄送由 C11 排程負責。
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID enqueue(NotificationCommand cmd) {
         NotificationTemplates.Rendered rendered = NotificationTemplates.render(cmd.type(), cmd.params());
-        boolean emailWanted = cmd.mandatory() || emailEnabled(cmd.recipientUserId(), CATEGORY_ORDER_AFFAIR);
+        boolean emailWanted = cmd.mandatory() || emailEnabled(cmd.recipientUserId(), cmd.category());
         Notification notification = Notification.builder()
                 .userId(cmd.recipientUserId())
                 .title(rendered.title())
                 .content(rendered.content())
-                .category(CATEGORY_ORDER_AFFAIR)
+                .category(cmd.category())
                 .linkUrl(cmd.linkPath())
                 .roleTarget(cmd.recipientRole())
                 .type(cmd.type())

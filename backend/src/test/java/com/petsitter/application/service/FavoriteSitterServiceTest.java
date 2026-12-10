@@ -41,6 +41,9 @@ class FavoriteSitterServiceTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
     private FavoriteSitterService favoriteSitterService;
 
     @Autowired
@@ -66,8 +69,10 @@ class FavoriteSitterServiceTest {
         ownerId = owner.getId();
         sitterId = sitter.getId();
 
-        profileRepository.save(Profile.builder()
-                .userId(sitterId).type("SITTER").displayName("收藏測試保母").isOpen(true).isVisible(true).build());
+        profileRepository.save(Profile.builder().userId(sitterId).type("SITTER").build());
+        // SD-SUPPLY §8.4：公開與名稱改存 sitter_public_profiles
+        jdbc.update("INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, '收藏測試保母', 'PUBLIC')",
+                UUID.randomUUID(), sitterId);
     }
 
     @Test
@@ -96,9 +101,7 @@ class FavoriteSitterServiceTest {
     void should_MarkHidden_When_SitterClosedOrInvisible() {
         favoriteSitterService.addFavorite(ownerId, sitterId);
 
-        Profile profile = profileRepository.findByUserIdAndType(sitterId, "SITTER").orElseThrow();
-        profile.setOpen(false);
-        profileRepository.save(profile);
+        jdbc.update("UPDATE sitter_public_profiles SET visibility = 'HIDDEN' WHERE sitter_id = ?", sitterId);
 
         List<FavoriteSitterDto> favorites = favoriteSitterService.listFavorites(ownerId);
         assertThat(favorites.get(0).isHidden()).isTrue();

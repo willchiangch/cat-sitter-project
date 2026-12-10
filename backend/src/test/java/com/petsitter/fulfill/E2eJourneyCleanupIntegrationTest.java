@@ -69,13 +69,30 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
                 UUID.randomUUID(), realAdmin, orderA);
 
         // ---- 未重建模組（過渡 SQL 範圍）
-        jdbc.update("INSERT INTO kyc_records (id, sitter_id, id_card_front_key, selfie_key, status) VALUES (?, ?, ?, ?, 'APPROVED')",
-                UUID.randomUUID(), sitter, put("kyc/" + sitter + "/front"), put("kyc/" + sitter + "/selfie"));
+        // SD-TRUST：KYC 紀錄 / 認證狀態 / 稽核（審核者為測試 ADMIN）與證件物件，另有一個 kyc/{sitterId}/ 前綴下的孤兒物件
+        UUID kycRecord = UUID.randomUUID();
+        String kycFront = put("kyc/" + sitter + "/" + kycRecord + "/id-card-front.jpg");
+        String kycSelfie = put("kyc/" + sitter + "/" + kycRecord + "/selfie.png");
+        String kycOrphan = put("kyc/" + sitter + "/" + UUID.randomUUID() + "/selfie.png");
+        jdbc.update("INSERT INTO kyc_records (id, sitter_id, id_card_front_key, selfie_key, status, reviewed_by, reviewed_at) "
+                + "VALUES (?, ?, ?, ?, 'APPROVED', ?, now())", kycRecord, sitter, kycFront, kycSelfie, admin);
+        jdbc.update("UPDATE kyc_standings SET latest_record_id = ? WHERE sitter_id = ?", kycRecord, sitter);
+        jdbc.update("INSERT INTO kyc_audit_logs (sitter_id, record_id, action, operator_type, operator_user_id, created_at) "
+                + "VALUES (?, ?, 'KYC_APPROVED', 'USER', ?, now())", sitter, kycRecord, admin);
         jdbc.update("UPDATE pets SET photo_url = ? WHERE id = ?", put("pet-avatars/" + petA), petA);
-        UUID sitterProfile = jdbc.queryForObject("SELECT id FROM profiles WHERE user_id = ? AND type = 'SITTER'", UUID.class, sitter);
-        jdbc.update("UPDATE profiles SET avatar_url = ? WHERE id = ?", put("avatars/" + sitter), sitterProfile);
-        jdbc.update("INSERT INTO sitter_tags (id, profile_id, tag) VALUES (?, ?, '貓')", UUID.randomUUID(), sitterProfile);
-        jdbc.update("INSERT INTO sitter_service_areas (id, profile_id, city, district) VALUES (?, ?, '台北市', '大安區')", UUID.randomUUID(), sitterProfile);
+        // SD-SUPPLY：公開檔案（頭像在公開 bucket、標籤、區域）、測試 ADMIN 建立的敏感詞與其稽核
+        String avatarKey = "avatars/" + sitter + "/" + UUID.randomUUID() + ".jpg";
+        publicStorage.put(avatarKey, new byte[]{1}, "image/jpeg");
+        publicStorage.put("avatars/" + sitter + "/" + UUID.randomUUID() + ".jpg", new byte[]{2}, "image/jpeg");
+        UUID spp = jdbc.queryForObject("SELECT id FROM sitter_public_profiles WHERE sitter_id = ?", UUID.class, sitter);
+        jdbc.update("UPDATE sitter_public_profiles SET avatar_object_key = ? WHERE id = ?", avatarKey, spp);
+        jdbc.update("INSERT INTO sitter_profile_tags (id, profile_id, sort_order, tag) VALUES (?, ?, 0, '貓')", UUID.randomUUID(), spp);
+        jdbc.update("INSERT INTO sitter_profile_service_areas (id, profile_id, sort_order, city, district) VALUES (?, ?, 0, '臺北市', '大安區')",
+                UUID.randomUUID(), spp);
+        UUID kw = UUID.randomUUID();
+        jdbc.update("INSERT INTO forbidden_keywords (id, keyword, created_by) VALUES (?, '測試詞', ?)", kw, admin);
+        jdbc.update("INSERT INTO forbidden_keyword_audits (id, action, keyword_id, keyword, operator_user_id) "
+                + "VALUES (?, 'FORBIDDEN_KEYWORD_ADDED', ?, '測試詞', ?)", UUID.randomUUID(), kw, admin);
         jdbc.update("INSERT INTO care_media (id, sitter_id, owner_id, caption, media_url, media_type) VALUES (?, ?, ?, 'c', ?, 'IMAGE')",
                 UUID.randomUUID(), sitter, owner, put("care_media/" + UUID.randomUUID()));
         UUID note = UUID.randomUUID();
@@ -112,7 +129,11 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
         expectedKeys.addAll(jdbc.queryForList("SELECT proof_object_key FROM payment_submissions", String.class));
         expectedKeys.addAll(jdbc.queryForList("SELECT object_key FROM care_log_media_uploads", String.class));
         expectedKeys.addAll(jdbc.queryForList("SELECT object_key FROM service_report_media", String.class));
-        expectedKeys.addAll(List.of("kyc/" + sitter + "/front", "kyc/" + sitter + "/selfie", "pet-avatars/" + petA, "avatars/" + sitter));
+        expectedKeys.add("pet-avatars/" + petA);
+        List<String> kycKeys = List.of(kycFront, kycSelfie, kycOrphan);
+        for (String k : kycKeys) {
+            assertThat(storage.exists(k)).as("precondition kyc object " + k).isTrue();
+        }
         expectedKeys.addAll(jdbc.queryForList("SELECT media_url FROM care_media", String.class));
         for (String k : expectedKeys) {
             assertThat(storage.exists(k)).as("precondition object " + k).isTrue();
@@ -139,7 +160,12 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
         for (String k : expectedKeys) {
             assertThat(storage.exists(k)).as("object " + k).isFalse();
         }
+        for (String k : kycKeys) {
+            assertThat(storage.exists(k)).as("kyc object " + k).isFalse();
+        }
+        assertThat(publicStorage.keys("avatars/" + sitter + "/")).as("avatars prefix").isEmpty();
         assertThat(storage.ioInsideTransaction().subList(ioBefore, storage.ioInsideTransaction().size())).isEmpty();
+        assertThat(publicStorage.ioInsideTransaction).isEmpty();
         assertThat(storage.objectCount()).isZero();
 
         // 再跑一次：沒有測試帳號 → 0

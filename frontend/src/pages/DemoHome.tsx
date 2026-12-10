@@ -6,8 +6,7 @@ import { useRole, type Role } from '../contexts/useRole';
 const mockParams = {
   sitterId: '3d498178-14c0-4376-b81e-7fb02e615dda',
   ownerId: '1031efbc-583a-4062-9a35-15706a3384c6',
-  orderId: 'a1023000-0000-0000-0000-000000000000',
-  kycRecordId: 'a1023000-0000-0000-0000-000000000000'
+  orderId: 'a1023000-0000-0000-0000-000000000000'
 };
 
 // 每個入口按鈕實際可用的角色 (依後端 @PreAuthorize / 頁面設計對照)，
@@ -204,9 +203,9 @@ const quickEntries: DemoEntry[] = [
   },
   {
     key: 'admin-kyc-detail',
-    label: '直接進入 KYC 審核詳情 (管理端)',
+    label: '直接進入保母認證詳情 (管理端)',
     roles: ['admin'],
-    to: `/admin/kyc/${mockParams.kycRecordId}`
+    to: `/admin/kyc/sitters/${mockParams.sitterId}`
   },
   {
     key: 'sitter-referral',
@@ -281,6 +280,7 @@ function DemoHome() {
         >
           <button
             className="btn-primary"
+            data-testid="btn-role-switch-sitter"
             onClick={() => switchTo('sitter')}
             aria-pressed={currentRole === 'sitter'}
             style={roleToggleStyle('sitter')}

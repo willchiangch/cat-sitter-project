@@ -68,3 +68,15 @@ export const SUB_STATUS_TONE: Record<string, StatusTone> = {
 
 export const subStatusTone = (s: string | null | undefined): StatusTone =>
   (s && SUB_STATUS_TONE[s]) || 'neutral';
+
+/** 保母認證狀態 → 色調（SD-TRUST §9.2；文字由 statusLabels.ts `kycStatusLabel` 決定） */
+export const KYC_STATUS_TONE: Record<string, StatusTone> = {
+  UNVERIFIED: 'neutral',
+  PENDING_REVIEW: 'info',
+  VERIFIED: 'success',
+  REJECTED: 'warning',
+  SUSPENDED: 'danger'
+};
+
+export const kycStatusTone = (s: string | null | undefined): StatusTone =>
+  (s && KYC_STATUS_TONE[s]) || 'neutral';

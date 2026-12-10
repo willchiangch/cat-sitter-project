@@ -17,7 +17,7 @@ public class AdvisoryLockService {
     private final JdbcTemplate jdbcTemplate;
 
     /** 單一 session 鎖的命名空間（pg_advisory_xact_lock(int, int) 的第一個參數）。 */
-    static final int USER_SESSION_LOCK_NAMESPACE = 7001;
+    static final int USER_SESSION_LOCK_NAMESPACE = AdvisoryLockKeys.USER_SESSION;
 
     /**
      * SD-000 單一 session：序列化同一使用者的「刪舊 refresh token → 建新 refresh token」（backlog F1）。

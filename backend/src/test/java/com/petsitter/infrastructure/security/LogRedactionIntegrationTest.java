@@ -74,4 +74,24 @@ class LogRedactionIntegrationTest extends SecurityIntegrationTestBase {
                 .doesNotContain(wrongSecret).doesNotContain("1234567890123").doesNotContain("王小明")
                 .doesNotContain("X-Goog-Signature=").doesNotContain(email);
     }
+
+    @Test
+    @DisplayName("SD-TRUST §10.1 K2 / K4 簽名後 log 不含簽名網址（X-Goog-Signature= 與整個 URL 皆不落 log）")
+    void kycSignedUrlsNotLogged(CapturedOutput output) throws Exception {
+        UUID s = fx.user("kyc-log-" + UUID.randomUUID() + "@test.com", "SITTER");
+        jdbc.update("INSERT INTO profiles (id, user_id, type) VALUES (?, ?, 'SITTER')", UUID.randomUUID(), s);
+        String token = bearer(s, "SITTER");
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2};
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/sitter/kyc/submissions")
+                .file(new org.springframework.mock.web.MockMultipartFile("idCardFront", "a.jpg", "image/jpeg", jpeg))
+                .file(new org.springframework.mock.web.MockMultipartFile("selfie", "b.png", "image/png", PNG))
+                .header("Authorization", token).header("Idempotency-Key", UUID.randomUUID().toString()));
+        JsonNode me = json.readTree(mvc.perform(getAs("/api/sitter/kyc/me", token)).andReturn().getResponse().getContentAsString());
+        String url = me.get("latestRecord").get("files").get("idCardFront").get("url").asString();
+        JsonNode adm = json.readTree(mvc.perform(getAs("/api/admin/kyc/sitters/{s}", bearer(admin, "ADMIN"), s)).andReturn()
+                .getResponse().getContentAsString());
+        String adminUrl = adm.get("latestRecord").get("files").get("selfie").get("url").asString();
+        String out = output.getOut();
+        assertThat(out).doesNotContain(url).doesNotContain(adminUrl).doesNotContain("X-Goog-Signature=");
+    }
 }

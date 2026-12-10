@@ -12,7 +12,14 @@ import {
   mockSessionApis,
   unsignedJwt
 } from './support/mockSession';
-import { apiPath, errorReply, mockApi, ok, type MockCalls } from './support/mockApi';
+import {
+  apiPath,
+  buildSitterPublicProfile,
+  errorReply,
+  mockApi,
+  ok,
+  type MockCalls
+} from './support/mockApi';
 import {
   MOCK_SERVER_TIME,
   addDaysYmd,
@@ -117,20 +124,9 @@ async function mockBookingPage(
     e31.push({ authorization });
     return ok(opts.ctx(!!authorization));
   });
-  await mockApi(
-    page,
-    'GET',
-    `/api/sitter/profile/${SITTER_ID}`,
-    ok({
-      gated: false,
-      sitterId: SITTER_ID,
-      displayName: '王保母',
-      avatarUrl: '',
-      bio: '',
-      tags: [],
-      serviceAreas: [],
-      isOpen: true
-    })
+  // 頁首 SP5（SD-SUPPLY §6.3）與 E31 同一個 bookability：受限時只回 sitterId / bookability
+  await mockApi(page, 'GET', apiPath.sitterPublicProfile(SITTER_ID), (req) =>
+    ok(buildSitterPublicProfile(SITTER_ID, opts.ctx(!!req.headers()['authorization']).bookability))
   );
   await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
   await mockApi(page, 'GET', '/api/pets', ok({ data: opts.pets ?? [PET_A, PET_B, PET_C] }));
@@ -347,7 +343,7 @@ test.describe('TS-005 §2.1 預約頁可預約判斷與門禁畫面', () => {
     await mockDemoSession(page, 'client');
     const randomId = 'f0000000-0000-4000-8000-00000000beef';
     await mockApi(page, 'GET', apiPath.bookingContext(randomId), errorReply(404, 'NOT_FOUND'));
-    await mockApi(page, 'GET', `/api/sitter/profile/${randomId}`, errorReply(404, 'NOT_FOUND'));
+    await mockApi(page, 'GET', apiPath.sitterPublicProfile(randomId), errorReply(404, 'NOT_FOUND'));
     await mockApi(page, 'GET', '/api/owner/favorites', ok([]));
     await mockApi(page, 'GET', '/api/pets', ok({ data: [PET_A] }));
     await step('PB-E02 開不存在保母的預約頁：顯示「找不到此保母」', page, async () => {

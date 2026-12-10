@@ -33,10 +33,13 @@ public abstract class FulfillIntegrationTestBase extends OrderIntegrationTestBas
 
     @Autowired
     protected FakeMediaStorageService storage;
+    @Autowired
+    protected testsupport.supply.FakePublicObjectStorage publicStorage;
 
     @BeforeEach
     void fulfillSetUp() {
         storage.reset();
+        publicStorage.reset();
     }
 
     // ------------------------------------------------------------------ 時間

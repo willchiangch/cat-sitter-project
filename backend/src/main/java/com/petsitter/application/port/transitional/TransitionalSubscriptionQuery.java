@@ -2,7 +2,7 @@ package com.petsitter.application.port.transitional;
 
 import com.petsitter.application.port.SubscriptionQuery;
 import com.petsitter.domain.model.Subscription;
-import com.petsitter.domain.repository.ProfileRepository;
+import com.petsitter.application.port.SitterStandingQuery;
 import com.petsitter.domain.repository.SubscriptionRepository;
 import com.petsitter.infrastructure.security.gating.PlanTier;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +17,8 @@ import java.util.UUID;
 
 /**
  * SD-BILLING 未重建前的過渡實作：等級取 {@code subscriptions.plan_tier}（無訂閱 = FREE）；
- * 鎖定 = 到期日（Asia/Taipei）隔天 00:00 起，或 ADMIN 停權（{@code profiles.kyc_status = SUSPENDED}，PRD-005 BR-10）。
+ * 鎖定 = 到期日（Asia/Taipei）隔天 00:00 起，或 ADMIN 停權（{@link SitterStandingQuery#get}{@code .suspended()}，PRD-005 BR-10；
+ * SD-TRUST §8.5 M6）。
  */
 @Component
 @RequiredArgsConstructor
@@ -26,7 +27,7 @@ public class TransitionalSubscriptionQuery implements SubscriptionQuery {
     static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
 
     private final SubscriptionRepository subscriptionRepository;
-    private final ProfileRepository profileRepository;
+    private final SitterStandingQuery sitterStandingQuery;
     private final Clock clock;
 
     @Override
@@ -40,8 +41,7 @@ public class TransitionalSubscriptionQuery implements SubscriptionQuery {
                     .atStartOfDay(TAIPEI).toOffsetDateTime();
             expired = !OffsetDateTime.now(clock).isBefore(lockAt);
         }
-        boolean suspended = profileRepository.findByUserIdAndType(sitterId, "SITTER")
-                .map(p -> "SUSPENDED".equals(p.getKycStatus())).orElse(false);
+        boolean suspended = sitterStandingQuery.get(sitterId).suspended();
         return new SubscriptionStatus(tier, expired || suspended);
     }
 }

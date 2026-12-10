@@ -38,7 +38,7 @@ class KycTrustScoreTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
-    private KycService kycService;
+    private LegacyTrustScoreService kycService;
 
     @Autowired
     private UserRepository userRepository;
@@ -66,7 +66,7 @@ class KycTrustScoreTest {
         adminId = admin.getId();
 
         profileRepository.save(Profile.builder()
-                .userId(sitterId).type("SITTER").trustScore(100).kycStatus("VERIFIED").build());
+                .userId(sitterId).type("SITTER").trustScore(100).build());
     }
 
     @Test
@@ -82,8 +82,12 @@ class KycTrustScoreTest {
     @Test
     @DisplayName("異動原因為空時應拒絕")
     void should_RejectAdjustTrustScore_When_ReasonBlank() {
-        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+        com.petsitter.application.exception.LegacyBusinessException e = org.junit.jupiter.api.Assertions.assertThrows(
+                com.petsitter.application.exception.LegacyBusinessException.class,
                 () -> kycService.adjustTrustScore(sitterId, adminId, -10, "  ", UUID.randomUUID().toString()));
+        // SD-TRUST M12：搬家後行為不變（400 MSG_DATA_INVALID_INPUT）
+        assertThat(e.getStatus().value()).isEqualTo(400);
+        assertThat(e.getError()).isEqualTo("MSG_DATA_INVALID_INPUT");
     }
 
     @Test

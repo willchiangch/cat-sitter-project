@@ -54,6 +54,11 @@ public abstract class AbstractModuleExceptionHandler {
                 ConstraintError mapped = c.constraintName() == null ? null
                         : uniqueViolationMappings().get(c.constraintName());
                 if (mapped != null) {
+                    if (mapped.status().is5xxServerError()) {
+                        // 對映為 500 的約束（例 SD-SUPPLY §6.4 子表唯一約束）屬程式錯誤：記 ERROR（只記分類 / SQLSTATE / 約束名，不含資料值）
+                        log.error("unique violation mapped to {}: {}", mapped.code(), PersistenceErrorClassifier.describe(c),
+                                PersistenceErrorClassifier.sanitized(ex));
+                    }
                     return ApiErrors.of(mapped.status(), mapped.code(), mapped.message());
                 }
                 log.warn("unique violation mapped to ORDER_BUSY: {}", PersistenceErrorClassifier.describe(c));

@@ -49,7 +49,7 @@ class EndpointAccessRuleArchTest {
             "GET /api/sitters/*/plans",
             "GET /api/sitters/*/questions",
             "GET /api/sitters/*/booking-context",
-            "GET /api/sitter/profile/*",
+            "GET /api/sitters/*/profile",
             "POST /api/auth/login",
             "POST /api/auth/register",
             "POST /api/auth/register/verify-otp",
@@ -64,15 +64,16 @@ class EndpointAccessRuleArchTest {
             "GET /actuator/health",
             "any /error",
             "PUT /local-storage/**|LOCAL_ONLY",
+            "GET /local-media/public/**|LOCAL_ONLY",
             "GET /swagger-ui/**,/swagger-ui.html,/v3/api-docs/**|NON_PROD");
 
     @Test
-    @DisplayName("§3.4.1 AnonymousEndpoints 與文件表一致（20 條，含 profile 範圍）")
+    @DisplayName("§3.4.1 AnonymousEndpoints 與文件表一致（21 條，含 profile 範圍；2026-12-10 SD-SUPPLY R-3）")
     void whitelistMatchesSpec() {
         Set<String> actual = AnonymousEndpoints.ENTRIES.stream().map(e -> (e.method() == null ? "any" : e.method().name()) + " "
                 + String.join(",", e.patterns()) + (e.scope() == AnonymousEndpoints.Scope.ALL ? "" : "|" + e.scope().name()))
                 .collect(Collectors.toSet());
-        assertThat(AnonymousEndpoints.ENTRIES).hasSize(20);
+        assertThat(AnonymousEndpoints.ENTRIES).hasSize(21);
         assertThat(actual).isEqualTo(SPEC_TABLE);
     }
 

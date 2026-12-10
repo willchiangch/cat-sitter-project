@@ -1,8 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { createHash, randomBytes, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
-import { deflateSync } from 'zlib';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
 import type { ApiErrorBody } from '../../src/api/apiError';
@@ -52,8 +51,30 @@ import type {
   VisitDetail,
   VisitList
 } from '../../src/api/fulfillApi';
+import type {
+  AdminKycSitterDetail,
+  KycPage,
+  KycStatus,
+  KycSubmitResult,
+  KycTransitionResult,
+  PendingKycItem,
+  SitterKycMe,
+  SitterKycSummary
+} from '../../src/api/kycApi';
+import type {
+  ForbiddenKeyword,
+  ForbiddenKeywordPage,
+  ProfileVisibility,
+  PublicSitterProfile,
+  SelfProfileView,
+  ServiceAreaCatalog
+} from '../../src/api/publicProfileApi';
 import { apiStep } from '../support/evidence';
+import { type FilePart, kycFixture, makeNoisePng } from '../support/imageFixtures';
 import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
+
+export { makeNoisePng, kycFixture, profileFixture, sha256 } from '../support/imageFixtures';
+export type { FilePart, KycFixtureName, ProfileFixtureName } from '../support/imageFixtures';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -230,34 +251,11 @@ export async function login(
   };
 }
 
-/**
- * provision + login。新寫法傳 options 物件；舊寫法 `(request, scenario, role, fullName)` 保留給尚未改寫的
- * TS-JOURNEY-01 / 05 spec。
- */
+/** provision + login（ADMIN 優先為 currentRole，其次 roles[0]） */
 export async function provisionAndLogin(
   request: APIRequestContext,
   opts: ProvisionOptions
-): Promise<TestAccount>;
-export async function provisionAndLogin(
-  request: APIRequestContext,
-  scenario: string,
-  role: AccountRole,
-  fullName: string
-): Promise<TestAccount>;
-export async function provisionAndLogin(
-  request: APIRequestContext,
-  optsOrScenario: ProvisionOptions | string,
-  role?: AccountRole,
-  fullName?: string
 ): Promise<TestAccount> {
-  const opts: ProvisionOptions =
-    typeof optsOrScenario === 'string'
-      ? {
-          alias: `journey-${optsOrScenario}-${(role ?? 'OWNER').toLowerCase()}`,
-          roles: [role ?? 'OWNER'],
-          displayName: fullName ?? optsOrScenario
-        }
-      : optsOrScenario;
   const created = await provisionAccount(request, opts);
   const primary: AccountRole = opts.roles.includes('ADMIN') ? 'ADMIN' : opts.roles[0];
   return login(request, created.email, created.password, {
@@ -285,13 +283,6 @@ export async function switchRole(
     accessToken: body.accessToken,
     refreshToken: body.refreshToken ?? account.refreshToken
   };
-}
-
-/**
- * @deprecated 只給尚未改寫的 TS-JOURNEY-01 / 05（KYC 審核）。新 TS 一律 `provisionAndLogin({ roles: ['ADMIN'] })`。
- */
-export async function loginAsSeedAdmin(request: APIRequestContext): Promise<TestAccount> {
-  return login(request, 'admin@test.com', 'password', { role: 'ADMIN', displayName: 'admin' });
 }
 
 export function apiAuthed(account: TestAccount): Record<string, string> {
@@ -387,9 +378,14 @@ export interface SitterSetupInput {
   tier?: 'FREE' | 'BASIC' | 'PRO' | 'ULTIMATE';
   /** ISO instant */
   subscriptionExpiresAt?: string;
+  /** true = SUSPENDED（原因固定「E2E 測試停權」）；false 且未帶 kycStatus = VERIFIED（SD-TRUST §6.4） */
   suspended?: boolean;
-  kycStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  /** 只寫 kyc_standings，不建紀錄（PENDING_REVIEW / REJECTED 無 latestRecord，SD-TRUST 決策 13） */
+  kycStatus?: 'UNVERIFIED' | 'PENDING_REVIEW' | 'VERIFIED' | 'REJECTED';
+  /** true 時名稱未儲存者以 publicDisplayName 或帳號名稱補上再設 PUBLIC；false = HIDDEN（SD-SUPPLY §10.2） */
   profileVisible?: boolean;
+  /** 直接寫公開顯示名稱（不做敏感詞檢查，SD-SUPPLY §10.2） */
+  publicDisplayName?: string;
   payoutAccount?: PayoutAccountInput;
   /** true = 清除收款帳號（JSON null 無法表達「刪除」，後端以此旗標處理） */
   clearPayoutAccount?: boolean;
@@ -741,6 +737,8 @@ export interface ApiResult<T = unknown> {
   retryAfter?: string;
   /** 本次送出的 Idempotency-Key（冪等端點才有；回放測試用同一把重送） */
   idempotencyKey?: string;
+  /** 原始回應 body 字串（「原始 body 字串不含…」類斷言用） */
+  raw: string;
 }
 
 /** 2xx 取 body，否則丟出帶 status / code 的錯誤（前置步驟用） */
@@ -823,7 +821,8 @@ async function send<T>(
         ? (parsed as ApiErrorBody)
         : { message: String(parsed ?? '') },
     retryAfter: res.headers()['retry-after'],
-    idempotencyKey: key
+    idempotencyKey: key,
+    raw: text
   };
 }
 
@@ -1852,7 +1851,7 @@ export interface AnonymousTracker {
 
 /**
  * C1 迴歸（X2）：匿名頁面不得在背景登入 / 換發，公開 API 不得帶 Authorization。
- * 匿名預約頁打 E31（`/api/sitters/{id}/booking-context`）、公開檔案頁打 `/api/sitter/profile/{id}`。
+ * 匿名預約頁打 E31（`/api/sitters/{id}/booking-context`）與 SP5（`/api/sitters/{id}/profile`，SD-SUPPLY）。
  */
 export function trackLoginRequests(page: Page): AnonymousTracker {
   const tracker: AnonymousTracker = {
@@ -2012,51 +2011,6 @@ export function guardTaipeiMidnight(serverTime: string) {
   );
 }
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
-}
-
-/**
- * spec 自產測試圖（TS-JOURNEY-02 §1.2「帶正確 magic bytes 的 PNG，不放 repo」）：RGB 雜訊圖，
- * 雜訊幾乎無法壓縮，檔案大小 ≈ width × height × 3（260² ≈ 200 KB、410² ≈ 500 KB）。
- */
-export function makeNoisePng(width: number, height: number): Buffer {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type RGB
-  const raw = randomBytes((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) raw[y * (width * 3 + 1)] = 0; // filter: none
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', deflateSync(raw)),
-    pngChunk('IEND', Buffer.alloc(0))
-  ]);
-}
-
 /** multipart / setInputFiles 用的 PNG（預設約 200 KB） */
 export const pngUpload = (name = 'proof.png', side = 260) => ({
   name,
@@ -2157,4 +2111,863 @@ export async function listMyNotifications(
   if (!res.ok()) throw new Error(`notifications ${res.status()}: ${await res.text()}`);
   const body = (await res.json()) as { data?: { content?: NotificationItem[] } };
   return body.data?.content ?? [];
+}
+
+/** 收件者自己的站內通知總數（N1 `totalElements`，TS-017 / TS-JOURNEY-05 `NCOUNT(U)`） */
+export async function countMyNotifications(
+  request: APIRequestContext,
+  account: TestAccount,
+  role: 'OWNER' | 'SITTER'
+): Promise<number> {
+  const res = await request.get(`/api/notifications?page=0&size=1&role=${role}`, {
+    headers: apiAuthed(account)
+  });
+  if (!res.ok()) throw new Error(`notifications ${res.status()}: ${await res.text()}`);
+  const body = (await res.json()) as { data?: { totalElements?: number } };
+  return body.data?.totalElements ?? 0;
+}
+
+/**
+ * 「步驟前後新增的通知」：以通知 id 比對快照（N1 第 0 頁 50 筆，測試帳號通知遠少於 50 則），
+ * 輪詢到新增數 ≥ expectAtLeast（通知於交易內 enqueue，但跨實例讀取有不一致視窗）。
+ */
+export async function newNotificationsSince(
+  request: APIRequestContext,
+  account: TestAccount,
+  role: 'OWNER' | 'SITTER',
+  beforeIds: string[],
+  expectAtLeast = 0
+): Promise<NotificationItem[]> {
+  const fresh = async () =>
+    (await listMyNotifications(request, account, role)).filter((n) => !beforeIds.includes(n.id));
+  if (expectAtLeast === 0) return fresh();
+  return pollUntil(fresh, (list) => list.length >= expectAtLeast);
+}
+
+export const notificationIds = async (
+  request: APIRequestContext,
+  account: TestAccount,
+  role: 'OWNER' | 'SITTER'
+): Promise<string[]> => (await listMyNotifications(request, account, role)).map((n) => n.id);
+
+// ============================================================================
+// 8. SD-TRUST（K1–K9、KT1–KT3、KC1 / KC2、C11 ?recipientUserId=）
+// ============================================================================
+
+/** PRD-014 所有可關閉的 Email 偏好類別一律關（TS-017 §1.1 S-ap / S-sm `emailPreferences`） */
+export const ALL_EMAIL_PREFERENCES_OFF: Record<string, boolean> = {
+  ORDER_AFFAIR: false,
+  ACCOUNT_AUTH: false,
+  SUBSCRIPTION_MAINTENANCE: false,
+  SERVICE_RECORD: false,
+  REFERRAL: false
+};
+
+const KYC_SUBMIT_PATH = '/api/sitter/kyc/submissions';
+
+/**
+ * SD-TRUST K1–K9（不丟錯；account 省略 = 不帶 token）。
+ * K1 的 key：省略（undefined）= 自動產生新 UUID；`null` = 不帶 `Idempotency-Key` 標頭（KY-05、KY-13）。
+ */
+export const kycApi = {
+  /** K1 `POST /api/sitter/kyc/submissions`（multipart `idCardFront`、`selfie`；缺哪個 part 就不給） */
+  submit: (
+    r: APIRequestContext,
+    a: TestAccount | undefined,
+    parts: { idCardFront?: FilePart; selfie?: FilePart },
+    key?: string | null
+  ) =>
+    send<KycSubmitResult>(r, 'POST', KYC_SUBMIT_PATH, {
+      account: a,
+      idempotencyKey: key === null ? undefined : (key ?? true),
+      multipart: {
+        ...(parts.idCardFront ? { idCardFront: parts.idCardFront } : {}),
+        ...(parts.selfie ? { selfie: parts.selfie } : {})
+      }
+    }),
+  /** K1 原文重送（KY-03：畫面攔截到的 multipart body 與 Content-Type 原樣回放，不重新組 multipart） */
+  submitRaw: (
+    r: APIRequestContext,
+    a: TestAccount,
+    body: Buffer,
+    contentType: string,
+    key: string
+  ) =>
+    send<KycSubmitResult>(r, 'POST', KYC_SUBMIT_PATH, {
+      account: a,
+      idempotencyKey: key,
+      headers: { 'Content-Type': contentType },
+      data: body
+    }),
+  /** K2 `GET /api/sitter/kyc/me`（query 給多帶參數的越權測試，KY-43） */
+  me: (r: APIRequestContext, a?: TestAccount, query?: Record<string, string>) =>
+    send<SitterKycMe>(
+      r,
+      'GET',
+      `/api/sitter/kyc/me${query ? `?${new URLSearchParams(query)}` : ''}`,
+      { account: a }
+    ),
+  /** K9 `GET /api/sitter/kyc/summary` */
+  summary: (r: APIRequestContext, a?: TestAccount) =>
+    send<SitterKycSummary>(r, 'GET', '/api/sitter/kyc/summary', { account: a }),
+  /** K3 `GET /api/admin/kyc/pending?page=&size=`（params 省略 = 不帶 query） */
+  pending: (r: APIRequestContext, a?: TestAccount, params?: { page?: number; size?: number }) => {
+    const q = new URLSearchParams(
+      Object.entries(params ?? {})
+        .filter(([, v]) => v !== undefined)
+        .map(([key, val]) => [key, String(val)])
+    ).toString();
+    return send<KycPage<PendingKycItem>>(r, 'GET', `/api/admin/kyc/pending${q ? `?${q}` : ''}`, {
+      account: a
+    });
+  },
+  /** K4 `GET /api/admin/kyc/sitters/{sitterId}` */
+  sitter: (r: APIRequestContext, a: TestAccount | undefined, sitterId: string) =>
+    send<AdminKycSitterDetail>(r, 'GET', `/api/admin/kyc/sitters/${enc(sitterId)}`, {
+      account: a
+    }),
+  /** K5（無 body、不收 Idempotency-Key） */
+  approve: (r: APIRequestContext, a: TestAccount | undefined, recordId: string) =>
+    send<KycTransitionResult>(r, 'POST', `/api/admin/kyc/records/${enc(recordId)}/approve`, {
+      account: a
+    }),
+  /** K6（body 原樣送，測缺欄位時給 `{}`） */
+  reject: (r: APIRequestContext, a: TestAccount | undefined, recordId: string, body: unknown) =>
+    send<KycTransitionResult>(r, 'POST', `/api/admin/kyc/records/${enc(recordId)}/reject`, {
+      account: a,
+      data: body
+    }),
+  /** K7 */
+  suspend: (r: APIRequestContext, a: TestAccount | undefined, sitterId: string, body: unknown) =>
+    send<KycTransitionResult>(r, 'POST', `/api/admin/kyc/sitters/${enc(sitterId)}/suspend`, {
+      account: a,
+      data: body
+    }),
+  /** K8（欄位 `unsuspendReason`） */
+  unsuspend: (r: APIRequestContext, a: TestAccount | undefined, sitterId: string, body: unknown) =>
+    send<KycTransitionResult>(r, 'POST', `/api/admin/kyc/sitters/${enc(sitterId)}/unsuspend`, {
+      account: a,
+      data: body
+    })
+};
+
+/** SD-TRUST §6.2 已刪除的舊端點（帶有效 token 一律 404 `NOT_FOUND`，KY-14） */
+export const REMOVED_KYC_ENDPOINTS: { method: 'GET' | 'POST' | 'PUT'; path: string }[] = [
+  { method: 'PUT', path: '/api/sitter/kyc/open' },
+  { method: 'GET', path: '/api/sitter/kyc/open' },
+  { method: 'GET', path: '/api/sitter/kyc/status' },
+  { method: 'POST', path: '/api/sitter/kyc' }
+];
+
+/** 任意方法 / 路徑（舊端點 404 檢查用） */
+export const rawApi = (
+  r: APIRequestContext,
+  a: TestAccount | undefined,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  data?: unknown
+) => send<unknown>(r, method, path, { account: a, data });
+
+/** TS-017 §1.2 `SUBMIT(S, key?)`：API 送 `jpg-ok` + `png-ok`（可換檔），201 才回，含本次 key */
+export async function kycSubmit(
+  request: APIRequestContext,
+  sitter: TestAccount,
+  opts: { key?: string; idCardFront?: FilePart; selfie?: FilePart } = {}
+): Promise<KycSubmitResult & { idempotencyKey: string }> {
+  const res = await kycApi.submit(
+    request,
+    sitter,
+    {
+      idCardFront: opts.idCardFront ?? kycFixture('jpg-ok'),
+      selfie: opts.selfie ?? kycFixture('png-ok')
+    },
+    opts.key
+  );
+  const body = unwrap(res, `K1 SUBMIT ${sitter.email}`);
+  return { ...body, idempotencyKey: res.idempotencyKey ?? '' };
+}
+
+/** K4 取最新 recordId（TS-017 §1.2「取 latestRecord.recordId」） */
+export async function kycLatestRecordId(
+  request: APIRequestContext,
+  admin: TestAccount,
+  sitterId: string
+): Promise<string> {
+  const detail = unwrap(await kycApi.sitter(request, admin, sitterId), 'K4');
+  const id = detail.latestRecord?.recordId;
+  if (!id) throw new Error(`K4 ${sitterId} 沒有 latestRecord`);
+  return id;
+}
+
+/** `APPROVE(S)`：K4 → K5 */
+export async function kycApprove(
+  request: APIRequestContext,
+  admin: TestAccount,
+  sitterId: string
+): Promise<KycTransitionResult & { recordId: string }> {
+  const recordId = await kycLatestRecordId(request, admin, sitterId);
+  const body = unwrap(await kycApi.approve(request, admin, recordId), 'K5 APPROVE');
+  return { ...body, recordId };
+}
+
+/** `REJECT(S, reason)`：K4 → K6 */
+export async function kycReject(
+  request: APIRequestContext,
+  admin: TestAccount,
+  sitterId: string,
+  rejectReason: string
+): Promise<KycTransitionResult & { recordId: string }> {
+  const recordId = await kycLatestRecordId(request, admin, sitterId);
+  const body = unwrap(await kycApi.reject(request, admin, recordId, { rejectReason }), 'K6 REJECT');
+  return { ...body, recordId };
+}
+
+/** `SUSPEND(S, reason)`：K7 */
+export const kycSuspend = async (
+  request: APIRequestContext,
+  admin: TestAccount,
+  sitterId: string,
+  suspendReason: string
+) => unwrap(await kycApi.suspend(request, admin, sitterId, { suspendReason }), 'K7 SUSPEND');
+
+/** `UNSUSPEND(S, reason)`：K8 */
+export const kycUnsuspend = async (
+  request: APIRequestContext,
+  admin: TestAccount,
+  sitterId: string,
+  unsuspendReason: string
+) => unwrap(await kycApi.unsuspend(request, admin, sitterId, { unsuspendReason }), 'K8 UNSUSPEND');
+
+export interface KycInspectRecord {
+  recordId: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  submittedAt: string;
+  supersededAt?: string | null;
+  filesDeletedAt?: string | null;
+  rejectReason?: string | null;
+  reviewerUserId?: string | null;
+  reviewedAt?: string | null;
+  objectKeys: { idCardFront: string; selfie: string };
+  detectedFormats: { idCardFront?: string | null; selfie?: string | null };
+}
+
+export interface KycInspectAudit {
+  action: string;
+  /** userId 或 `SYSTEM` */
+  operator: string;
+  recordId?: string | null;
+  beforeStatus?: string | null;
+  afterStatus?: string | null;
+  reason?: string | null;
+  deletionCause?: string | null;
+  createdAt: string;
+}
+
+export interface KycInspectNotification {
+  notificationId: string;
+  type: string;
+  recipientUserId: string;
+  recipientRole: string;
+  mandatory: boolean;
+  emailStatus?: string;
+  linkPath?: string;
+  createdAt: string;
+}
+
+/** KT1 回應（SD-TRUST §6.4） */
+export interface KycInspection {
+  sitterId: string;
+  profileExists: boolean;
+  kycStatus: KycStatus;
+  suspendReason?: string | null;
+  accountClosedAt?: string | null;
+  records: KycInspectRecord[];
+  audits: KycInspectAudit[];
+  storageObjects: string[];
+  notifications: KycInspectNotification[];
+}
+
+/** KT1 `GET /api/internal/test-data/kyc/sitters/{sitterId}/inspect`（唯讀；已註銷的測試保母仍 200） */
+export async function inspectKyc(
+  request: APIRequestContext,
+  sitterId: string
+): Promise<KycInspection> {
+  const res = await request.get(`/api/internal/test-data/kyc/sitters/${enc(sitterId)}/inspect`, {
+    headers: internalHeaders()
+  });
+  if (!res.ok()) throw new Error(`KT1 inspect ${sitterId} ${res.status()}: ${await res.text()}`);
+  return (await res.json()) as KycInspection;
+}
+
+/** 輪詢 KT1 直到 predicate 成立（ADMIN 轉移後跨實例讀取、C11 後 emailStatus 更新） */
+export const awaitKycInspect = (
+  request: APIRequestContext,
+  sitterId: string,
+  predicate: (i: KycInspection) => boolean,
+  timeoutMs = 15000
+): Promise<KycInspection> => pollUntil(() => inspectKyc(request, sitterId), predicate, timeoutMs);
+
+/** 「計數基準」（TS-017 §0.1）：records / audits / storageObjects / notifications 數量與狀態快照 */
+export const kycCounts = (i: KycInspection) => ({
+  kycStatus: i.kycStatus,
+  records: i.records.length,
+  audits: i.audits.length,
+  storageObjects: i.storageObjects.length,
+  notifications: i.notifications.length
+});
+
+export const auditsOf = (i: KycInspection, action: string) =>
+  i.audits.filter((a) => a.action === action);
+
+export const kycNotificationsOf = (i: KycInspection, type: string) =>
+  i.notifications.filter((n) => n.type === type);
+
+/** KT2 `POST /kyc/records/{recordId}/shift-time`（`SUPERSEDED_AT` / `SUBMITTED_AT`，minutes 負值 = 提前；204） */
+export const shiftKycRecordTime = (
+  request: APIRequestContext,
+  recordId: string,
+  body: { target: 'SUPERSEDED_AT' | 'SUBMITTED_AT'; minutes: number }
+) =>
+  send<undefined>(
+    request,
+    'POST',
+    `/api/internal/test-data/kyc/records/${enc(recordId)}/shift-time`,
+    {
+      internal: true,
+      data: body
+    }
+  );
+
+/** KT3 `POST /api/internal/test-data/accounts/{userId}/close`（SD-IDENTITY 擁有、SD-TRUST 過渡實作；204） */
+export const closeTestAccount = (request: APIRequestContext, userId: string) =>
+  send<undefined>(request, 'POST', `/api/internal/test-data/accounts/${enc(userId)}/close`, {
+    internal: true
+  });
+
+/** KC1 證件保存期限排程 / KC2 KYC 孤兒物件排程，一律帶 `?sitterId=`（只處理該測試保母） */
+export const runKycCron = (request: APIRequestContext, job: 'KC1' | 'KC2', sitterId: string) =>
+  send<CronResult>(
+    request,
+    'POST',
+    `/api/internal/cron/${job === 'KC1' ? 'kyc/file-retention' : 'storage/kyc-orphans'}?sitterId=${enc(sitterId)}`,
+    { internal: true }
+  );
+
+/**
+ * TS-017 §1.2 `DISPATCH(U)`：C11 `?recipientUserId=`（SD-NOTIFY 過渡，SD-TRUST §7.2）。
+ * 讀 KT1 `notifications[].emailStatus` 前必須先對該收件者呼叫一次（未呼叫前為 PENDING）。
+ */
+export async function dispatchEmailsFor(
+  request: APIRequestContext,
+  recipientUserId: string
+): Promise<CronResult> {
+  return unwrap(
+    await send<CronResult>(
+      request,
+      'POST',
+      `/api/internal/cron/${CRON_JOBS.C11}?recipientUserId=${enc(recipientUserId)}`,
+      { internal: true }
+    ),
+    `C11 email-dispatch recipientUserId=${recipientUserId}`
+  );
+}
+
+/** 「不含網址」（TS-017 §0.1）：字串不含 `http`、`X-Goog-` */
+export function expectNoUrl(value: unknown, label: string) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null);
+  expect(text, `${label} 不應含網址`).not.toContain('http');
+  expect(text, `${label} 不應含簽名參數`).not.toContain('X-Goog-');
+}
+
+/** 簽名網址 → 物件鍵（`https://storage.googleapis.com/{bucket}/{objectKey}?…`） */
+export function objectKeyOfSignedUrl(url: string): string {
+  const parts = decodeURIComponent(new URL(url).pathname).split('/').filter(Boolean);
+  return parts.slice(1).join('/');
+}
+
+/** 證據用：簽名網址只留 path 與不敏感參數 */
+export const redactUrl = (src: string) => redactSignedUrl(src);
+
+/** 下載簽名網址（不帶任何憑證），回 status / content-type / SHA-256 / 開頭 bytes */
+export async function fetchSignedUrl(request: APIRequestContext, url: string) {
+  const res = await request.fetch(url, { method: 'GET', headers: {} });
+  const body = await res.body();
+  return {
+    status: res.status(),
+    contentType: res.headers()['content-type'],
+    sha256: createHash('sha256').update(body).digest('hex'),
+    head: body.subarray(0, 8).toString('hex'),
+    bytes: body.length
+  };
+}
+
+/** 畫面 `YYYY/MM/DD HH:mm`（Asia/Taipei，SD-TRUST §9.2） */
+export function tpeSlash(iso: string): string {
+  return tpe(iso).replace(/-/g, '/');
+}
+
+/** 字串長度以 Unicode code point 計（BR-5） */
+export const codePoints = (s: string) => [...s].length;
+
+/** `<img>` 已載入（naturalWidth > 0） */
+export async function expectImageLoaded(img: Locator) {
+  await expect(img).toBeVisible();
+  await expect
+    .poll(() =>
+      img.evaluate(
+        (el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0
+      )
+    )
+    .toBe(true);
+}
+
+export interface RawCall {
+  method: string;
+  path: string;
+  /** 原始 request body（multipart 含 boundary 與檔案 bytes） */
+  body: Buffer | null;
+  contentType: string | undefined;
+  idempotencyKey: string | undefined;
+  hasAuthorization: boolean;
+  status?: number;
+  responseBody?: unknown;
+}
+
+/**
+ * 保存頁面發出請求的「原文」（KY-02：K1 multipart 原文、Content-Type、Idempotency-Key），
+ * 與 trackApiCalls 不同的是 body 保留 bytes。回應非同步填入，斷言前先 expect.poll。
+ */
+export function trackRawRequests(page: Page, method: string, pathname: string): RawCall[] {
+  const calls: RawCall[] = [];
+  const byRequest = new Map<unknown, RawCall>();
+  page.on('request', (req) => {
+    if (req.method() !== method.toUpperCase()) return;
+    if (new URL(req.url()).pathname !== pathname) return;
+    const headers = req.headers();
+    const call: RawCall = {
+      method: req.method(),
+      path: pathname,
+      body: req.postDataBuffer(),
+      contentType: headers['content-type'],
+      idempotencyKey: headers['idempotency-key'],
+      hasAuthorization: !!headers['authorization']
+    };
+    calls.push(call);
+    byRequest.set(req, call);
+  });
+  page.on('response', async (res) => {
+    const call = byRequest.get(res.request());
+    if (!call) return;
+    call.status = res.status();
+    call.responseBody = await res.json().catch(() => undefined);
+  });
+  return calls;
+}
+
+/** multipart/form-data 原文 → part 名稱對應的 bytes（KY-02 取出 BYTES-F / BYTES-S） */
+export function parseMultipart(
+  body: Buffer,
+  contentType: string
+): Record<string, { filename?: string; contentType?: string; data: Buffer }> {
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+  if (!boundary) throw new Error(`Content-Type 沒有 boundary：${contentType}`);
+  const delimiter = Buffer.from(`--${boundary[1] ?? boundary[2]}`);
+  const parts: Record<string, { filename?: string; contentType?: string; data: Buffer }> = {};
+  let pos = body.indexOf(delimiter);
+  while (pos !== -1) {
+    const start = pos + delimiter.length;
+    if (body.subarray(start, start + 2).toString() === '--') break;
+    const next = body.indexOf(delimiter, start);
+    if (next === -1) break;
+    const chunk = body.subarray(start + 2, next - 2); // 去掉開頭 CRLF 與結尾 CRLF
+    const headerEnd = chunk.indexOf('\r\n\r\n');
+    const headerText = chunk.subarray(0, headerEnd).toString('utf8');
+    const name = /name="([^"]*)"/i.exec(headerText)?.[1];
+    if (name) {
+      parts[name] = {
+        filename: /filename="([^"]*)"/i.exec(headerText)?.[1],
+        contentType: /content-type:\s*([^\r\n]+)/i.exec(headerText)?.[1]?.trim(),
+        data: chunk.subarray(headerEnd + 4)
+      };
+    }
+    pos = next;
+  }
+  return parts;
+}
+
+/** 頁面內容（含 header）文字：「整頁不含…」斷言用 */
+export const pageText = (page: Page) => page.locator('body').innerText();
+
+// ============================================================================
+// 9. SD-SUPPLY（SP1–SP6、ST1）與 SD-003 現行方案端點
+// ============================================================================
+
+export interface SaveProfileBody {
+  displayName: string;
+  bio: string | null;
+  tags: string[];
+  serviceAreas: { city: string; district: string }[];
+}
+
+/** SD-SUPPLY SP1–SP6（不丟錯；SP5 / SP6 account 省略 = 匿名） */
+export const profileApi = {
+  /** SP1 `GET /api/sitter/profile` */
+  getSelf: (r: APIRequestContext, sitter: TestAccount | undefined) =>
+    send<SelfProfileView>(r, 'GET', '/api/sitter/profile', { account: sitter }),
+  /** SP2 `PUT /api/sitter/profile`（四鍵整筆覆寫；body 原樣送） */
+  save: (r: APIRequestContext, sitter: TestAccount | undefined, body: SaveProfileBody | unknown) =>
+    send<SelfProfileView>(r, 'PUT', '/api/sitter/profile', { account: sitter, data: body }),
+  /** SP3 `POST /api/sitter/profile/avatar`（part `file`） */
+  uploadAvatar: (r: APIRequestContext, sitter: TestAccount | undefined, file: FilePart) =>
+    send<SelfProfileView>(r, 'POST', '/api/sitter/profile/avatar', {
+      account: sitter,
+      multipart: { file }
+    }),
+  /** SP4 `PUT /api/sitter/profile/visibility` */
+  setVisibility: (
+    r: APIRequestContext,
+    sitter: TestAccount | undefined,
+    visibility: ProfileVisibility
+  ) =>
+    send<SelfProfileView>(r, 'PUT', '/api/sitter/profile/visibility', {
+      account: sitter,
+      data: { visibility }
+    }),
+  /** SP5 `GET /api/sitters/{sitterId}/profile`（匿名可讀） */
+  getPublic: (r: APIRequestContext, sitterId: string, viewer?: TestAccount) =>
+    send<PublicSitterProfile>(r, 'GET', `/api/sitters/${enc(sitterId)}/profile`, {
+      account: viewer
+    }),
+  /** SP6 `GET /api/service-areas` */
+  serviceAreas: (r: APIRequestContext, a: TestAccount) =>
+    send<ServiceAreaCatalog>(r, 'GET', '/api/service-areas', { account: a })
+};
+
+/** ST1 `GET /api/internal/test-data/sitters/{sitterId}/avatar-objects` */
+export async function avatarObjects(
+  request: APIRequestContext,
+  sitterId: string
+): Promise<{ objectKey: string; contentType: string; sizeBytes: number; createdAt: string }[]> {
+  const res = await request.get(`/api/internal/test-data/sitters/${enc(sitterId)}/avatar-objects`, {
+    headers: internalHeaders()
+  });
+  if (!res.ok()) throw new Error(`ST1 ${sitterId} ${res.status()}: ${await res.text()}`);
+  return ((await res.json()) as { objects?: [] }).objects ?? [];
+}
+
+/** SP1 → SP2 body 的四鍵（TS-JOURNEY-05「PF0 的四欄但 bio 改…」） */
+export const profileBodyOf = (
+  self: SelfProfileView,
+  override: Partial<SaveProfileBody> = {}
+): SaveProfileBody => ({
+  displayName: self.displayName ?? '',
+  bio: self.bio ?? null,
+  tags: self.tags,
+  serviceAreas: self.serviceAreas,
+  ...override
+});
+
+/** 「不含檔案內容」：SP5 鍵集合恰為 {sitterId, bookability}（SD-SUPPLY §6.3） */
+export function expectRestrictedProfile(profile: unknown, bookability: string) {
+  expect(Object.keys(profile as object).sort()).toEqual(['bookability', 'sitterId']);
+  expect((profile as { bookability: string }).bookability).toBe(bookability);
+}
+
+/** 「完整檔案」：SP5 與本人 SP1 的五欄相同（avatarUrl 皆不存在亦算相同），且無 isOpen / gated / visibility */
+export function expectFullProfile(publicProfile: PublicSitterProfile, self: SelfProfileView) {
+  const pick = (p: Partial<SelfProfileView>) => ({
+    displayName: p.displayName,
+    avatarUrl: p.avatarUrl,
+    bio: p.bio,
+    tags: p.tags,
+    serviceAreas: p.serviceAreas
+  });
+  expect(pick(publicProfile)).toEqual(pick(self));
+  for (const key of ['isOpen', 'gated', 'visibility']) {
+    expect(publicProfile, `SP5 不應有 ${key}`).not.toHaveProperty(key);
+  }
+}
+
+export interface SitterPlanBody {
+  name: string;
+  price: number;
+  durationMinutes: number;
+  defaultTasks: string[];
+  applicablePetTypes: string[];
+  isRestricted: boolean;
+}
+
+export interface SitterPlanRow extends SitterPlanBody {
+  id: string;
+  isActive: boolean;
+}
+
+/** SD-003 現行方案端點（舊包裝 `{ data }`；PRD-003 尚未重建） */
+export const sitterPlanApi = {
+  /** `POST /api/sitter/plans` */
+  create: (r: APIRequestContext, sitter: TestAccount, body: SitterPlanBody) =>
+    send<{ data: SitterPlanRow }>(r, 'POST', '/api/sitter/plans', { account: sitter, data: body }),
+  /** `GET /api/sitter/plans` */
+  list: (r: APIRequestContext, sitter: TestAccount) =>
+    send<{ data: SitterPlanRow[] }>(r, 'GET', '/api/sitter/plans', { account: sitter }),
+  /** `GET /api/sitters/{sitterId}/plans`（匿名可讀） */
+  listPublic: (r: APIRequestContext, sitterId: string) =>
+    send<{ data: SitterPlanRow[] }>(r, 'GET', `/api/sitters/${enc(sitterId)}/plans`)
+};
+
+/** 「回應一致」：比對 body 全部鍵與值，排除指定鍵（預設 sitterId、serverTime、traceId、timestamp） */
+export function comparable(
+  value: unknown,
+  exclude: string[] = ['sitterId', 'serverTime', 'traceId', 'timestamp']
+): unknown {
+  if (Array.isArray(value)) return value.map((v) => comparable(v, exclude));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !exclude.includes(key))
+        .map(([key, v]) => [key, comparable(v, exclude)])
+    );
+  }
+  return value;
+}
+
+/** E31 serverTime（匿名讀任一保母）→ 伺服器現在 epoch ms */
+export async function serverNowMs(request: APIRequestContext, anySitterId: string) {
+  const ctx = unwrap(await orderApi.getBookingContext(request, anySitterId), 'E31 serverTime');
+  return { serverTime: ctx.serverTime, ms: Date.parse(ctx.serverTime) };
+}
+
+/** trackApiCalls / trackRawRequests 的回應 body 是非同步填入的：等到有值再取 */
+export async function responseBodyOf<T>(call: { responseBody?: unknown }): Promise<T> {
+  await expect
+    .poll(() => call.responseBody !== undefined, { message: '等待頁面請求的回應 body' })
+    .toBe(true);
+  return call.responseBody as T;
+}
+
+/** 等到頁面某請求至少發出 n 次（trackApiCalls / trackRawRequests 陣列） */
+export async function expectCalls<T>(calls: T[], n: number, label: string): Promise<T[]> {
+  await expect.poll(() => calls.length, { message: `${label} 應發出 ${n} 次` }).toBe(n);
+  return calls;
+}
+
+/** 預約頁群組 i 的月曆翻到 ymd 所在月份並點選（DateMultiPicker `public-booking-group-{i}-date-{ymd}`） */
+export async function pickBookingDate(page: Page, groupIndex: number, ymd: string) {
+  const btn = page.getByTestId(`public-booking-group-${groupIndex}-date-${ymd}`);
+  for (let n = 0; n < 14 && (await btn.count()) === 0; n++) {
+    await page
+      .getByTestId(`public-booking-group-${groupIndex}`)
+      .getByRole('button', { name: '下個月' })
+      .click();
+  }
+  await btn.click();
+  await expect(btn).toHaveAttribute('aria-pressed', 'true');
+}
+
+/** 預約頁頁首（SD-SUPPLY §9.3 `public-booking-sitter-*`）的元素數 */
+export const sitterHeaderCount = (page: Page) =>
+  page.locator('[data-testid^="public-booking-sitter-"]').count();
+
+// ============================================================================
+// 10. TS-018：公開檔案帳號前置、敏感詞（SK1–SK3、ST2）
+// ============================================================================
+
+/** ISO instant：現在 + n 天（訂閱到期日 `D+30` / `D-1`） */
+export const daysFromNow = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
+
+/** TS-018 §0.2 標準檔案 */
+export const STANDARD_PROFILE: SaveProfileBody = {
+  displayName: '測試保母',
+  bio: '標準自介',
+  tags: ['老貓照護'],
+  serviceAreas: [{ city: '臺北市', district: '大安區' }]
+};
+
+/** TS-018 §1.1 `S-edit` 的 sitter-setup：FREE、VERIFIED、訂閱 D+30 */
+export const editableSitterSetup = (): Omit<SitterSetupInput, 'userId'> => ({
+  tier: 'FREE',
+  kycStatus: 'VERIFIED',
+  subscriptionExpiresAt: daysFromNow(30)
+});
+
+export interface ProfileSitter {
+  /** SITTER token（雙角色帳號已 switch-role 成 SITTER） */
+  account: TestAccount;
+  /** sitter-setup 回的 key → planId */
+  plans: Record<string, string>;
+  /** SP3 上傳後的 avatarUrl */
+  avatarUrl?: string;
+}
+
+/**
+ * TS-018 §1 前置：provision → sitter-setup（null = 不呼叫）→ 「已備檔」SP2 → 頭像 SP3 → 「已公開」SP4 PUBLIC。
+ * 檔案內容一律走真實 SP2 / SP3 / SP4（不使用 sitter-setup.profileVisible，SD-SUPPLY D-9）；
+ * 鎖定 / 停權由呼叫端在之後另行 sitter-setup。
+ */
+export async function provisionProfileSitter(
+  request: APIRequestContext,
+  opts: {
+    runId: string;
+    alias: string;
+    roles?: AccountRole[];
+    accountName?: string;
+    sitterProfile?: boolean;
+    setup?: Omit<SitterSetupInput, 'userId'> | null;
+    profile?: SaveProfileBody;
+    avatar?: FilePart;
+    publish?: boolean;
+  }
+): Promise<ProfileSitter> {
+  const roles = opts.roles ?? ['SITTER'];
+  let account = await provisionAndLogin(request, {
+    alias: opts.alias,
+    roles,
+    displayName: opts.accountName ?? `${opts.alias}帳號`,
+    runId: opts.runId,
+    ...(opts.sitterProfile === undefined ? {} : { sitterProfile: opts.sitterProfile })
+  });
+  if (account.role !== 'SITTER' && roles.includes('SITTER')) {
+    account = await switchRole(request, account, 'SITTER');
+  }
+  const setup =
+    opts.setup === null
+      ? { plans: {}, questions: {} }
+      : await sitterSetup(request, { userId: account.userId, ...(opts.setup ?? {}) });
+  const result: ProfileSitter = { account, plans: setup.plans };
+  if (opts.profile) unwrap(await profileApi.save(request, account, opts.profile), 'SP2 備檔');
+  if (opts.avatar) {
+    const view = unwrap(await profileApi.uploadAvatar(request, account, opts.avatar), 'SP3 頭像');
+    result.avatarUrl = view.avatarUrl;
+  }
+  if (opts.publish) unwrap(await profileApi.setVisibility(request, account, 'PUBLIC'), 'SP4 公開');
+  return result;
+}
+
+/** 「檔案不變」（TS-018 §0.2）：SP1 與先前記錄完全相同 */
+export async function expectProfileUnchanged(
+  request: APIRequestContext,
+  sitter: TestAccount,
+  before: SelfProfileView
+): Promise<SelfProfileView> {
+  const now = unwrap(await profileApi.getSelf(request, sitter), 'SP1');
+  expect(now, '檔案不變').toEqual(before);
+  return now;
+}
+
+/** 每次執行的敏感詞後綴 `{k}`：6 個小寫英文字母（TS-018 §0.2） */
+export function randomLetters(n = 6): string {
+  return Array.from({ length: n }, () =>
+    String.fromCharCode(97 + Math.floor(Math.random() * 26))
+  ).join('');
+}
+
+/** `{K全}`：ASCII 英數轉全形大寫（例 `qwerty` → `ＱＷＥＲＴＹ`） */
+export const toFullWidthUpper = (s: string) =>
+  [...s.toUpperCase()]
+    .map((c) => (/[A-Z0-9]/.test(c) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c))
+    .join('');
+
+const KEYWORD_PATH = '/api/admin/forbidden-keywords';
+
+/** SD-SUPPLY SK1–SK3（不丟錯；account 省略 = 不帶 token） */
+export const keywordApi = {
+  /** SK1 `GET /api/admin/forbidden-keywords?q=&page=&size=`（未給的參數不帶） */
+  list: (
+    r: APIRequestContext,
+    a: TestAccount | undefined,
+    params: { q?: string; page?: number; size?: number } = {}
+  ) => {
+    const q = new URLSearchParams(
+      Object.entries(params)
+        .filter(([, val]) => val !== undefined)
+        .map(([key, val]) => [key, String(val)])
+    ).toString();
+    return send<ForbiddenKeywordPage>(r, 'GET', `${KEYWORD_PATH}${q ? `?${q}` : ''}`, {
+      account: a
+    });
+  },
+  /** SK2（keyword 原樣送） */
+  add: (r: APIRequestContext, a: TestAccount | undefined, keyword: unknown) =>
+    send<ForbiddenKeyword>(r, 'POST', KEYWORD_PATH, { account: a, data: { keyword } }),
+  /** SK3（204） */
+  remove: (r: APIRequestContext, a: TestAccount | undefined, keywordId: string) =>
+    send<undefined>(r, 'DELETE', `${KEYWORD_PATH}/${enc(keywordId)}`, { account: a })
+};
+
+export interface KeywordAudit {
+  action: string;
+  operatorUserId: string;
+  keywordId: string;
+  keyword: string;
+  createdAt: string;
+}
+
+/** ST2 `GET /api/internal/test-data/forbidden-keywords/{keywordId}/audits`（createdAt 升冪） */
+export async function keywordAudits(
+  request: APIRequestContext,
+  keywordId: string
+): Promise<KeywordAudit[]> {
+  const res = await request.get(
+    `/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`,
+    { headers: internalHeaders() }
+  );
+  if (!res.ok()) throw new Error(`ST2 ${keywordId} ${res.status()}: ${await res.text()}`);
+  return ((await res.json()) as { audits?: KeywordAudit[] }).audits ?? [];
+}
+
+/**
+ * afterAll 清詞：admin 以 SK1（`q`、size 100）找出原詞含 q 的詞並逐一 SK3。
+ * 只刪原詞（不分大小寫）含 q 的詞，避免誤刪；回傳刪除的詞（證據 / log 用）。
+ */
+export async function deleteKeywordsContaining(
+  request: APIRequestContext,
+  admin: TestAccount,
+  q: string
+): Promise<string[]> {
+  const deleted: string[] = [];
+  for (let round = 0; round < 10; round++) {
+    const page = unwrap(await keywordApi.list(request, admin, { q, size: 100 }), 'SK1 清詞');
+    const targets = page.content.filter((k) => k.keyword.toLowerCase().includes(q.toLowerCase()));
+    if (targets.length === 0) break;
+    for (const k of targets) {
+      const res = await keywordApi.remove(request, admin, k.keywordId);
+      if (res.status === 204) deleted.push(k.keyword);
+    }
+  }
+  return deleted;
+}
+
+/** TS-018 §1.1 方案 P1（單價 500、CAT） */
+export const P1_PLAN: SetupPlan = {
+  key: 'p1',
+  title: '到府貓咪照護',
+  unitPrice: 500,
+  petTypes: ['CAT'],
+  active: true
+};
+
+/**
+ * TS-018 §1.1 `U`：OWNER + SITTER；FREE、PENDING_REVIEW、P1；SITTER token 備檔「雙角色保母」不公開；
+ * 之後訂閱 D-1 鎖定；以 switch-role 分別取得 currentRole=OWNER / SITTER 的 token。
+ */
+export async function provisionDualRoleU(
+  request: APIRequestContext,
+  runId: string
+): Promise<{ owner: TestAccount; sitter: TestAccount; userId: string }> {
+  const u = await provisionProfileSitter(request, {
+    runId,
+    alias: 'u-dual',
+    roles: ['OWNER', 'SITTER'],
+    setup: {
+      tier: 'FREE',
+      kycStatus: 'PENDING_REVIEW',
+      subscriptionExpiresAt: daysFromNow(30),
+      plans: [P1_PLAN]
+    },
+    profile: { ...STANDARD_PROFILE, displayName: '雙角色保母' }
+  });
+  await sitterSetup(request, { userId: u.account.userId, subscriptionExpiresAt: daysFromNow(-1) });
+  const owner = await switchRole(request, u.account, 'OWNER');
+  const sitter = await switchRole(request, owner, 'SITTER');
+  return { owner, sitter, userId: u.account.userId };
 }

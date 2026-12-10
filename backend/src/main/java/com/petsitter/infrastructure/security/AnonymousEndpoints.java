@@ -20,7 +20,7 @@ public final class AnonymousEndpoints {
     public enum Scope {
         /** 所有 profile。 */
         ALL,
-        /** 只限 local profile（SD-FULFILL §8.2 模擬 GCS 直傳）。 */
+        /** 只限 local profile（SD-FULFILL §8.2 模擬 GCS 直傳、SD-SUPPLY §8.1 本機公開物件）。 */
         LOCAL_ONLY,
         /** 只限非 prod profile（§6.2 Swagger）。 */
         NON_PROD
@@ -45,13 +45,13 @@ public final class AnonymousEndpoints {
         }
     }
 
-    /** §3.4.1 白名單，共 20 條（順序同文件）。 */
+    /** §3.4.1 白名單，共 21 條（順序同文件；2026-12-10 起含 SP5 保母公開檔案與 local 限定的公開物件路徑）。 */
     public static final List<Entry> ENTRIES = List.of(
             new Entry(HttpMethod.OPTIONS, List.of("/**"), Scope.ALL, "CORS 預檢"),
             new Entry(HttpMethod.GET, List.of("/api/sitters/*/plans"), Scope.ALL, "公開方案"),
             new Entry(HttpMethod.GET, List.of("/api/sitters/*/questions"), Scope.ALL, "公開問卷題目"),
             new Entry(HttpMethod.GET, List.of("/api/sitters/*/booking-context"), Scope.ALL, "SD-ORDER E31"),
-            new Entry(HttpMethod.GET, List.of("/api/sitter/profile/*"), Scope.ALL, "保母公開頁"),
+            new Entry(HttpMethod.GET, List.of("/api/sitters/*/profile"), Scope.ALL, "SD-SUPPLY SP5 保母公開檔案"),
             new Entry(HttpMethod.POST, List.of("/api/auth/login"), Scope.ALL, "密碼登入"),
             new Entry(HttpMethod.POST, List.of("/api/auth/register"), Scope.ALL, "註冊（寄 OTP）"),
             new Entry(HttpMethod.POST, List.of("/api/auth/register/verify-otp"), Scope.ALL, "驗證 OTP"),
@@ -66,6 +66,7 @@ public final class AnonymousEndpoints {
             new Entry(HttpMethod.GET, List.of("/actuator/health"), Scope.ALL, "健康檢查"),
             new Entry(null, List.of("/error"), Scope.ALL, "容器錯誤轉發"),
             new Entry(HttpMethod.PUT, List.of("/local-storage/**"), Scope.LOCAL_ONLY, "local 模擬 GCS 直傳"),
+            new Entry(HttpMethod.GET, List.of("/local-media/public/**"), Scope.LOCAL_ONLY, "local 公開物件（保母頭像，SD-SUPPLY §8.1）"),
             new Entry(HttpMethod.GET, List.of("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**"), Scope.NON_PROD, "Swagger"));
 
     /** 內部端點前綴（不在白名單，由 {@link InternalSecretFilter} 認證，§3.7）。 */

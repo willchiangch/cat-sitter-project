@@ -1,96 +1,119 @@
 import axiosClient from './axiosClient';
-import { reencodeImageFile } from '../utils/imageReencode';
+import { sendWithBusyRetry } from './idempotency';
+import type { Bookability } from './orderApi';
 
+/**
+ * 保母公開檔案與敏感詞（SD-SUPPLY §6.2 SP1–SP6、SK1–SK3）。回應為 SD-GLOBAL-SPEC §2.6 格式，
+ * 值為 null 的欄位不輸出。舊 `GET /api/sitter/profile/{sitterId}`（`gated` / `isOpen` / `isVisible` / `version`）已刪除，
+ * 由 SP5 `GET /api/sitters/{sitterId}/profile` 取代。
+ */
 export interface ServiceArea {
   city: string;
   district: string;
 }
 
-export interface PublicProfileResponse {
-  gated: boolean;
-  sitterId?: string;
-  displayName: string;
-  avatarUrl: string;
-  bio: string;
+export type ProfileVisibility = 'PUBLIC' | 'HIDDEN';
+
+/** SP1（SP2 / SP3 / SP4 成功回應相同）；無列時只有 `sitterId`、`visibility=HIDDEN`、空陣列 */
+export interface SelfProfileView {
+  sitterId: string;
+  visibility: ProfileVisibility;
+  displayName?: string;
+  avatarUrl?: string;
+  bio?: string;
   tags: string[];
   serviceAreas: ServiceArea[];
-  isOpen: boolean;
-  kycStatus?: string;
-  version?: number;
-  isVisible?: boolean;
 }
 
-export interface UpdatePublicProfileRequest {
+/** SP2 body：四鍵整筆覆寫（不含 `sitterId`、`version`、`visibility`、`avatarUrl`） */
+export interface SaveProfileRequest {
   displayName: string;
-  bio: string;
-  isVisible: boolean;
+  bio: string | null;
   tags: string[];
   serviceAreas: ServiceArea[];
-  version: number;
+}
+
+/**
+ * SP5：`SELF` / `PAUSED` / `BOOKABLE` 回完整檔案；`NOT_VERIFIED` / `UNAVAILABLE` 只有 `sitterId`、`bookability`。
+ */
+export interface PublicSitterProfile {
+  sitterId: string;
+  bookability: Bookability;
+  displayName?: string;
+  avatarUrl?: string;
+  bio?: string;
+  tags?: string[];
+  serviceAreas?: ServiceArea[];
+}
+
+/** SP6 */
+export interface ServiceAreaCatalog {
+  version: string;
+  cities: { city: string; districts: string[] }[];
 }
 
 export interface ForbiddenKeyword {
-  id: string;
+  keywordId: string;
   keyword: string;
-  createdBy: string;
   createdAt: string;
 }
 
-export interface PaginatedKeywords {
+export interface ForbiddenKeywordPage {
   content: ForbiddenKeyword[];
-  totalElements: number;
-  totalPages: number;
+  page: number;
   size: number;
-  number: number;
+  totalElements: number;
 }
 
-export const getPublicProfile = async (sitterId: string): Promise<PublicProfileResponse> => {
-  const response = await axiosClient.get<PublicProfileResponse>(`/sitter/profile/${sitterId}`);
-  return response.data;
-};
+/** SP1 */
+export const getSelfProfile = async (): Promise<SelfProfileView> =>
+  (await axiosClient.get<SelfProfileView>('/sitter/profile')).data;
 
-export const updatePublicProfile = async (request: UpdatePublicProfileRequest): Promise<void> => {
-  await axiosClient.put('/sitter/profile', request);
-};
+/** SP2（ORDER_BUSY 依 Retry-After 自動重試一次，整筆覆寫重試安全，SD-SUPPLY §9.2） */
+export const saveSelfProfile = (body: SaveProfileRequest): Promise<SelfProfileView> =>
+  sendWithBusyRetry<SelfProfileView>('put', '/sitter/profile', body);
 
-export const uploadAvatar = async (file: File): Promise<string> => {
+/** SP3：part `file`（呼叫端已依 SD-SUPPLY §9.2 重新編碼為 JPEG） */
+export const uploadAvatar = async (file: File): Promise<SelfProfileView> => {
   const formData = new FormData();
-  // SD-FRONTEND-SPEC §2.7：上傳前重新編碼移除 EXIF
-  formData.append('file', await reencodeImageFile(file));
-  const response = await axiosClient.post<{ status: string; avatarUrl: string }>(
-    '/sitter/profile/avatar',
-    formData,
-    {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
-    }
-  );
-  return response.data.avatarUrl;
+  formData.append('file', file);
+  return (
+    await axiosClient.post<SelfProfileView>('/sitter/profile/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  ).data;
 };
 
+/** SP4 */
+export const setProfileVisibility = (visibility: ProfileVisibility): Promise<SelfProfileView> =>
+  sendWithBusyRetry<SelfProfileView>('put', '/sitter/profile/visibility', { visibility });
+
+/** SP5（匿名可讀） */
+export const getPublicSitterProfile = async (sitterId: string): Promise<PublicSitterProfile> =>
+  (await axiosClient.get<PublicSitterProfile>(`/sitters/${encodeURIComponent(sitterId)}/profile`))
+    .data;
+
+/** SP6 */
+export const getServiceAreas = async (): Promise<ServiceAreaCatalog> =>
+  (await axiosClient.get<ServiceAreaCatalog>('/service-areas')).data;
+
+/** SK1 */
 export const getForbiddenKeywords = async (
-  q?: string,
+  q: string,
   page = 0,
-  size = 10
-): Promise<PaginatedKeywords> => {
-  const params = new URLSearchParams();
-  if (q) params.append('q', q);
-  params.append('page', page.toString());
-  params.append('size', size.toString());
-  const response = await axiosClient.get<PaginatedKeywords>(
-    `/admin/forbidden-keywords?${params.toString()}`
-  );
-  return response.data;
-};
+  size = 20
+): Promise<ForbiddenKeywordPage> =>
+  (
+    await axiosClient.get<ForbiddenKeywordPage>('/admin/forbidden-keywords', {
+      params: { ...(q ? { q } : {}), page, size }
+    })
+  ).data;
 
-export const addForbiddenKeyword = async (keyword: string): Promise<ForbiddenKeyword> => {
-  const response = await axiosClient.post<ForbiddenKeyword>('/admin/forbidden-keywords', {
-    keyword
-  });
-  return response.data;
-};
+/** SK2（201） */
+export const addForbiddenKeyword = async (keyword: string): Promise<ForbiddenKeyword> =>
+  (await axiosClient.post<ForbiddenKeyword>('/admin/forbidden-keywords', { keyword })).data;
 
-export const deleteForbiddenKeyword = async (id: string): Promise<void> => {
-  await axiosClient.delete(`/admin/forbidden-keywords/${id}`);
+/** SK3（204） */
+export const deleteForbiddenKeyword = async (keywordId: string): Promise<void> => {
+  await axiosClient.delete(`/admin/forbidden-keywords/${encodeURIComponent(keywordId)}`);
 };

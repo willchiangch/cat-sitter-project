@@ -6,8 +6,8 @@
 | 對應 PRD | PRD-018（Approved 2026-12-07，含 84aef6d AC-1.2 情境 4 核准後小修、2026-12-07 BR-13 Cf / Mn 與 §3 檢視者依 token 的核准後小修）；前置 / 交叉驗證另用到 PRD-005（§4.1 可預約判斷、E31）、PRD-006（報價，AC-1.7 情境 3）、PRD-017（停權 T4 / T5）、PRD-000（帳號註銷，AC-2.5） |
 | 對應 SD | SD-SUPPLY（Approved 2026-12-10：SP1–SP6、SK1–SK3、SC1、ST1–ST2、§9 testid、§10.3 代號對照、§10.4 待補回覆）；SD-TRUST（Approved 2026-12-10：K7、K8 停權 / 解除、KT3 帳號註銷、K9 保母端橫幅）；SD-ORDER E1、E2、E6、E31、§6.1（null 欄位不輸出）、§9.1 `/booking/:sitterId` testid、§10.4（`provision-account`、`sitter-setup`、cleanup） |
 | 類型 | 旅程（打真後端，§2.1–§2.3、§3）：權限、鎖定、判斷順序、公開 / 隱藏轉移、與 E31 一致性、敏感詞即時生效都要真後端；模組（mock，§2.4）：真後端造不出的回應（503 / 500 / 409 `ORDER_BUSY`）與 Text Clamp |
-| 自動化路徑 | 旅程 `frontend/e2e/journeys/public-profile-edit.spec.ts`（§2.1、§3 PE-E01~E05）；`frontend/e2e/journeys/public-profile-view.spec.ts`（§2.2、§3 PV-E01）；`frontend/e2e/journeys/forbidden-keywords.spec.ts`（§2.3）；模組 `frontend/e2e/public-profile.spec.ts`（§2.4，須 `assertNoUnmockedApi`） |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化路徑 | 旅程 `frontend/e2e/journeys/public-profile-edit.spec.ts`（§2.1、§3 PE-E01~E05）；`frontend/e2e/journeys/public-profile-view.spec.ts`（§2.2、§3 PV-E01）；`frontend/e2e/journeys/forbidden-keywords.spec.ts`（§2.3）；模組 `frontend/e2e/public-profile.spec.ts`（§2.4，須 `assertNoUnmockedApi`）；fixture 於執行時產生（`frontend/e2e/support/imageFixtures.ts` `profileFixture`），不放 `frontend/e2e/fixtures/public-profile/` |
+| 自動化狀態 | ✅ 已自動化（2026-12-10；mock spec 本機綠燈，三支旅程 spec 待 e2e-runner 對正式站執行） |
 
 > TS 只依 PRD 與 SD 撰寫，**不得參考程式碼**——照程式寫出的 TS 只會把 bug 驗證成規格。
 > PRD-018 卡首規定以「AC-x.y-情境 n」逐列對應，本 TS 的 AC 欄照此寫法；AC 無情境分隔者寫 `AC-x.y`。

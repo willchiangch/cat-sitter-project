@@ -195,7 +195,7 @@ class BookingIntegrationTest extends OrderIntegrationTestBase {
     @Test
     @DisplayName("PRD-005 AC-1.2 KYC 未通過 → 403 SITTER_NOT_BOOKABLE reason=NOT_VERIFIED")
     void kycNotVerified() throws Exception {
-        jdbc.update("UPDATE profiles SET kyc_status = 'PENDING_REVIEW' WHERE user_id = ?", sitter);
+        fx.kyc(sitter, "PENDING_REVIEW");
         mvc.perform(postJson("/api/orders", ownerToken(), key(), bookingBody(sitter, List.of(today().plusDays(2)), 1, 500, petA)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SITTER_NOT_BOOKABLE"))
                 .andExpect(jsonPath("$.payload.reason").value("NOT_VERIFIED"));
@@ -211,14 +211,14 @@ class BookingIntegrationTest extends OrderIntegrationTestBase {
         JsonNode blacklisted = body(mvc.perform(postJson("/api/orders", ownerToken(), key(), bookingBody(sitter, List.of(d), 1, 500, petA)))
                 .andExpect(status().isForbidden()));
         jdbc.update("DELETE FROM gatekeeper_rules");
-        jdbc.update("UPDATE profiles SET is_visible = false WHERE user_id = ?", sitter);
+        fx.visible(sitter, false);
         JsonNode hidden = body(mvc.perform(postJson("/api/orders", ownerToken(), key(), bookingBody(sitter, List.of(d), 1, 500, petA)))
                 .andExpect(status().isForbidden()));
         assertThat(hidden.get("code")).isEqualTo(blacklisted.get("code"));
         assertThat(hidden.get("payload")).isEqualTo(blacklisted.get("payload"));
         assertThat(blacklisted.get("payload").get("reason").asString()).isEqualTo("UNAVAILABLE");
 
-        jdbc.update("UPDATE profiles SET is_visible = true WHERE user_id = ?", sitter);
+        fx.visible(sitter, true);
         tier(sitter, "ULTIMATE");
         jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'WHITE', 'GLOBAL', ?)",
                 UUID.randomUUID(), sitter, stranger);
@@ -255,7 +255,7 @@ class BookingIntegrationTest extends OrderIntegrationTestBase {
         mvc.perform(postJson("/api/orders", ownerToken(), key(), bookingBody(sitter, List.of(d), 1, 500, petA)))
                 .andExpect(status().isCreated());
         jdbc.update("UPDATE subscriptions SET expired_at = NULL WHERE sitter_id = ?", sitter);
-        jdbc.update("UPDATE profiles SET kyc_status = 'SUSPENDED' WHERE user_id = ?", sitter);
+        fx.kyc(sitter, "SUSPENDED");
         mvc.perform(postJson("/api/orders", ownerToken(), key(), bookingBody(sitter, List.of(d), 1, 500, petA)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SUBSCRIPTION_LOCKED"));
     }
@@ -387,7 +387,7 @@ class BookingIntegrationTest extends OrderIntegrationTestBase {
     void selfBookingAndRole() throws Exception {
         UUID dual = fx.user("dual-" + UUID.randomUUID() + "@test.com", "SITTER");
         fx.profile(dual, "SITTER", "VERIFIED");
-        jdbc.update("UPDATE profiles SET is_visible = false WHERE user_id = ?", dual);
+        fx.visible(dual, false);
         UUID ownPet = fx.pet(dual, "自己的貓");
         mvc.perform(postJson("/api/orders", bearer(dual, "OWNER"), key(), bookingBody(dual, List.of(today().plusDays(2)), 1, 500, ownPet)))
                 .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("SELF_BOOKING_NOT_ALLOWED"));

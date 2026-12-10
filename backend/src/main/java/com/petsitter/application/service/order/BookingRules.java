@@ -41,7 +41,7 @@ public class BookingRules {
         Bookability b;
         if (sitterId.equals(viewerId)) {
             b = Bookability.SELF;
-        } else if (!sitterStandingQuery.get(sitterId).verified()) {
+        } else if (!sitterStandingQuery.get(sitterId).kycPassed()) {
             b = Bookability.NOT_VERIFIED;
         } else if (!publicProfileQuery.isVisible(sitterId) || gate.globallyBlocked()) {
             b = Bookability.UNAVAILABLE;

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step } from './support/evidence';
 import { assertNoUnmockedApi, mockSessionApis } from './support/mockSession';
-import { apiPath, mockApi, ok } from './support/mockApi';
+import { apiPath, buildSitterPublicProfile, mockApi, ok } from './support/mockApi';
 import { buildBookingContext, buildLedger, taipeiMonth } from './support/orderFixtures';
 
 /**
@@ -11,7 +11,8 @@ import { buildBookingContext, buildLedger, taipeiMonth } from './support/orderFi
  * 規則見 src/contexts/seedAutoLogin.ts。
  *
  * SD-ORDER §9.1（使用者 2026-11-22 同意）：`/booking/{sitterId}` 改為匿名可開的公開預約頁（未登入不導去登入、
- * 送出時才導向登入）；保母公開檔案頁「立即預約」對匿名訪客直接導向預約頁，不再先導註冊。
+ * 送出時才導向登入）。2026-12-10 起預約頁即保母公開檔案頁（PRD-018 BR-9），舊 `/sitter/{id}/profile` 以
+ * `Navigate replace` 轉址至 `/booking/{id}`（SD-SUPPLY §9.1），頁首讀 SP5 `/api/sitters/{id}/profile`。
  */
 const sitterId = '3d498178-14c0-4376-b81e-7fb02e615dda';
 
@@ -25,31 +26,17 @@ function countSeedLogins(page: Page) {
   return counter;
 }
 
+/** 預約頁頁首 SP5（記錄 Authorization，匿名時必須不帶） */
 async function mockPublicProfile(page: Page) {
   const authHeaders: (string | undefined)[] = [];
-  await page.route(`**/api/sitter/profile/${sitterId}`, async (route) => {
-    authHeaders.push(route.request().headers()['authorization']);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        gated: false,
-        sitterId,
+  await mockApi(page, 'GET', apiPath.sitterPublicProfile(sitterId), (req) => {
+    authHeaders.push(req.headers()['authorization']);
+    return ok(
+      buildSitterPublicProfile(sitterId, 'BOOKABLE', {
         displayName: '公開頁測試保母',
-        avatarUrl: '',
-        bio: '匿名視角測試',
-        tags: [],
-        serviceAreas: [],
-        isOpen: true
+        bio: '匿名視角測試'
       })
-    });
-  });
-  await page.route(`**/api/sitters/${sitterId}/plans`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] })
-    });
+    );
   });
   return authHeaders;
 }
@@ -68,32 +55,31 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
   // N9：用了 mockSessionApis 的測試，漏 mock 的 /api 請求會被 catch-all 攔下回 501 並在這裡變紅
   test.afterEach(({ page }) => assertNoUnmockedApi(page));
 
-  test('匿名訪客開保母公開頁：不送出任何登入請求，公開頁 API 不帶 token', async ({ page }) => {
+  test('匿名訪客開舊保母公開頁網址：轉址到預約頁，不送出任何登入請求，SP5 / E31 不帶 token', async ({
+    page
+  }) => {
     const logins = countSeedLogins(page);
+    await mockSessionApis(page);
     const authHeaders = await mockPublicProfile(page);
     const bookingAuth = await mockBookingContext(page);
 
-    await step('匿名開 /sitter/{id}/profile', page, async () => {
-      await page.goto(`/sitter/${sitterId}/profile`);
-      await expect(page.getByTestId('public-profile-display-name')).toHaveText('公開頁測試保母');
-      // RoleProvider 的自動登入 effect 在掛載當下就會發出請求，畫面渲染完成時若有登入一定已經送出
-      expect(logins.count).toBe(0);
-      expect(authHeaders.length).toBeGreaterThan(0);
-      expect(authHeaders.every((h) => h === undefined)).toBe(true);
-      expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
-    });
-
     await step(
-      '點立即預約：直接進入匿名預約頁（不導註冊、不登入），E31 不帶 token',
+      '匿名開 /sitter/{id}/profile：replace 轉址到 /booking/{id}，頁首顯示公開檔案',
       page,
       async () => {
-        await page.getByTestId('public-profile-book-now-btn').click();
+        await page.goto(`/sitter/${sitterId}/profile`);
         await expect(page).toHaveURL(new RegExp(`/booking/${sitterId}$`));
+        await expect(page.getByTestId('public-booking-sitter-name')).toHaveText('公開頁測試保母');
         await expect(page.getByTestId('public-booking-login-hint')).toBeVisible();
+        // RoleProvider 的自動登入 effect 在掛載當下就會發出請求，畫面渲染完成時若有登入一定已經送出
         expect(logins.count).toBe(0);
+        expect(authHeaders.length).toBeGreaterThan(0);
+        expect(authHeaders.every((h) => h === undefined)).toBe(true);
         expect(bookingAuth.length).toBeGreaterThan(0);
         expect(bookingAuth.every((h) => h === undefined)).toBe(true);
         expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+        // replace：上一頁不會回到舊網址（歷史只有 about:blank → /booking）
+        expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(2);
       }
     );
   });
@@ -148,9 +134,7 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
     );
   });
 
-  test('Demo 入口 /demo 仍會以種子帳號自動登入；進入 Demo 模式後深連結沿用，公開頁仍不登入', async ({
-    page
-  }) => {
+  test('Demo 入口 /demo 仍會以種子帳號自動登入；進入 Demo 模式後深連結沿用', async ({ page }) => {
     const logins = countSeedLogins(page);
     await page.route('**/api/auth/login', async (route) => {
       await route.fulfill({
@@ -160,6 +144,7 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
       });
     });
     const authHeaders = await mockPublicProfile(page);
+    await mockBookingContext(page);
     // 驗收 R3：登入後頁面的 API 全 mock（header 通知 / KYC + 帳務），否則假 token 打到後端 401 → refresh 失敗 →
     // token 被清，截圖是「載入失敗」反而像 session 失效。不用 mockDemoSession：本測試要從非 Demo 狀態開始
     await mockSessionApis(page);
@@ -205,11 +190,12 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
       );
     });
 
-    await step('Demo 模式中開保母公開頁：仍不送登入請求', page, async () => {
-      const before = logins.count;
+    // 2026-12-10 起公開檔案即預約頁（PRD-018 BR-9），舊網址只轉址；`/booking/{id}` 在 Demo 模式下與其他深連結一樣
+    // 沿用種子 session（seedAutoLogin.ts），所以這裡不再斷言登入次數不變，只斷言轉址後頁首正常顯示
+    await step('Demo 模式中開舊保母公開頁網址：轉址到預約頁、頁首正常顯示', page, async () => {
       await page.goto(`/sitter/${sitterId}/profile`);
-      await expect(page.getByTestId('public-profile-display-name')).toHaveText('公開頁測試保母');
-      expect(logins.count).toBe(before);
+      await expect(page).toHaveURL(new RegExp(`/booking/${sitterId}$`));
+      await expect(page.getByTestId('public-booking-sitter-name')).toHaveText('公開頁測試保母');
       expect(authHeaders.length).toBeGreaterThan(0);
     });
   });
@@ -253,11 +239,11 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
         })
       })
     );
-    await page.route('**/api/sitter/kyc/status', (route) =>
+    await page.route('**/api/sitter/kyc/summary', (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { kycStatus: 'VERIFIED', rejectReason: '', submittedAt: '' } })
+        body: JSON.stringify({ kycStatus: 'VERIFIED' })
       })
     );
 

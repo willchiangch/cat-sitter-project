@@ -7,7 +7,7 @@
 | 對應 SD | SD-TRUST（Approved 2026-12-10：K1–K9、KT1–KT3、KC1–KC2、§9 testid、§10.3 佔位符對照、§10.4 待釐清答覆）；SD-SUPPLY（Approved 2026-12-10：SP1、SP5）；SD-ORDER E1、E2、E3、E6、E31、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）、C11（`?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布）；SD-FULFILL F1、F2、F3、FT1；SD-003（現行 `POST /api/sitter/plans`）；SD-001（`POST /api/auth/switch-role`）；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端）：提交、審核、停權、權限、冪等、併發、證件存取、排程刪除（§2.1–§2.4）；模組（mock 後端，`assertNoUnmockedApi`）：只驗單一畫面文案與前端錯誤處理（§2.5）；故障注入與秒級邊界由後端整合測試覆蓋（§4） |
 | 自動化路徑 | `frontend/e2e/journeys/sitter-kyc.spec.ts`（§2.1–§2.3）；`frontend/e2e/journeys/sitter-kyc-retention.spec.ts`（§2.4）；`frontend/e2e/sitter-kyc-ui.spec.ts`（§2.5，mock） |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | ✅ 已自動化（2026-12-10；mock spec 本機綠燈，journey spec 待 e2e-runner 對正式站執行） |
 
 > 取代舊版 TS-017（依舊 AC-1 ~ AC-6、`gated` / `isOpen` / 「保母休息中」斷言，PRD-017 §9.1 X-6）。TS 只依 PRD-017、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**。
 > PRD-017 卡首規定以「AC-x.y-情境 n」逐列對應，本 TS 的 AC 欄照此寫法。
@@ -428,6 +428,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 自動化：`journeys/sitter-kyc.spec.ts`（KY-01 ~ KY-45）、`journeys/sitter-kyc-retention.spec.ts`（KY-50 ~ KY-55）、`sitter-kyc-ui.spec.ts`（KYU-01 ~ KYU-15）；§1.4 fixture 改於執行時產生（`e2e/support/imageFixtures.ts`），不放 `frontend/e2e/fixtures/kyc/` | /e2e-write |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-TRUST §10.3 / §10.4 / §14 與 SD-SUPPLY §10.3 / §11.3 R-8b 回填：§0.2–§0.4 改為定案路徑、testid、稽核 / 通知 / 錯誤碼值，`TID-*`、`S1`、`S2`、`RS`、`KC-EMAIL` 全數替換（舊代號對照留 §5.1 A）；K2 = `GET /api/sitter/kyc/me`、無紀錄時 `latestRecord` 不輸出；KY-02 保存攔截的 K1 原文與 part bytes，KY-03 改以攔截原文原樣回放，KY-41 SHA-256 改比對攔截 bytes；KY-21 / 24 / 33 / 36 讀 `emailStatus` 前呼叫 C11 `?recipientUserId=`；KY-33 Q-3 已決 `ORDER_AFFAIR`，O3 改偏好關斷言 `SKIPPED_PREFERENCE`；KY-14 舊端點補 `GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` 404；KY-15 補 K9；KY-55 補 `accountClosedAt` 與已註銷 K4 404（CQ-13）；§2.5 mock 一律同時 mock K2 與 K9、文案改定案、KYU-06 大小案例改 `png-noise-4096`、新增 KYU-15（`ORDER_BUSY` 自動重試一次）；§3 EX-17 碼定為 `ORDER_BUSY`；§4 改填 SD-TRUST §10.1 類別名；§5 / §5.1 Q-1~Q-8 標已決（Q-5 未採建議）。狀態維持 Draft | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |
 | 2026-12-07 | 全文重寫：依 Approved PRD-017（AC-1.1 ~ AC-3.7，23 條）撰寫；旅程 `KY-` 45 列（§2.1–§2.4）+ mock `KYU-` 14 列（§2.5）；新增 AC 追溯表（§2.6）、EX 對應（§3）、後端整合測試範圍（§4）；SD-TRUST 未出，端點 / testid / 內部端點以 `K*` / `TID-*` / `KT*` / `KC*` 佔位並列 §5.1；刪除舊 `gated`、`isOpen`、「保母休息中」斷言（PRD-017 §9.1 X-6）；通知不可關閉依 baseline §3.6 CQ-73（2026-12-07 修訂）；停權語意依 PRD-005 `PAUSED` / 403 `SUBSCRIPTION_LOCKED`、飼主文案依 CQ-18；舊版 bug 紀錄移入 §6 表格。狀態 Draft | PRD-017 核准（使用者 2026-12-07）；§9.1 X-6 |

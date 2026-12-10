@@ -1,503 +1,279 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import Card from '../../components/ui/Card';
-import { getSitterKycStatus, submitKyc, getSitterMediaUrl } from '../../api/kycApi';
-import type { KycStatusDto } from '../../api/kycApi';
+import React, { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { KYC_STATUS_QUERY_KEY } from '../../hooks/useKyc';
-import { profileKycStatusLabel } from '../../components/ui/statusLabels';
-import { STATUS_TONE_STYLE, SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
-import type { LegacyHttpError } from '../../api/apiError';
+import Button from '../../components/ui/Button';
+import KycStatusBadge from '../../components/ui/KycStatusBadge';
+import KycDocuments, { DOCUMENTS_CARD_PADDING } from '../../components/kyc/KycDocuments';
+import { LoadingBlock, PageContainer, SectionCard } from '../../components/orders/common';
+import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
+import { KYC_QUERY_ROOT, useSitterKycMeQuery, useSitterKycSummaryQuery } from '../../hooks/useKyc';
+import { useIdempotentAction } from '../../hooks/useIdempotentAction';
+import { submitKyc } from '../../api/kycApi';
+import { getApiError, payloadString, type ApiError } from '../../api/apiError';
+import { errorMessage } from '../../api/errorMessages';
+import { prepareKycFile } from '../../utils/imageFormat';
+import { formatDateTimeSlash } from '../../utils/datetime';
 
+type Part = 'idCardFront' | 'selfie';
+
+interface PickedFile {
+  file: File | null;
+  error: string | null;
+  preparing: boolean;
+}
+
+const EMPTY_PICK: PickedFile = { file: null, error: null, preparing: false };
+
+const MSG = {
+  type: '僅支援 JPG / PNG',
+  size: '檔案不可超過 5 MB',
+  missing: '請選擇檔案',
+  state: '目前狀態無法提交',
+  storage: '檔案服務暫時無法使用，請稍後再試',
+  busy: '系統忙碌，請稍後再試',
+  reused: '請重新送出',
+  role: '請切換至保母身分',
+  notFound: '找不到保母資料'
+} as const;
+
+const PART_SLUG: Record<Part, string> = { idCardFront: 'id-card-front', selfie: 'selfie' };
+
+/** K1 / K2 錯誤碼 → 文案與位置（SD-TRUST §9.2 錯誤碼表保母端欄） */
+const kycErrorText = (err: ApiError): { field?: Part; text: string } => {
+  const field = payloadString(err, 'field');
+  const part = field === 'idCardFront' || field === 'selfie' ? field : undefined;
+  switch (err.code) {
+    case 'KYC_STATE_CONFLICT':
+      return { text: MSG.state };
+    case 'KYC_FILE_TYPE_UNSUPPORTED':
+      return { field: part, text: MSG.type };
+    case 'KYC_FILE_TOO_LARGE':
+      return { field: part, text: MSG.size };
+    case 'VALIDATION_FAILED':
+      return part ? { field: part, text: MSG.missing } : { text: errorMessage(err) };
+    case 'STORAGE_UNAVAILABLE':
+      return { text: MSG.storage };
+    case 'INTERNAL_ERROR':
+    case 'ORDER_BUSY':
+      return { text: MSG.busy };
+    case 'IDEMPOTENCY_KEY_REUSED':
+      return { text: MSG.reused };
+    case 'ROLE_MISMATCH':
+      return { text: MSG.role };
+    case 'NOT_FOUND':
+      return { text: MSG.notFound };
+    default:
+      return { text: errorMessage(err) };
+  }
+};
+
+/**
+ * 保母實名認證頁（SD-TRUST §9.1 `/sitter/kyc`，K2 + K1）。
+ * 選檔即依序：檔頭判定 JPEG / PNG → 重新編碼（維持格式、長邊 ≤ 4096）→ 以重編碼後 bytes 檢查 ≤ 5 MB；
+ * `Idempotency-Key` 在按下送出時產生，同一次送出的重試（503 / 500 / ORDER_BUSY / IN_PROGRESS）沿用，改選檔案後換新 key。
+ */
 const SitterKycSubmit: React.FC = () => {
-  const queryClient = useQueryClient();
-  const [statusInfo, setStatusInfo] = useState<KycStatusDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [idCardFront, setIdCardFront] = useState<File | null>(null);
-  const [selfie, setSelfie] = useState<File | null>(null);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
-  const [idempotencyKey, setIdempotencyKey] = useState(
-    () => Math.random().toString(36).substring(2, 15) + Date.now()
-  );
-  const [submittedFrontUrl, setSubmittedFrontUrl] = useState('');
-  const [submittedSelfieUrl, setSubmittedSelfieUrl] = useState('');
+  const qc = useQueryClient();
+  const meQuery = useSitterKycMeQuery();
+  const summaryQuery = useSitterKycSummaryQuery(true);
+  const action = useIdempotentAction();
+  const [picked, setPicked] = useState<Record<Part, PickedFile>>({
+    idCardFront: EMPTY_PICK,
+    selfie: EMPTY_PICK
+  });
 
-  const fetchStatus = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getSitterKycStatus();
-      setStatusInfo(data);
-      // 同步 AppHeader 的 KYC 橫幅（共用快取），送出後橫幅跟著變「審核中」(U3)
-      queryClient.setQueryData(KYC_STATUS_QUERY_KEY, data);
+  const me = meQuery.data;
+  const status = me?.kycStatus ?? summaryQuery.data?.kycStatus;
+  const showForm = status === 'UNVERIFIED' || status === 'REJECTED';
+  const latest = me?.latestRecord;
 
-      if (data.kycStatus !== 'UNVERIFIED') {
-        try {
-          const [frontUrl, selfieUrl] = await Promise.all([
-            getSitterMediaUrl('id-front'),
-            getSitterMediaUrl('selfie')
-          ]);
-          setSubmittedFrontUrl(frontUrl);
-          setSubmittedSelfieUrl(selfieUrl);
-        } catch (mediaErr) {
-          console.error('Failed to fetch submitted media URLs:', mediaErr);
-        }
-      }
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      setErrorMsg('取得實名認證狀態失敗');
-    } finally {
-      setLoading(false);
+  const refetchKyc = () => qc.invalidateQueries({ queryKey: KYC_QUERY_ROOT });
+
+  // 每欄最新一次選檔的序號：前一次 prepareKycFile 較晚完成時丟棄，只保留最後一次選的檔案
+  const pickSeq = useRef<Record<Part, number>>({ idCardFront: 0, selfie: 0 });
+
+  const onPick = async (part: Part, file: File | null) => {
+    action.reset();
+    const seq = ++pickSeq.current[part];
+    if (!file) {
+      setPicked((p) => ({ ...p, [part]: EMPTY_PICK }));
+      return;
     }
-  }, [queryClient]);
+    setPicked((p) => ({ ...p, [part]: { file: null, error: null, preparing: true } }));
+    const res = await prepareKycFile(file);
+    if (seq !== pickSeq.current[part]) return;
+    setPicked((p) => ({
+      ...p,
+      [part]: res.ok
+        ? { file: res.file, error: null, preparing: false }
+        : { file: null, error: res.reason === 'SIZE' ? MSG.size : MSG.type, preparing: false }
+    }));
+  };
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 舊模組掛載 / 參數變更時抓資料（loader 同步設 loading），待模組重建改 React Query
-    fetchStatus();
-  }, [fetchStatus]);
+  const preparing = picked.idCardFront.preparing || picked.selfie.preparing;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg('');
-    setSuccessMsg('');
-
-    if (!idCardFront || !selfie) {
-      setErrorMsg('請上傳身分證正面照片及半身自拍照');
-      return;
-    }
-
-    if (idCardFront.size > 5 * 1024 * 1024) {
-      setErrorMsg('身分證正面照片超過 5MB 限制');
-      return;
-    }
-
-    if (selfie.size > 5 * 1024 * 1024) {
-      setErrorMsg('自拍照超過 5MB 限制');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await submitKyc(idCardFront, selfie, idempotencyKey);
-      setSuccessMsg('實名認證資料提交成功，已進入審核程序');
-      await fetchStatus();
-      setIdempotencyKey(Math.random().toString(36).substring(2, 15) + Date.now());
-    } catch (caught) {
-      const err = caught as LegacyHttpError;
-      console.error(err);
-      const msg = err.response?.data?.message || '認證提交失敗，請稍後再試';
-      setErrorMsg(msg);
-    } finally {
-      setSubmitting(false);
+    const front = picked.idCardFront;
+    const selfie = picked.selfie;
+    // 只選一張即送出 → 另一欄「請選擇檔案」；有欄位錯誤不送出
+    const next = { ...picked };
+    if (!front.file && !front.error) next.idCardFront = { ...front, error: MSG.missing };
+    if (!selfie.file && !selfie.error) next.selfie = { ...selfie, error: MSG.missing };
+    setPicked(next);
+    if (!front.file || !selfie.file) return;
+    const frontFile = front.file;
+    const selfieFile = selfie.file;
+    const res = await action.run(async (key) => {
+      try {
+        return await submitKyc(frontFile, selfieFile, key);
+      } catch (e) {
+        // 409 KYC_STATE_CONFLICT：「目前狀態無法提交」並重抓 K2（與 K9 橫幅）
+        if (getApiError(e).code === 'KYC_STATE_CONFLICT') refetchKyc();
+        throw e;
+      }
+    });
+    if (res) {
+      setPicked({ idCardFront: EMPTY_PICK, selfie: EMPTY_PICK });
+      refetchKyc();
     }
   };
 
-  if (loading) {
-    return (
-      <div
-        style={{ padding: '3rem', textAlign: 'center', color: 'var(--color-on-surface-variant)' }}
-      >
-        載入實名認證狀態中...
-      </div>
-    );
-  }
-
-  const kycStatus = statusInfo?.kycStatus || 'UNVERIFIED';
-  const rejectReason = statusInfo?.rejectReason || '';
-  const submittedAt = statusInfo?.submittedAt || '';
+  // 送出錯誤（action.error）→ 欄位或頁面錯誤
+  const submitErr = action.error ? kycErrorText(getApiError(action.error)) : null;
+  const fieldError = (part: Part) =>
+    picked[part].error ?? (submitErr?.field === part ? submitErr.text : null);
+  const shownPageError = submitErr && !submitErr.field ? submitErr.text : null;
+  const loadError = meQuery.error ? kycErrorText(getApiError(meQuery.error)).text : null;
 
   return (
-    <div
-      style={{
-        maxWidth: '600px',
-        margin: '2rem auto',
-        padding: '0 1.5rem',
-        fontFamily: 'var(--font-sans)'
-      }}
-    >
-      <h2
-        style={{
-          fontSize: '1.75rem',
-          fontWeight: '700',
-          marginBottom: '1.5rem',
-          color: 'var(--color-on-surface)'
-        }}
-      >
-        保母實名認證 (KYC)
-      </h2>
+    <PageContainer testId="sitter-kyc-page">
+      <h2 style={{ margin: 0 }}>實名認證</h2>
 
-      {/* 狀態卡片 */}
-      <Card style={{ marginBottom: '2rem', padding: '1.5rem' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '1rem'
-          }}
-        >
-          <span
+      {meQuery.isLoading ? (
+        <LoadingBlock text="載入認證狀態中…" />
+      ) : (
+        <SectionCard>
+          <div
             style={{
-              fontSize: '1rem',
-              fontWeight: '600',
-              color: 'var(--color-on-surface-variant)'
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem'
             }}
           >
-            當前認證狀態
-          </span>
-          <span
-            data-testid="sitter-kyc-status-badge"
-            style={{
-              padding: '6px 12px',
-              borderRadius: '9999px',
-              fontSize: '0.85rem',
-              fontWeight: '700',
-              ...getStatusBadgeStyle(kycStatus)
+            <span className="muted" style={{ fontWeight: 600 }}>
+              目前認證狀態
+            </span>
+            {status && <KycStatusBadge status={status} testId="sitter-kyc-status-badge" />}
+          </div>
+          {status === 'REJECTED' && latest?.rejectReason && (
+            <div className="surface-block">
+              <span className="field-label">未通過原因</span>
+              <p
+                data-testid="sitter-kyc-reject-reason"
+                style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+              >
+                {latest.rejectReason}
+              </p>
+            </div>
+          )}
+          {status === 'SUSPENDED' && me?.suspendReason && (
+            <div className="surface-block">
+              <span className="field-label">停權原因</span>
+              <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {me.suspendReason}
+              </p>
+            </div>
+          )}
+          {latest && (
+            <p className="muted" style={{ margin: 0 }}>
+              最近提交時間：{formatDateTimeSlash(latest.submittedAt)}
+            </p>
+          )}
+        </SectionCard>
+      )}
+
+      {(loadError || shownPageError) && (
+        <p role="alert" className="field-error" data-testid="sitter-kyc-error">
+          {shownPageError ?? loadError}
+        </p>
+      )}
+
+      {!meQuery.isLoading && (
+        <div className="btn-row">
+          <Button
+            type="button"
+            variant="secondary"
+            data-testid="sitter-kyc-btn-reload"
+            disabled={meQuery.isFetching}
+            onClick={() => {
+              action.reset();
+              refetchKyc();
             }}
           >
-            {profileKycStatusLabel(kycStatus)}
-          </span>
+            重新載入
+          </Button>
         </div>
-
-        {kycStatus === 'PENDING_REVIEW' && (
-          <p
-            style={{
-              fontSize: '0.9rem',
-              color: 'var(--color-on-surface-variant)',
-              lineHeight: '1.5'
-            }}
-          >
-            系統已收到您的認證申請。管理員正在審核您的身份文件，通常需要 1-2
-            個工作天。審核期間無法重複提交或修改資料。
-            {submittedAt && (
-              <span style={{ display: 'block', marginTop: '0.5rem', fontSize: '0.8rem' }}>
-                提交時間：{new Date(submittedAt).toLocaleString()}
-              </span>
-            )}
-          </p>
-        )}
-
-        {kycStatus === 'VERIFIED' && (
-          <p
-            style={{
-              fontSize: '0.9rem',
-              color: 'var(--color-on-surface-variant)',
-              lineHeight: '1.5'
-            }}
-          >
-            🎉
-            恭喜！您已完成實名認證。您的保母接單資格已生效，您現在可以隨時在設定頁面開啟接單狀態。
-          </p>
-        )}
-
-        {kycStatus === 'SUSPENDED' && (
-          <div
-            style={{
-              backgroundColor: 'rgba(239, 68, 68, 0.1)',
-              border: '1px solid rgba(239, 68, 68, 0.2)',
-              borderRadius: '8px',
-              padding: '1rem'
-            }}
-          >
-            <p
-              data-testid="sitter-kyc-suspended-title"
-              style={{ fontSize: '0.9rem', color: '#991b1b', fontWeight: '600', margin: 0 }}
-            >
-              您的帳號已被管理員停權暫停接單資格。
-            </p>
-            <p
-              style={{
-                fontSize: '0.85rem',
-                color: 'var(--color-on-surface-variant)',
-                marginTop: '0.5rem',
-                marginBottom: 0
-              }}
-            >
-              如有疑問，請聯絡客服支援。在此狀態下，您無法重新提交實名認證。
-            </p>
-          </div>
-        )}
-
-        {kycStatus === 'REJECTED' && (
-          <div
-            style={{
-              backgroundColor: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.2)',
-              borderRadius: '8px',
-              padding: '1rem',
-              marginBottom: '1rem'
-            }}
-          >
-            <p
-              data-testid="sitter-kyc-rejected-title"
-              style={{ fontSize: '0.9rem', color: '#92400e', fontWeight: '600', margin: 0 }}
-            >
-              前次認證申請已被駁回：
-            </p>
-            <p
-              style={{
-                fontSize: '0.9rem',
-                color: 'var(--color-on-surface)',
-                marginTop: '0.25rem',
-                fontWeight: '500',
-                marginBottom: 0
-              }}
-            >
-              原因：{rejectReason || '未提供具體原因'}
-            </p>
-          </div>
-        )}
-      </Card>
-
-      {/* 已提交的認證文件預覽 */}
-      {kycStatus !== 'UNVERIFIED' && (submittedFrontUrl || submittedSelfieUrl) && (
-        <Card style={{ padding: '1.5rem', marginBottom: '2rem' }}>
-          <h3
-            style={{
-              fontSize: '1.1rem',
-              fontWeight: '600',
-              marginBottom: '1.25rem',
-              color: 'var(--color-on-surface)'
-            }}
-          >
-            已提交的認證文件預覽
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block',
-                  marginBottom: '0.5rem'
-                }}
-              >
-                身分證正面
-              </span>
-              {submittedFrontUrl ? (
-                <div
-                  style={{
-                    borderRadius: '6px',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    aspectRatio: '1.58 / 1',
-                    backgroundColor: '#111',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                >
-                  <img
-                    src={submittedFrontUrl}
-                    alt="已提交身分證正面"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: '1rem',
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-low)',
-                    borderRadius: '6px',
-                    fontSize: '0.8rem'
-                  }}
-                >
-                  載入中...
-                </div>
-              )}
-            </div>
-            <div>
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  color: 'var(--color-on-surface-variant)',
-                  display: 'block',
-                  marginBottom: '0.5rem'
-                }}
-              >
-                半身自拍照
-              </span>
-              {submittedSelfieUrl ? (
-                <div
-                  style={{
-                    borderRadius: '6px',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    aspectRatio: '1',
-                    backgroundColor: '#111',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                >
-                  <img
-                    src={submittedSelfieUrl}
-                    alt="已提交自拍照"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: '1rem',
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-low)',
-                    borderRadius: '6px',
-                    fontSize: '0.8rem'
-                  }}
-                >
-                  載入中...
-                </div>
-              )}
-            </div>
-          </div>
-        </Card>
       )}
 
-      {/* 提交表單 (UNVERIFIED 或 REJECTED 狀態下顯示) */}
-      {(kycStatus === 'UNVERIFIED' || kycStatus === 'REJECTED') && (
-        <Card style={{ padding: '2rem' }}>
-          <h3
-            style={{
-              fontSize: '1.2rem',
-              fontWeight: '600',
-              marginBottom: '1.5rem',
-              color: 'var(--color-on-surface)'
-            }}
-          >
-            {kycStatus === 'REJECTED' ? '重新提交認證文件' : '填寫實名認證文件'}
-          </h3>
-
-          <form
-            onSubmit={handleSubmit}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
-          >
-            <div>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '0.9rem',
-                  fontWeight: '600',
-                  marginBottom: '0.5rem',
-                  color: 'var(--color-on-surface)'
-                }}
-              >
-                身分證正面照片 <span style={{ color: 'red' }}>*</span>
-              </label>
-              <input
-                type="file"
-                accept="image/*"
-                data-testid="sitter-kyc-id-front-input"
-                onChange={(e) => setIdCardFront(e.target.files?.[0] || null)}
-                style={{
-                  width: '100%',
-                  padding: '8px',
-                  backgroundColor: 'var(--color-surface-low)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '8px',
-                  color: 'var(--color-on-surface)'
-                }}
-              />
-              <p
-                style={{
-                  fontSize: '0.75rem',
-                  color: 'var(--color-on-surface-variant)',
-                  marginTop: '0.25rem'
-                }}
-              >
-                請確保身分證文字清晰，無遮擋或反光（限圖片檔案，大小不超過 5MB）
-              </p>
-            </div>
-
-            <div>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '0.9rem',
-                  fontWeight: '600',
-                  marginBottom: '0.5rem',
-                  color: 'var(--color-on-surface)'
-                }}
-              >
-                五官清晰半身自拍照 <span style={{ color: 'red' }}>*</span>
-              </label>
-              <input
-                type="file"
-                accept="image/*"
-                data-testid="sitter-kyc-selfie-input"
-                onChange={(e) => setSelfie(e.target.files?.[0] || null)}
-                style={{
-                  width: '100%',
-                  padding: '8px',
-                  backgroundColor: 'var(--color-surface-low)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '8px',
-                  color: 'var(--color-on-surface)'
-                }}
-              />
-              <p
-                style={{
-                  fontSize: '0.75rem',
-                  color: 'var(--color-on-surface-variant)',
-                  marginTop: '0.25rem'
-                }}
-              >
-                請上傳面部無遮擋的正面自拍照（限圖片檔案，大小不超過 5MB）
-              </p>
-            </div>
-
-            {errorMsg && (
-              <div style={{ color: 'var(--color-error)', fontSize: '0.9rem', fontWeight: '500' }}>
-                ⚠️ {errorMsg}
-              </div>
-            )}
-
-            {successMsg && (
-              <div style={{ color: SUCCESS_TEXT_COLOR, fontSize: '0.9rem', fontWeight: '500' }}>
-                ✅ {successMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary"
-              data-testid="sitter-kyc-submit-btn"
-              style={{
-                padding: '12px',
-                fontSize: '1rem',
-                fontWeight: '600',
-                borderRadius: '8px',
-                width: '100%',
-                marginTop: '0.5rem'
-              }}
-            >
-              {submitting ? '提交資料中...' : '提交實名認證'}
-            </button>
-          </form>
-        </Card>
+      {latest?.files && (
+        <section className="card-layered stack" style={{ padding: DOCUMENTS_CARD_PADDING }}>
+          <h3 className="section-title">已提交的證件</h3>
+          <KycDocuments files={latest.files} prefix="sitter-kyc" />
+        </section>
       )}
-    </div>
+
+      {showForm && (
+        <>
+          <p role="note" data-testid="sitter-kyc-collection-notice" style={INFO_BANNER_STYLE}>
+            證件僅供平台實名審核使用，只有您與平台管理員可檢視
+          </p>
+          <SectionCard title={status === 'REJECTED' ? '重新提交認證資料' : '提交認證資料'}>
+            <form data-testid="sitter-kyc-form" onSubmit={onSubmit} noValidate className="stack">
+              {(['idCardFront', 'selfie'] as const).map((part) => {
+                const id = `sitter-kyc-input-${PART_SLUG[part]}`;
+                const err = fieldError(part);
+                return (
+                  <div key={part}>
+                    <label className="field-label" htmlFor={id}>
+                      {part === 'idCardFront' ? '身分證正面照片' : '五官清晰的半身自拍照'}
+                    </label>
+                    <input
+                      id={id}
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      className="form-input"
+                      data-testid={id}
+                      aria-invalid={err ? true : undefined}
+                      onChange={(e) => onPick(part, e.target.files?.[0] ?? null)}
+                    />
+                    <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.75rem' }}>
+                      JPG / PNG，5 MB 以內
+                    </p>
+                    {err && (
+                      <p role="alert" className="field-error" data-testid={`${id}-error`}>
+                        {err}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+              <Button
+                type="submit"
+                className="btn-primary"
+                fullWidth
+                data-testid="sitter-kyc-btn-submit"
+                disabled={action.pending || preparing}
+              >
+                {action.pending ? '送出中…' : '送出認證資料'}
+              </Button>
+            </form>
+          </SectionCard>
+        </>
+      )}
+    </PageContainer>
   );
-};
-
-const getStatusBadgeStyle = (status: string) => {
-  switch (status) {
-    case 'UNVERIFIED':
-      return STATUS_TONE_STYLE.neutral;
-    case 'PENDING_REVIEW':
-      return STATUS_TONE_STYLE.info;
-    case 'VERIFIED':
-      return STATUS_TONE_STYLE.success;
-    case 'REJECTED':
-      return STATUS_TONE_STYLE.warning;
-    case 'SUSPENDED':
-      return STATUS_TONE_STYLE.danger;
-    default:
-      return {};
-  }
 };
 
 export default SitterKycSubmit;
