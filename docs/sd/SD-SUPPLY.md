@@ -64,7 +64,7 @@
 | KYC 狀態、停權與解除停權（PRD-017 T4 / T5） | SD-TRUST | 只讀 `SitterStandingQuery`；停權**不改寫**本 SD 的 `visibility`（PRD-018 BR-11、PRD-017 BR-4） |
 | 訂閱等級、到期、鎖定 | SD-BILLING | 只讀 `SubscriptionQuery` |
 | 帳號、SITTER profile 是否存在、帳號註銷 | SD-IDENTITY | 只讀 `SitterAccountQuery`；註銷時頭像處理見 CQ-6 |
-| 我的最愛畫面的保母狀態（PRD-019，PRD-018 §9.1 X-1） | 本 SD 增補 PRD-019 時 | 本版負責 `FavoriteSitterService` 的過渡改寫（§8.4），只用 `findCards` / `findVisibleIds` |
+| 我的最愛畫面的保母狀態（PRD-019，PRD-018 §9.1 X-1） | 本 SD 增補 PRD-019 時 | 本版負責 `FavoriteSitterService` 的過渡改寫（§8.4），只用 `findCards` / `findVisibleIds`；卡片不含標籤（`FavoriteSitterDto` 移除 `tags`，使用者 2026-12-10 決定，PRD-019 重審時再定） |
 | 轉介候選清單（PRD-010，Draft） | PRD-010 對應 SD（未撰寫） | 本版負責 `ReferralService.getReferralCandidates` 的過渡改寫：移除 `isOpen`、候選 `available` 條件見 §2.5（CQ-7） |
 | ADMIN 後台入口（PRD-020） | PRD-020 對應 SD | 只呼叫 SK1–SK3 |
 | 預約頁（方案、送單、問卷） | SD-ORDER | 頁首內容（§9.3 `public-booking-sitter-*`）由本 SD 定義，頁面其餘屬 SD-ORDER §9.1 |
@@ -656,7 +656,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | 路由 | 角色 | 呼叫端點 | 載入 | 空 | 錯誤 | 無權限 | 主要 testid |
 |------|------|---------|------|----|------|-------|------------|
 | `/sitter/profile-settings`（沿用；TS `R-EDIT`） | SITTER | SP1、SP2、SP3、SP4、SP6 | 表單骨架；SP6 未回前區域下拉停用 | 新保母：欄位空白、`sitter-profile-hidden-hint`、預設頭像 | 欄位錯誤顯示在欄位旁（§9.5）；頁面層錯誤 `sitter-profile-page-error`；SP1 404「找不到保母資料」 | 非 SITTER 角色：「請切換至保母身分」 | §9.3 |
-| `/admin/forbidden-keywords`（沿用；TS `R-ADMIN-KW`，入口屬 PRD-020） | ADMIN | SK1、SK2、SK3 | 列表骨架 | 「尚無敏感詞」（`admin-keyword-empty`） | `admin-keyword-error` | 非 ADMIN 不顯示選單；直接開啟顯示「無權限」 | §9.3 |
+| `/admin/forbidden-keywords`（沿用；TS `R-ADMIN-KW`，入口屬 PRD-020） | ADMIN | SK1、SK2、SK3 | 列表骨架 | 「尚無敏感詞」（`admin-keyword-empty`） | `admin-keyword-error` | 非 ADMIN 不顯示選單；直接開啟沿用全站 `RequireRole` 導回首頁 | §9.3 |
 | `/booking/:sitterId` 頁首（頁面屬 SD-ORDER §9.1） | 匿名 / 任一角色 | SP5（與 E31 並行） | 頁首骨架 | 自介 / 標籤 / 區域缺 → 該區塊不渲染；無頭像 → 預設頭像 | SP5 404「找不到此保母」 | — | `public-booking-sitter-*`（§9.3） |
 | `/sitter/:sitterId/profile`（舊） | 任何人 | 無 | — | — | — | — | React Router `Navigate`（`replace`）至 `/booking/:sitterId`（使用者 2026-12-07 決定；只保留 `/booking/{sitterId}`） |
 
@@ -888,6 +888,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§9.1 敏感詞管理頁非 ADMIN 直接開啟沿用 RequireRole 導回；我的最愛卡片不含標籤（PRD-019 重審時再定） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-07 | 建立（Draft）：依 Approved PRD-018（23 條 AC）設計公開檔案 / 標籤 / 服務區域 / 頭像 / 公開隱藏 / 敏感詞；新表 `sitter_public_profiles` 等五張、擴張與收縮遷移；SP1–SP6、SK1–SK3、SC1、ST1–ST2；公開讀取共用 SD-ORDER E31 判斷（新介面 `SitterBookabilityQuery`）；移除 `isOpen` / `gated`；Text Clamp 5 行；TS 代號對照；舊路由 `/sitter/:sitterId/profile` 轉址 `/booking/:sitterId`、預約頁停權後保留內容並重抓 E31（使用者 2026-12-07 決定，列 SD-ORDER 修訂 R-2） | PRD-018 核准；TS-018 / TS-JOURNEY-05 撰寫回饋 |
 | 2026-12-07 | 第 1 輪審查修訂（`docs/reviews/SD-SUPPLY.review.md`）：B1 版號改 `V20261207_20` / `_21`；B2 收縮遷移不刪 `is_open`（歸 SD-TRUST）並寫明順序；B3 正規化後為空的詞跳過 + 測試 + 上線前唯讀核對（D-15）；I1 SC1 改 `58 4 * * *`、路徑 `/cron/storage/avatar-orphans`、納入 `LocalCronSimulator`；I2 補 `findDisplayName`、DN-1 退回規則、統一 `SitterAccountQuery.isActiveSitter`；I3 `SitterPublicProfileServiceImpl` / `FavoriteSitterService` / `ReferralService` 歸本 SD、轉介條件 §2.5；I4 已決事項寫回 §11.2、R 清單重寫、新增 R-12 / R-13；I5 `KeywordNormalizer` 加 Cf / Mn，`TagDedupKey` 不加；I6 頭像 JPEG 0.9 / 1024、邊界值以 API 驗；I7 切換鈕 `role=switch` / `aria-checked` / `data-visibility`；I8 Text Clamp 測試分工；S1–S14 採納（S8 採最小方案、S15 列殘餘風險、S16 併入 CQ-2）；SitterStandingQuery 改依 SD-TRUST 五值 / `kycPassed()` | 審查回饋；使用者 2026-12-07 決定 |

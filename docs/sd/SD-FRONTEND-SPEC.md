@@ -269,8 +269,8 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 | 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4） |
 | 照護日誌 `visit_service_reports.status` | `DRAFT` 草稿、`SUBMITTED` 已送出；逾期為衍生「已逾期，未送出」（PRD-022） |
 | 行程 `visits.status` | `PENDING` 待執行、`IN_PROGRESS` 執行中、`DONE` 已完工、`CLOSED_BY_SYSTEM` 系統結案、`CANCELLED` 已取消（2026-11-22 移除舊值 `CONFIRMED`，baseline §6）；`DONE` 且完成來源 `SYSTEM` 時另加註「系統自動結束」（PRD-008 BR-17、SD-FULFILL） |
-| 保母認證 `kyc_standings.kyc_status`（2026-12-10 起；原 `profiles.kyc_status` 由 SD-TRUST 遷出並刪除） | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 被駁回、`SUSPENDED` 已停權 |
-| KYC 申請 `kyc_records.status`（管理端） | `PENDING` 待審核、`APPROVED` 已通過、`REJECTED` 被駁回 |
+| 保母認證 `kyc_standings.kyc_status`（2026-12-10 起；原 `profiles.kyc_status` 由 SD-TRUST 遷出並刪除） | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 未通過、`SUSPENDED` 已停權 |
+| KYC 申請 `kyc_records.status`（管理端） | `PENDING` 待審核、`APPROVED` 已通過、`REJECTED` 未通過 |
 
 2026-10 前 `StatusBadge` 只認 6 種訂單狀態，其餘（`IN_PROGRESS` 等）直接顯示英文碼；行程清單、評估頁「非待評估」提示直接印 `visit.status`/`order.status`；KYC 徽章是「待審核 (PENDING)」中英混雜（驗收 P6 / Backlog 第 3 批 U5）。子流程狀態（付款、憑證、變更、照護日誌）的顯示文字經使用者 2026-11-22 確認；PRD 畫面另有字面時以 PRD 為準並回寫本表。迴歸：`e2e/order-status-labels.spec.ts`（原 10 種訂單狀態逐一比對，2026-11-22 起改為 7 種主狀態、行程清單不得出現 `（[A-Z_]+）`）、Journey C 步驟 8。
 
@@ -309,6 +309,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§6.4 KYC `REJECTED` 標籤改「未通過」（對齊 PRD-017 BR-14、SD-TRUST §9.2） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.7 保母頭像一律輸出 JPEG 品質 0.9、長邊 ≤ 1024 px、透明區白底（不適用「維持原格式」）；新增 §2.10 Text Clamp 共用規則（`ClampedText`、預設 5 行、`{testid}-toggle`「顯示更多」/「隱藏內容」、量測方式、恰好 5 行不顯示切換、Vitest stub 與 E2E 分工）；新增 §2.11 錯誤碼文案歸屬（模組錯誤碼文案由各模組 SD §9 定義，本文件只放共通碼）；§6.4 保母認證狀態來源欄改 `kyc_standings.kyc_status` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5、SD-TRUST §14 SD-FRONTEND-SPEC 列；PRD-018 §9.1 X-7） |
 | 2026-12-06 | 文件對齊實作（狀態不變）：§2.4 K7（訂單卡已無頭像，改量徽章單行）、L2（行程列移到保母訂單詳情、帳務月份列）、N18（訂單列表分頁改為評估中 / 進行中 / 歷史）的迴歸描述更新，對應 `ui-layout-contrast.spec.ts`（bd3bbf0） | E2E 重寫回饋 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
