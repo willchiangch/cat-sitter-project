@@ -350,7 +350,7 @@
 | 日期 | 步驟 | 現象 | 修正 commit |
 |------|------|------|------------|
 
-> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：PE-31 ~ PE-34、PE-E03 / PE-E04、PV-01 / PV-02、PV-06 ~ PV-20、PV-E01 的前置 `provisionDualRoleU` 以 `targetRole=OWNER` 呼叫 switch-role 得 400（後端只收 `CLIENT` / `SITTER`），helper 改傳 `CLIENT`。
+> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：PE-31 ~ PE-34、PE-E03 / PE-E04、PV-01 / PV-02、PV-06 ~ PV-20、PV-E01 的前置 `provisionDualRoleU` 以 `targetRole=OWNER` 呼叫 switch-role 得 400（後端只收 `CLIENT` / `SITTER`），helper 改傳 `CLIENT`。 PE-18 (1) 解析頁面送出的 SP3 原文得不到 `file` part：另 `trackRawRequests` 原以 `page.on('request')` 讀 `postDataBuffer()`，Chromium 對含 File / Blob 的 FormData 不帶 body（回 null），改以 `page.route` 攔截讀 body 後 `fallback()`。
 
 > 舊版 TS-018 記錄的兩筆版面 bug（2026-10-26 fix-batch14：公開檔案設定頁 390px 頭像壓扁 / 新增鈕溢出；敏感詞管理「搜尋」斷行）保留在 git 歷史，迴歸測試仍在 `ui-layout-contrast.spec.ts`「N5」；本版重寫後的頁面若重建，該兩項由 e2e-author 確認仍適用。
 
@@ -358,6 +358,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-11 | §6 補 PE-18 原文擷取的測試端 bug 說明（`trackRawRequests` 改 `page.route`）。狀態維持 Approved | 正式站 E2E PE-18 解析不到 file part |
 | 2026-12-11 | §1.1 `U` 註明 switch-role 用 `targetRole=CLIENT` / `SITTER`；§6 補正式站首跑的測試端 bug 說明。狀態維持 Approved | 正式站 E2E 失敗修正（e2e helper `switchRole` 傳錯 `OWNER`） |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-SUPPLY §10.3 / §10.4 / §11.3 R-8 與 SD-TRUST 回填：`EP-*`、`R-*`、`T-*`、`H-*`、`K-*` 全數換成定案路徑 / testid（舊代號對照 §5.1）；PE-18 改為 UI 上傳 `jpg500` 只斷言成功與 `image/jpeg`、API 直送 `jpg2097152` 以 `ST1` 斷言大小；PE-01 / 02 / 28 / 35 / 36 切換鈕改以 `data-visibility` / `aria-checked` 斷言；PE-09 改為前端即時檢查不送出；PE-14 補 Cf 標籤不去重、PE-16 補「台」別名 400；KW-05 補 `NORMALIZED_EMPTY`、KW-08 / 09 補 409 payload、KW-11 補 Cf / Mn 繞過案例、KW-15 定為「皮下{k}」、KW-18 SK3 204；PV-02 區域文字「{city}{district}」、PV-03 / 05 改用真實 `K7` / `K8`、PV-16 同分頁、PV-17 / 18 以 `KT3` 造註銷帳號並驗舊路由轉址；PM-04 mock 持續 409 `ORDER_BUSY` 並斷言恰 2 次請求；PM-08 / 09 N = 5、每行 ≤ 8 個全形字；PM-01~07 加 mock `SP6`、`K9`；§4 填 SD-SUPPLY §10.1 類別名；§5 待補項目標已決。狀態維持 Draft | SD-SUPPLY、SD-TRUST 核准（使用者 2026-12-10） |

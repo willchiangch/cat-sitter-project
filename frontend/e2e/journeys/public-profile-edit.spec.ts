@@ -624,7 +624,7 @@ test.describe('TS-018 §2.1 公開檔案編輯', { tag: '@journey' }, () => {
       })
     ).account;
     const page = await openBrowserAs(browser, sAv);
-    const sp3Raw = trackRawRequests(page, 'POST', SP3_PATH);
+    const sp3Raw = await trackRawRequests(page, 'POST', SP3_PATH);
     const img = page.getByTestId('sitter-profile-avatar-img');
 
     await step(
@@ -646,7 +646,8 @@ test.describe('TS-018 §2.1 公開檔案編輯', { tag: '@journey' }, () => {
       async () => {
         const call = sp3Raw[0];
         expect(call.status).toBe(200);
-        const parts = parseMultipart(call.body ?? Buffer.alloc(0), call.contentType ?? '');
+        expect(call.body, 'SP3 request 原文').toBeTruthy();
+        const parts = parseMultipart(call.body!, call.contentType ?? '');
         expect(parts.file, '有 file part').toBeTruthy();
         expect(parts.file.contentType).toBe('image/jpeg');
         expect(parts.file.data.subarray(0, 3).equals(JPEG_MAGIC)).toBe(true);

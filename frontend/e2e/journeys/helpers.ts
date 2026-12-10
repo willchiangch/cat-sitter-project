@@ -2541,25 +2541,37 @@ export interface RawCall {
 /**
  * 保存頁面發出請求的「原文」（KY-02：K1 multipart 原文、Content-Type、Idempotency-Key），
  * 與 trackApiCalls 不同的是 body 保留 bytes。回應非同步填入，斷言前先 expect.poll。
+ * 用 page.route 攔截才拿得到 body：Chromium 對含 File / Blob 的 FormData 不在
+ * requestWillBeSent 帶 postDataEntries，page.on('request') 的 postDataBuffer() 會是 null；
+ * 有攔截時走 Fetch.requestPaused，body 完整。handler 用 fallback() 交給其他 route / 網路。
  */
-export function trackRawRequests(page: Page, method: string, pathname: string): RawCall[] {
+export async function trackRawRequests(
+  page: Page,
+  method: string,
+  pathname: string
+): Promise<RawCall[]> {
   const calls: RawCall[] = [];
   const byRequest = new Map<unknown, RawCall>();
-  page.on('request', (req) => {
-    if (req.method() !== method.toUpperCase()) return;
-    if (new URL(req.url()).pathname !== pathname) return;
-    const headers = req.headers();
-    const call: RawCall = {
-      method: req.method(),
-      path: pathname,
-      body: req.postDataBuffer(),
-      contentType: headers['content-type'],
-      idempotencyKey: headers['idempotency-key'],
-      hasAuthorization: !!headers['authorization']
-    };
-    calls.push(call);
-    byRequest.set(req, call);
-  });
+  await page.route(
+    (url) => url.pathname === pathname,
+    async (route) => {
+      const req = route.request();
+      if (req.method() === method.toUpperCase() && !byRequest.has(req)) {
+        const headers = req.headers();
+        const call: RawCall = {
+          method: req.method(),
+          path: pathname,
+          body: req.postDataBuffer(),
+          contentType: headers['content-type'],
+          idempotencyKey: headers['idempotency-key'],
+          hasAuthorization: !!headers['authorization']
+        };
+        calls.push(call);
+        byRequest.set(req, call);
+      }
+      await route.fallback();
+    }
+  );
   page.on('response', async (res) => {
     const call = byRequest.get(res.request());
     if (!call) return;

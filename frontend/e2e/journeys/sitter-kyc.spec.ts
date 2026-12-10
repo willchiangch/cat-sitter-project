@@ -341,7 +341,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
     const sNewPage = await openBrowserAs(browser, sNew);
     const sNewK2 = trackApiCalls(sNewPage, 'GET', '/api/sitter/kyc/me');
     const sNewK9 = trackApiCalls(sNewPage, 'GET', '/api/sitter/kyc/summary');
-    const sNewK1 = trackRawRequests(sNewPage, 'POST', K1_PATH);
+    const sNewK1 = await trackRawRequests(sNewPage, 'POST', K1_PATH);
     const newUi = sitterKycUi(sNewPage);
 
     await step(
