@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 對應 PRD | PRD-017（Approved 2026-12-07）；前置資料與跨卡斷言另用到 PRD-005（E31 `bookability`、送單 403）、PRD-006（停權時報價 403）、PRD-008（停權不擋開始行程）、PRD-018（公開 / 隱藏設定）、PRD-003（AC-1.7 儲存方案）、PRD-001（角色切換）、PRD-014（通知偏好）、PRD-000（AC-3.7 帳號註銷，PRD-000 仍 Draft） |
 | 對應 SD | SD-TRUST（Approved 2026-12-10：K1–K9、KT1–KT3、KC1–KC2、§9 testid、§10.3 佔位符對照、§10.4 待釐清答覆）；SD-SUPPLY（Approved 2026-12-10：SP1、SP5）；SD-ORDER E1、E2、E3、E6、E31、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）、C11（`?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布）；SD-FULFILL F1、F2、F3、FT1；SD-003（現行 `POST /api/sitter/plans`）；SD-001（`POST /api/auth/switch-role`）；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端）：提交、審核、停權、權限、冪等、併發、證件存取、排程刪除（§2.1–§2.4）；模組（mock 後端，`assertNoUnmockedApi`）：只驗單一畫面文案與前端錯誤處理（§2.5）；故障注入與秒級邊界由後端整合測試覆蓋（§4） |
@@ -428,5 +428,6 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-TRUST §10.3 / §10.4 / §14 與 SD-SUPPLY §10.3 / §11.3 R-8b 回填：§0.2–§0.4 改為定案路徑、testid、稽核 / 通知 / 錯誤碼值，`TID-*`、`S1`、`S2`、`RS`、`KC-EMAIL` 全數替換（舊代號對照留 §5.1 A）；K2 = `GET /api/sitter/kyc/me`、無紀錄時 `latestRecord` 不輸出；KY-02 保存攔截的 K1 原文與 part bytes，KY-03 改以攔截原文原樣回放，KY-41 SHA-256 改比對攔截 bytes；KY-21 / 24 / 33 / 36 讀 `emailStatus` 前呼叫 C11 `?recipientUserId=`；KY-33 Q-3 已決 `ORDER_AFFAIR`，O3 改偏好關斷言 `SKIPPED_PREFERENCE`；KY-14 舊端點補 `GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` 404；KY-15 補 K9；KY-55 補 `accountClosedAt` 與已註銷 K4 404（CQ-13）；§2.5 mock 一律同時 mock K2 與 K9、文案改定案、KYU-06 大小案例改 `png-noise-4096`、新增 KYU-15（`ORDER_BUSY` 自動重試一次）；§3 EX-17 碼定為 `ORDER_BUSY`；§4 改填 SD-TRUST §10.1 類別名；§5 / §5.1 Q-1~Q-8 標已決（Q-5 未採建議）。狀態維持 Draft | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |
 | 2026-12-07 | 全文重寫：依 Approved PRD-017（AC-1.1 ~ AC-3.7，23 條）撰寫；旅程 `KY-` 45 列（§2.1–§2.4）+ mock `KYU-` 14 列（§2.5）；新增 AC 追溯表（§2.6）、EX 對應（§3）、後端整合測試範圍（§4）；SD-TRUST 未出，端點 / testid / 內部端點以 `K*` / `TID-*` / `KT*` / `KC*` 佔位並列 §5.1；刪除舊 `gated`、`isOpen`、「保母休息中」斷言（PRD-017 §9.1 X-6）；通知不可關閉依 baseline §3.6 CQ-73（2026-12-07 修訂）；停權語意依 PRD-005 `PAUSED` / 403 `SUBSCRIPTION_LOCKED`、飼主文案依 CQ-18；舊版 bug 紀錄移入 §6 表格。狀態 Draft | PRD-017 核准（使用者 2026-12-07）；§9.1 X-6 |

@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 對應 PRD | PRD-017（KYC 狀態機、停權 / 解除停權、通知，Approved 2026-12-07）、PRD-018（公開檔案對外呈現、公開 / 隱藏、停權時設定 403，Approved 2026-12-07）、PRD-005（§4.1 可預約判斷、送單 403，Approved 2026-11-22）——主線；PRD-006（停權時報價 403、評估頁提示）、PRD-007（停權不擋付款上傳與確認，BR-10）、PRD-008（停權不擋開始行程，BR-6）——沿途觀察。共用定義依 `docs/sa/00-DOMAIN-BASELINE.md` §2.2（只擋新生意，CQ-19）、§3.6（CQ-73 保母 KYC 通知不可關閉，2026-12-07 修訂） |
 | 對應 SD | SD-TRUST（Approved 2026-12-10：K1–K9、KT1、§9 testid、§10.3、§10.4）；SD-SUPPLY（Approved 2026-12-10：SP1–SP5、§9 testid、§10.3、R-8b）；SD-ORDER（§6.3 E1、E2、E3、E5、E6、E10、E11、E14、E31；§9.1 `/booking/:sitterId` testid；§10.4 `provision-account`、`sitter-setup`、`owner-setup`、`inspect`、cleanup；C11 `?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布）；SD-FULFILL（F1、F2、F3）；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4 |
 | 類型 | 旅程（打真後端）：同一位保母依序走過 `UNVERIFIED` → `PENDING_REVIEW` → `REJECTED` → `PENDING_REVIEW` → `VERIFIED` → `SUSPENDED` → `VERIFIED`，每一站驗證公開檔案（SD-SUPPLY）、預約頁 / 送單 / 報價（SD-ORDER）、行程（SD-FULFILL）、通知（SD-NOTIFY）的跨模組結果；細項邊界由 TS-005 / TS-017 / TS-018 承擔 |
@@ -228,6 +228,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-TRUST §10.3 / §10.4 / §14 與 SD-SUPPLY §10.3 / §11.3 R-8b 回填：`TID-*`、`EP-*`、`R-EDIT`、`T-*`、`H-*` 換成定案路徑 / testid，§0.2 列出 K / SP 端點定案路徑；`EP-SELF` 統一為 `SP1`（Q-1）；J5-10 / J5-21 / J5-31 讀 `KT1` 前呼叫 C11 `?recipientUserId=`，`emailStatus=SUPPRESSED_TEST` 斷言維持，J5-21 另補飼主通知 `type` / `linkPath` / `emailStatus`；J5-11 區域文字「臺北市大安區」、預設頭像 `data-default="true"`；「不含檔案內容」改為 SP5 鍵恰為 `sitterId`、`bookability`；J5-E05 依 Q-6 定案補「重抓 E31 與 SP5、保留已選內容、送出鈕 disabled」斷言；上傳一律 API 直送、不比對畫面重編碼 bytes；§4 補 SD 類別名與顯示名稱退回案例；§5.1 Q-1 ~ Q-4、Q-6、Q-7 標已決並附 SD 出處，Q-5、Q-8 維持 Open。狀態維持 Draft | SD-TRUST、SD-SUPPLY 核准（使用者 2026-12-10） |
 | 2026-12-07 | 依新範本全文重寫：同一位保母走 `UNVERIFIED` → `PENDING_REVIEW` → `REJECTED` → `PENDING_REVIEW` → `VERIFIED` → `SUSPENDED` → `VERIFIED`，逐站驗證公開檔案 / E31 `bookability`、送單、報價、付款確認、開始行程、公開檔案設定、通知；新增 T2「隱藏 + 停權」與單純隱藏的 `UNAVAILABLE` 一致性、J5-28 停權與訂閱鎖定的 `PAUSED` 一致性；端點與 testid 沿用 TS-017（`K*`、`KT1`、`N1`、`TID-*`）與 TS-018（`EP-*`、`T-*`、`H-*`）代號。刪除舊版 `gated`、`displayName="保母休息中"`、`isOpen`、`PUT/GET /api/sitter/kyc/open`、「停權與未認證共用 gating」、mock 訂閱端點檢查；「停權不影響在途訂單」改依 baseline CQ-19 / PRD-017 AC-2.4 擴充為付款確認與開始行程兩條。狀態 Draft | PRD-017、PRD-018 核准（使用者 2026-12-07）；PRD-017 §9.1 X-5、PRD-018 §9.1 X-5 |
 | 2026-12-06 | 舊版：測試 2 步驟 4 改指 SD-FULFILL F3；前置改以 `PUT /api/sitter/kyc/open` 開啟接單 | 舊版同步（已作廢） |

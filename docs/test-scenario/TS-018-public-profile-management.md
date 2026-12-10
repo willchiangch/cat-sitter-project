@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved |
 | 對應 PRD | PRD-018（Approved 2026-12-07，含 84aef6d AC-1.2 情境 4 核准後小修、2026-12-07 BR-13 Cf / Mn 與 §3 檢視者依 token 的核准後小修）；前置 / 交叉驗證另用到 PRD-005（§4.1 可預約判斷、E31）、PRD-006（報價，AC-1.7 情境 3）、PRD-017（停權 T4 / T5）、PRD-000（帳號註銷，AC-2.5） |
 | 對應 SD | SD-SUPPLY（Approved 2026-12-10：SP1–SP6、SK1–SK3、SC1、ST1–ST2、§9 testid、§10.3 代號對照、§10.4 待補回覆）；SD-TRUST（Approved 2026-12-10：K7、K8 停權 / 解除、KT3 帳號註銷、K9 保母端橫幅）；SD-ORDER E1、E2、E6、E31、§6.1（null 欄位不輸出）、§9.1 `/booking/:sitterId` testid、§10.4（`provision-account`、`sitter-setup`、cleanup） |
 | 類型 | 旅程（打真後端，§2.1–§2.3、§3）：權限、鎖定、判斷順序、公開 / 隱藏轉移、與 E31 一致性、敏感詞即時生效都要真後端；模組（mock，§2.4）：真後端造不出的回應（503 / 500 / 409 `ORDER_BUSY`）與 Text Clamp |
@@ -356,5 +356,6 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-10 | 依 Approved SD-SUPPLY §10.3 / §10.4 / §11.3 R-8 與 SD-TRUST 回填：`EP-*`、`R-*`、`T-*`、`H-*`、`K-*` 全數換成定案路徑 / testid（舊代號對照 §5.1）；PE-18 改為 UI 上傳 `jpg500` 只斷言成功與 `image/jpeg`、API 直送 `jpg2097152` 以 `ST1` 斷言大小；PE-01 / 02 / 28 / 35 / 36 切換鈕改以 `data-visibility` / `aria-checked` 斷言；PE-09 改為前端即時檢查不送出；PE-14 補 Cf 標籤不去重、PE-16 補「台」別名 400；KW-05 補 `NORMALIZED_EMPTY`、KW-08 / 09 補 409 payload、KW-11 補 Cf / Mn 繞過案例、KW-15 定為「皮下{k}」、KW-18 SK3 204；PV-02 區域文字「{city}{district}」、PV-03 / 05 改用真實 `K7` / `K8`、PV-16 同分頁、PV-17 / 18 以 `KT3` 造註銷帳號並驗舊路由轉址；PM-04 mock 持續 409 `ORDER_BUSY` 並斷言恰 2 次請求；PM-08 / 09 N = 5、每行 ≤ 8 個全形字；PM-01~07 加 mock `SP6`、`K9`；§4 填 SD-SUPPLY §10.1 類別名；§5 待補項目標已決。狀態維持 Draft | SD-SUPPLY、SD-TRUST 核准（使用者 2026-12-10） |
 | 2026-12-07 | 依 Approved 的 PRD-018（23 條 AC，含 84aef6d AC-1.2 情境 4 emoji / C++ 斷言）全文重寫：改用新範本；三支旅程 spec（前綴 `PE-` / `PV-` / `KW-`）+ 一支 mock spec（`PM-`）；對外讀取共用 PRD-005 §4.1 / SD-ORDER E31 的五種 `bookability`，刪除「保母休息中」、`isVisible`、`isOpen`、`gated` 斷言；SD-SUPPLY 未撰寫，端點與 testid 以代號表示並列 §5；敏感詞 E2E 以 `{k}` 後綴避免污染正式站。狀態 Draft | PRD-018 §9.1 X-6；PRD-018 核准 |
