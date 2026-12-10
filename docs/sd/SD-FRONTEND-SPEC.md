@@ -130,7 +130,7 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 
 ### 2.7 照片上傳前重新編碼（移除 EXIF，2026-11-22，NFR-003 SEC-FILE-5.3、CQ-19）
 - **所有照片上傳**（付款 / 退款憑證、照護日誌照片、KYC、保母 / 毛孩頭像、照護媒體）上傳前一律在前端以 canvas 重繪後輸出新檔，藉此移除 EXIF（含 GPS）。共用純函式 `src/utils/imageReencode.ts`：先以 `createImageBitmap(file, { imageOrientation: 'from-image' })` 套用 EXIF 方向（否則重繪後直拍照片會轉 90 度），再 `canvas.toBlob`。
-- **輸出格式**：模組 SD 有指定者依模組（SD-FULFILL §9.3 日誌照片：長邊 2048 px、WebP、品質 0.9 → 0.5）；未指定者維持原格式（JPEG / WebP 品質 0.92，PNG 無損重繪，避免轉帳截圖文字被有損壓縮糊掉）。重新編碼後超過模組上限 → 顯示該模組的「檔案過大」文案，不送出。
+- **輸出格式**：模組 SD 有指定者依模組（SD-FULFILL §9.3 日誌照片：長邊 2048 px、WebP、品質 0.9 → 0.5；**保母頭像**（SD-SUPPLY §9.2，使用者 2026-12-07 決定，2026-12-10 回寫）：不論原檔 JPEG / PNG 一律輸出 **JPEG 品質 0.9、長邊 ≤ 1024 px**，透明區域以白底填滿後再編碼，下一句「維持原格式」對頭像不適用）；未指定者維持原格式（JPEG / WebP 品質 0.92，PNG 無損重繪，避免轉帳截圖文字被有損壓縮糊掉）。重新編碼後超過模組上限 → 顯示該模組的「檔案過大」文案，不送出。
 - **長邊上限**（2026-12-05）：所有照片重繪時長邊一律 ≤ 4096 px、維持比例、不放大（iOS Safari canvas 面積上限約 16.7M px，24MP 原圖直接重繪會空白或失敗）；模組指定較小者取 min(指定, 4096)，日誌照片維持 2048。
 - 需要宣告雜湊或大小的流程（照護日誌 F16 的 `sha256` / `sizeBytes`）一律以**重新編碼後**的 bytes 計算。後端不解析 EXIF；影片 metadata MVP 不處理。
 - 測試：Vitest 以帶 GPS EXIF 的測試圖驗證輸出檔不含 `Exif` APP1 區段、方向已套用。
@@ -145,6 +145,19 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 - **共用實作**：`components/orders/common.tsx` 的 `CountedTextArea` 不截斷，超過 `max` 時顯示 `overLimitMessage`（預設「最多 {max} 字」），另可由呼叫方傳 `error` 顯示自訂欄位錯誤；呼叫方以 `utils/text.ts` 的 `isWithinLimit` / `isValidRequiredText` 停用送出。照護日誌照片 / 影片在**選檔當下**即做格式、大小、時長、額度檢查，不合格立即顯示錯誤並停用上傳（TS-022 CL-40、CL-60c）。
 - **適用（2026-12-05 起）**：協商頁拒絕原因（MQ-17）、檢核項名稱 1–50 字與 20 項上限（K-25、K-31）、報價調整原因（QM-06）、報價總額下限（Q-51）、款項爭議說明（PD-16）、婉拒 / 付款前取消原因「原因最多 200 字」（QR-02）、撤回原因「最多 200 字」（WD-09）、行程名稱 20 字（V-85）、照護日誌媒體（CL-40、CL-60c）。
 - **例外**：PRD / TS 明定以 code point 截斷的欄位（照護日誌文字 1000 字 TS-022 CL-05、媒體說明 100 字）維持截斷，待 TS 調整後再改。
+
+### 2.10 長文字收合 Text Clamp（2026-12-10，PRD-018 BR-12 / AC-2.7、SD-SUPPLY §9.4）
+- **適用**：唯讀顯示的長文字（第一個使用者：預約頁保母自介 `public-booking-sitter-bio`）；輸入欄位不適用。
+- **共用元件**：`components/ui/ClampedText`，props `text`、`lines`（預設 **5**）、`testid`；模組不得自訂其他收合行數，除非該模組 SD 明載理由。
+- **收合行數**：以目前寬度的實際渲染行數計，含 `\n` 換行與自動折行；文字容器 `white-space: pre-wrap`、`overflow-wrap: anywhere`。
+- **量測**：套 `-webkit-line-clamp: {lines}` 後量測 `scrollHeight > clientHeight + 1` 才顯示切換；以 `ResizeObserver` 於寬度變化時重算。**恰好 `lines` 行或更少 → 不顯示切換**。
+- **切換鈕**：testid `{testid}-toggle`；收合時文案「顯示更多」、展開時「隱藏內容」；`aria-expanded` 與狀態同步。
+- **測試分工**：Vitest（jsdom 無版面計算，`scrollHeight` / `clientHeight` 恆為 0）以 stub 兩值驗「溢出 → 顯示切換、未溢出 → 不顯示」、`aria-expanded` 與兩段文案；實際行數只在真瀏覽器 E2E 驗（例 TS-018 PM-08 / PM-09），測試文字每行須短於最窄 viewport 一行寬，避免自動折行使行數漂移。
+
+### 2.11 錯誤碼文案的歸屬（2026-12-10，SD-TRUST §9.2、SD-SUPPLY §9.5）
+- **模組錯誤碼**（各 PRD §7 例外表、各模組 SD §6 錯誤碼總表定義的碼，例 `KYC_FILE_TOO_LARGE`、`PROFILE_FORBIDDEN_KEYWORD`）的畫面文案與顯示位置，**由各模組 SD §9 定案**（例：SD-TRUST §9.2、SD-SUPPLY §9.5、SD-ORDER §9.1 / §9.2 依 PRD 文案）；PRD §7「使用者看到」欄為建議文案，模組 SD 定案後以 SD 為準。
+- **本文件只放共通碼的共通行為**：例 401 `UNAUTHENTICATED`（§2.1 換發 / 導向登入）、429 `RATE_LIMITED`（依 `Retry-After`）、`ORDER_BUSY` / `IDEMPOTENCY_IN_PROGRESS` 的自動重試規則（SD-ORDER §9.2）、輸入上限錯誤（§2.9）。同一共通碼在不同頁面的文案差異（例 `NOT_FOUND`「找不到此保母」/「找不到保母資料」）仍由各模組 SD §9 定。
+- 本文件不維護全站錯誤碼對照表；PRD 提及「SD-FRONTEND-SPEC 錯誤碼對照表」者，一律改讀對應模組 SD §9。
 
 ## 3. 目錄與元件架構
 
@@ -256,7 +269,7 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 | 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4） |
 | 照護日誌 `visit_service_reports.status` | `DRAFT` 草稿、`SUBMITTED` 已送出；逾期為衍生「已逾期，未送出」（PRD-022） |
 | 行程 `visits.status` | `PENDING` 待執行、`IN_PROGRESS` 執行中、`DONE` 已完工、`CLOSED_BY_SYSTEM` 系統結案、`CANCELLED` 已取消（2026-11-22 移除舊值 `CONFIRMED`，baseline §6）；`DONE` 且完成來源 `SYSTEM` 時另加註「系統自動結束」（PRD-008 BR-17、SD-FULFILL） |
-| 保母認證 `profiles.kyc_status` | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 被駁回、`SUSPENDED` 已停權 |
+| 保母認證 `kyc_standings.kyc_status`（2026-12-10 起；原 `profiles.kyc_status` 由 SD-TRUST 遷出並刪除） | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 被駁回、`SUSPENDED` 已停權 |
 | KYC 申請 `kyc_records.status`（管理端） | `PENDING` 待審核、`APPROVED` 已通過、`REJECTED` 被駁回 |
 
 2026-10 前 `StatusBadge` 只認 6 種訂單狀態，其餘（`IN_PROGRESS` 等）直接顯示英文碼；行程清單、評估頁「非待評估」提示直接印 `visit.status`/`order.status`；KYC 徽章是「待審核 (PENDING)」中英混雜（驗收 P6 / Backlog 第 3 批 U5）。子流程狀態（付款、憑證、變更、照護日誌）的顯示文字經使用者 2026-11-22 確認；PRD 畫面另有字面時以 PRD 為準並回寫本表。迴歸：`e2e/order-status-labels.spec.ts`（原 10 種訂單狀態逐一比對，2026-11-22 起改為 7 種主狀態、行程清單不得出現 `（[A-Z_]+）`）、Journey C 步驟 8。
@@ -296,6 +309,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.7 保母頭像一律輸出 JPEG 品質 0.9、長邊 ≤ 1024 px、透明區白底（不適用「維持原格式」）；新增 §2.10 Text Clamp 共用規則（`ClampedText`、預設 5 行、`{testid}-toggle`「顯示更多」/「隱藏內容」、量測方式、恰好 5 行不顯示切換、Vitest stub 與 E2E 分工）；新增 §2.11 錯誤碼文案歸屬（模組錯誤碼文案由各模組 SD §9 定義，本文件只放共通碼）；§6.4 保母認證狀態來源欄改 `kyc_standings.kyc_status` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5、SD-TRUST §14 SD-FRONTEND-SPEC 列；PRD-018 §9.1 X-7） |
 | 2026-12-06 | 文件對齊實作（狀態不變）：§2.4 K7（訂單卡已無頭像，改量徽章單行）、L2（行程列移到保母訂單詳情、帳務月份列）、N18（訂單列表分頁改為評估中 / 進行中 / 歷史）的迴歸描述更新，對應 `ui-layout-contrast.spec.ts`（bd3bbf0） | E2E 重寫回饋 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：新增 §2.9 輸入上限與格式錯誤（不截斷輸入、欄位下方立即顯示錯誤並停用送出、不送請求；`CountedTextArea` 不截斷、`isWithinLimit`；照護日誌媒體選檔即檢查） | 使用者 2026-12-05 決定（全站輸入規則） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§2.1.1 標註實作狀態（cookie 化待 SD-IDENTITY）；§4.1 mock 函式改名 | 使用者 2026-12-05 同意 |

@@ -33,7 +33,7 @@
 
 | 動作 | OWNER | SITTER | ADMIN | 匿名 | 方案限制 |
 |------|-------|--------|-------|------|---------|
-| 讀取保母公開檔案 | ✓（套 BR-9 判斷） | ✓（本人 → `SELF`；他人視同匿名套判斷） | ✓（視同匿名套判斷） | ✓（套判斷） | 無；黑名單只在保母 PRO / ULTIMATE 生效、白名單只在 ULTIMATE 生效（BR-10） |
+| 讀取保母公開檔案 | ✓（套 BR-9 判斷） | ✓（本人 → `SELF`；他人依 token 身分套判斷，與 PRD-005 E31 相同，不看角色） | ✓（依 token 身分套判斷，同 E31） | ✓（套判斷） | 無；黑名單只在保母 PRO / ULTIMATE 生效、白名單只在 ULTIMATE 生效（BR-10） |
 | 讀取自己的檔案（編輯用） | ✗ 403 `ROLE_MISMATCH` | 本人（保母 profile 不存在 → 404） | ✗ 403 `ROLE_MISMATCH` | ✗ 401 | 無；鎖定 / 停權仍可讀 |
 | 編輯檔案、上傳頭像、切換公開 / 隱藏 | ✗ 403 `ROLE_MISMATCH` | 本人（保母 profile 不存在 → 404） | ✗ 403 `ROLE_MISMATCH` | ✗ 401 | 四級相同；訂閱逾期鎖定或 ADMIN 停權 → 403 `SUBSCRIPTION_LOCKED`（BR-7） |
 | 敏感詞庫查詢 / 新增 / 刪除 | ✗ 403 `ROLE_MISMATCH` | ✗ 403 `ROLE_MISMATCH` | ✓ | ✗ 401 | 無 |
@@ -110,8 +110,8 @@
 | BR-9 | 公開檔案頁即預約頁頁首；公開檔案讀取與 SD-ORDER E31 共用 PRD-005 §4.1 的判斷與順序（`SELF` → `NOT_VERIFIED` → `UNAVAILABLE` → `PAUSED` → `BOOKABLE`），同一檢視者、同一時刻兩者的 `bookability` 必須相同。`SELF` / `PAUSED` / `BOOKABLE` 回完整檔案；`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容（顯示名稱、頭像、自介、標籤、區域皆不回）；`UNAVAILABLE` 三種成因回應完全相同。不存在 / 已註銷 → 404 `NOT_FOUND`，先於 `SELF`。回應不含 `isOpen`、`gated`，不再以「保母休息中」代替顯示名稱 | PRD-005 §4.1、BR-7、BR-11、EX-5、EX-15（Approved）；使用者 2026-12-06 決定 2、3；PRD-000 AC-8（註銷 404） |
 | BR-10 | 隱藏、全域黑名單（保母當下 PRO / ULTIMATE 才生效）、全域白名單外（保母當下 ULTIMATE 才生效，匿名也算不在名單內）一律對外呈現 `UNAVAILABLE`，文案「保母目前不開放預約」，不揭露是否被封鎖；等級以當下訂閱即時查詢 | PRD-005 BR-6、BR-7、EX-5；baseline §2.1、§2.2；使用者 2026-12-06 決定 1 |
 | BR-11 | 隱藏只擋新預約，不影響保母既有訂單的報價、核款、行程、日誌與變更；停權與解除停權不改寫公開 / 隱藏設定 | baseline CQ-19（只擋新生意的範圍）；使用者 2026-12-06 決定 1；PRD-017 BR-4 |
-| BR-12 | 預約頁的保母自介過長時以 Text Clamp 收合，「顯示更多」/「隱藏內容」切換；收合行數與 testid 由 SD-FRONTEND-SPEC 定（SD-FRONTEND-SPEC 目前尚無 Text Clamp 規則，列 §9.1 X-7 待補） | frontend-spec 全域規範 5、§共用視圖 3 |
-| BR-13 | 敏感詞比對：對輸入與詞庫做同一正規化 —— Unicode NFKC → 移除所有空白字元（SD-GLOBAL-SPEC §2.7 定義）與 Unicode 標點 / 符號 → 英文轉小寫 —— 後做子字串比對；正規化結果只用於比對，不改寫儲存值。檢查欄位：顯示名稱、自介、每個標籤；服務區域來自選單不檢查。命中 → 422 `PROFILE_FORBIDDEN_KEYWORD`（payload `field`、標籤另帶 `index`、`keyword` = 詞庫中的原詞），整筆不儲存；多詞命中時回哪一個由 SD-SUPPLY 定（只回一個）。畫面在該欄位顯示「內容含有禁止輸入之文字：{keyword}」。子字串比對、不做語意判斷，誤判（例：詞庫「住宿」擋下「不提供住宿」）接受 | 使用者 2026-12-06 決定 7；原 PRD-018（命中提示命中字） |
+| BR-12 | 預約頁的保母自介過長時以 Text Clamp 收合，「顯示更多」/「隱藏內容」切換；收合 5 行、切換鈕 testid 為 `{testid}-toggle`（SD-FRONTEND-SPEC §2.10，2026-12-10 補，X-7 已解決） | frontend-spec 全域規範 5、§共用視圖 3 |
+| BR-13 | 敏感詞比對：對輸入與詞庫做同一正規化 —— Unicode NFKC → 移除所有空白字元（SD-GLOBAL-SPEC §2.7 定義）、Unicode 標點 / 符號、格式字元（Cf，如零寬空白）與組合用字元（Mn，如變體選擇符）→ 英文轉小寫；正規化後為空的詞庫詞不參與比對 —— 後做子字串比對；正規化結果只用於比對，不改寫儲存值。檢查欄位：顯示名稱、自介、每個標籤；服務區域來自選單不檢查。命中 → 422 `PROFILE_FORBIDDEN_KEYWORD`（payload `field`、標籤另帶 `index`、`keyword` = 詞庫中的原詞），整筆不儲存；多詞命中時回哪一個由 SD-SUPPLY 定（只回一個）。畫面在該欄位顯示「內容含有禁止輸入之文字：{keyword}」。子字串比對、不做語意判斷，誤判（例：詞庫「住宿」擋下「不提供住宿」）接受 | 使用者 2026-12-06 決定 7；原 PRD-018（命中提示命中字） |
 | BR-14 | 敏感詞不追溯：新增詞後既有檔案不下架、不改寫；保母下一次儲存時四個文字欄全部重驗（含未改動的欄位），命中即擋 | 使用者 2026-12-06 決定 7 |
 | BR-15 | 敏感詞庫規則與 ADMIN API 由本卡定義、詞庫表歸 SD-SUPPLY；PRD-020 只提供後台入口並引用本卡。新增：去頭尾空白後 1–20 字，正規化後為空 → 400 `VALIDATION_FAILED`，正規化後與既有詞相同 → 409 `FORBIDDEN_KEYWORD_DUPLICATE`；刪除：不存在 → 404；查詢：關鍵字搜尋，`size` 預設 20、上限 100，超過 → 400；不提供修改（刪除後新增）。新增 / 刪除後下一個儲存請求即生效，不快取 | 使用者 2026-12-06 決定 7（含採審查第 1 輪 #7 建議值）；NFR-003 SEC-INPUT-5、CQ-27 |
 | BR-16 | 稽核：敏感詞新增、刪除各寫一筆（操作者、時間 UTC、動作碼、詞 id、詞），與異動同交易（`MANDATORY`），append-only；主交易回滾 → 稽核 0 列。檔案編輯、頭像更換、公開 / 隱藏切換是否屬 SEC-AUDIT-2「個資修改」而需稽核，見 CQ-16（未決前 SD 不得自行決定） | NFR-003 SEC-AUDIT-1、SEC-AUDIT-2（設定異動）；審查第 2 輪 #8 |
@@ -122,7 +122,7 @@
 
 ## 7. 例外處理
 
-> 「使用者看到」欄為建議文案；錯誤碼對應的畫面文案以 SD-FRONTEND-SPEC 錯誤碼對照表定案。CQ-14 所列文案已由使用者 2026-12-06 決定採用。
+> 「使用者看到」欄為建議文案；錯誤碼對應的畫面文案由 SD-SUPPLY §9.5 定案（模組錯誤碼文案由各模組 SD §9 定義，SD-FRONTEND-SPEC §2.11 只放共通碼；2026-12-10 核准後小修）。CQ-14 所列文案已由使用者 2026-12-06 決定採用。
 
 | # | 情境 | 系統行為 | HTTP / 錯誤碼 | 使用者看到 |
 |---|------|---------|--------------|-----------|
@@ -151,7 +151,7 @@
 ### 子模組 1：檔案編輯
 
 - [ ] **AC-1.1 (整筆覆寫)**：情境 1：Given 保母已有標籤「老貓照護」「餵藥」與區域（臺北市, 大安區），When 送出顯示名稱「 小明保母 」、自介「你好，我是小明。」、標籤 [「怕生貓」]、區域 [（新北市, 板橋區）]，Then 200，重新讀取顯示名稱為「小明保母」（只去頭尾空白）、自介原樣、標籤只剩「怕生貓」、區域只剩（新北市, 板橋區）。情境 2：Given 同上，When 請求缺 `serviceAreas` 欄位，或 `displayName` / `tags` / `serviceAreas` 任一為 `null`，Then 400 `VALIDATION_FAILED`（`field` 為該欄位），資料不變。情境 3：Given 保母自介非空，When `bio` 送 `null` 或 `""`（其他欄合法），Then 200，自介儲存為 NULL、公開檔案不顯示自介。情境 4：Given 保母 S1、S2，When S1 的 body 多帶 S2 的 `sitterId`，Then 200，只改到 S1 的檔案，S2 不變。對應：BR-4、BR-5、§3
-- [ ] **AC-1.2 (欄位上限)**：情境 1：When 顯示名稱空白或 21 字，Then 400（`field=displayName`）；20 字 → 200。情境 2：When 自介 1001 字，Then 400（`field=bio`）；1000 字 → 200。情境 3：When 任一標籤 11 字或送 11 個標籤，Then 400（`field=tags`）；10 個各 10 字 → 200。情境 4：When 標籤 [「老貓照護」, 「老貓 照護」]，Then 200，儲存後只有「老貓照護」1 個。情境 5：When 區域含（臺北市, 不存在區）或送 31 項，Then 400（`field=serviceAreas`）；30 項或空陣列 → 200；When 送 [（臺北市, 大安區）, （臺北市, 大安區）]，Then 200，儲存後只剩 1 項。對應：BR-1、BR-2、BR-3、EX-6
+- [ ] **AC-1.2 (欄位上限)**：情境 1：When 顯示名稱空白或 21 字，Then 400（`field=displayName`）；20 字 → 200。情境 2：When 自介 1001 字，Then 400（`field=bio`）；1000 字 → 200。情境 3：When 任一標籤 11 字或送 11 個標籤，Then 400（`field=tags`）；10 個各 10 字 → 200。情境 4：When 標籤 [「老貓照護」, 「老貓 照護」]，Then 200，儲存後只有「老貓照護」1 個。When 標籤 [「🐱」, 「🐶」, 「C++」, 「C」]，Then 200，儲存後 4 個都保留（去重不移除標點 / 符號，CQ-15）。情境 5：When 區域含（臺北市, 不存在區）或送 31 項，Then 400（`field=serviceAreas`）；30 項或空陣列 → 200；When 送 [（臺北市, 大安區）, （臺北市, 大安區）]，Then 200，儲存後只剩 1 項。對應：BR-1、BR-2、BR-3、EX-6
 - [ ] **AC-1.3 (頭像檢查)**：情境 1：When 上傳 2,097,152 bytes 的 JPEG，Then 200，物件位於公開 bucket、`Content-Type=image/jpeg`；When 2,097,153 bytes，Then 422 `AVATAR_FILE_TOO_LARGE`、頭像不變。情境 2：When 內容為 HTML、宣告 `image/jpeg`、檔名 `a.jpg`，Then 422 `AVATAR_FILE_TYPE_UNSUPPORTED`，無新 GCS 物件。情境 3：When PNG 內容宣告 `image/jpeg`，Then 200，物件 `Content-Type=image/png`、副檔名 `.png`。情境 4：When 單檔 20 MB + 1 byte，Then 400 `VALIDATION_FAILED`。對應：BR-6、EX-10、EX-11
 - [ ] **AC-1.4 (頭像 GCS 失敗)**：Given 注入 GCS 上傳失敗，When 上傳合法 JPEG，Then 503 `STORAGE_UNAVAILABLE`，頭像參照不變；Given 注入「上傳後交易失敗」，Then 500 `INTERNAL_ERROR`、頭像不變、剛上傳的物件已刪除（或孤兒清除後不存在）。對應：BR-6、EX-12
 - [ ] **AC-1.5 (鎖定 / 停權)**：情境 1：Given 保母訂閱已逾期鎖定、檔案為公開，When 編輯檔案、上傳頭像、切換為隱藏，Then 三者皆 403 `SUBSCRIPTION_LOCKED`，資料與公開設定不變；When 讀取自己的檔案，Then 200。情境 2：Given 保母被 ADMIN 停權（PRD-017 `SUSPENDED`），Then 結果同情境 1。情境 3：Given 保母 KYC `PENDING_REVIEW`，When 編輯檔案，Then 200。對應：BR-7、EX-8
@@ -201,7 +201,7 @@
 | X-4 | PRD-017 | 停權後公開檔案轉 Hidden（舊稿） | 已於 PRD-017 2026-12-06 改寫：停權不改寫公開設定（PRD-017 BR-4） |
 | X-5 | TS-JOURNEY-05 測試 1 步驟 2、測試 2 步驟 1–3 與前置依賴備註；TS-JOURNEY-01 步驟 6、Then 敘述與備註「雙重卡控獨立驗證」；TS-001 | 斷言 `gated=true` / `gated=false`、`displayName="保母休息中"`、`isOpen`；以 `PUT /api/sitter/kyc/open` 開啟接單當前置 | 未認證 → `NOT_VERIFIED` 不回內容；停權 → `PAUSED` 回完整檔案；已認證且公開 → `BOOKABLE` 回完整檔案；刪除 `PUT /api/sitter/kyc/open` 步驟與 `isOpen` 斷言，前置改為設定公開（同 PRD-017 §9.1 X-5、X-5a、X-5b） |
 | X-6 | TS-018 | 依舊 AC-1 ~ AC-7；斷言「保母休息中」、`isVisible` | 本卡核准後依 AC-1.1 ~ AC-3.8 重寫 |
-| X-7 | SD-FRONTEND-SPEC | 無 Text Clamp 規則（收合行數、「顯示更多」/「隱藏內容」testid），BR-12 / AC-2.7 的 Given 無法定值 | SD-FRONTEND-SPEC 補 Text Clamp 共用規則：收合行數（撰寫者建議 5 行，由 SD 定案）、切換按鈕 testid、未超過行數不顯示切換；補齊前 TS 不得自訂行數 |
+| X-7 | SD-FRONTEND-SPEC | 無 Text Clamp 規則（收合行數、「顯示更多」/「隱藏內容」testid），BR-12 / AC-2.7 的 Given 無法定值 | SD-FRONTEND-SPEC 補 Text Clamp 共用規則：收合行數（撰寫者建議 5 行，由 SD 定案）、切換按鈕 testid、未超過行數不顯示切換；補齊前 TS 不得自訂行數；**已解決（2026-12-10，SD-FRONTEND-SPEC §2.10：5 行、`{testid}-toggle`）**|
 | X-8 | SD-SUPPLY（SD 審查核對項） | PRD 不以 HTTP 斷言驗收「不存在的端點」 | SD-SUPPLY API 清單不得含敏感詞 PUT / PATCH（BR-15）與「移除頭像」（BR-20）端點；`/sd-review` 時逐項核對 |
 
 ## 10. 待釐清事項
@@ -229,6 +229,9 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§7 錯誤碼畫面文案的定案處由「SD-FRONTEND-SPEC 錯誤碼對照表」改為「SD-SUPPLY §9.5」（SD-FRONTEND-SPEC 不維護全站錯誤碼對照表，只放共通碼） | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5(3)） |
+| 2026-12-07 | 核准後小修（狀態維持 Approved）：BR-13 正規化補移除 Cf 與 Mn、正規化後為空的詞不參與比對；§3 SITTER / ADMIN 讀他人公開檔案改為依 token 身分套判斷（同 E31） | 使用者 2026-12-07 決定（SD-SUPPLY 審查第 1 輪） |
+| 2026-12-07 | 核准後小修（狀態維持 Approved）：AC-1.2 情境 4 補 CQ-15 決定所需的「emoji 與 C++ / C 標籤不被合併」斷言 | 使用者 2026-12-07 決定 CQ-15 時已同意補此斷言 |
 | 2026-12-07 | 狀態改 Approved；CQ-15（標籤去重不移除標點 / 符號）、CQ-16（公開檔案異動不寫稽核）採建議值；BR-2 去重規則已依 CQ-15 改寫 | 使用者核准 |
 | 2026-12-06 | 依審查第 2 輪修正：#1 AC-3.6 刪除 405 `METHOD_NOT_ALLOWED` 斷言，「無 PUT / PATCH」改為 SD-SUPPLY 審查核對項（§9 API、§9.1 X-8）；建議 #3 §9.1 新增 X-7（SD-FRONTEND-SPEC 缺 Text Clamp 規則），BR-12 註明；#4 BR-5 明訂 `bio` 可 `""` / `null`（存 NULL），其他三欄 `null` → 400，AC-1.1 補情境；#5 AC-1.1、AC-1.2 加情境標記；#6 `BOOKABLE` 斷言 Given 補齊（AC-1.7 情境 2、AC-2.1 情境 1、AC-2.3 情境 4）；#7 §9.1 X-5 擴充 TS-JOURNEY-01、TS-001；#8 稽核範圍列 CQ-16；#9 §7 註明錯誤文案由 SD-FRONTEND-SPEC 錯誤碼對照表定案；#2 標籤去重正規化列 CQ-15（BR-2 暫不變）。寫回使用者 2026-12-06 決定：CQ-13（更換頭像後刪舊物件、失敗交孤兒清除、不提供移除頭像；新增 BR-20、AC-1.8，§4.2、EX-14 同步）、CQ-14（採撰寫文案）。AC 22 → 23 條（8 / 7 / 8）。狀態維持 Draft | `docs/reviews/PRD-018-public-profile-management.review.md` 第 2 輪；使用者 2026-12-06 決定 |
 | 2026-12-06 | 依範本全文重寫，逐項處理審查第 1 輪：#1 表頭改歸屬 SD-SUPPLY、補相依 PRD 與引用基準、§3 權限、§5 公開 / 隱藏轉移、BR 編號與出處、EX 錯誤碼、AC 子模組、待釐清，章節順序正規化；#2 對外呈現改為共用 PRD-005 §4.1 判斷（BR-9、BR-10），刪除「休息中」文案，補 `NOT_VERIFIED`、`PAUSED`、`SELF` 與判斷順序；#3 刪除「停權強制轉 Hidden」，改停權不改寫設定（BR-11）；#4 鎖定 / 停權 403 `SUBSCRIPTION_LOCKED`（BR-7、AC-1.5）；#5 #6 敏感詞正規化、檢查欄位含標籤、422 `PROFILE_FORBIDDEN_KEYWORD` 帶命中字、誤判接受（BR-13）；#7 詞庫規則與 ADMIN API 歸本卡、無修改、重複 409、稽核（BR-15、BR-16）；#8 欄位上限（BR-1、BR-2），熱門標籤庫不做；#9 服務區域內建清單、上限 30，刪除方圓距離（BR-3）；#10 頭像 magic bytes、公開 bucket、GCS 失敗（BR-6、AC-1.3、AC-1.4）；#11 權限表與 404 規則；#12 整筆覆寫、不收客戶端 version（BR-5）；#13 AC 全改 Given / When / Then，切 3 子模組；#14 移除 `isOpen`（BR-18）；#15 預設隱藏（BR-8）；#16 隱藏只擋新預約（BR-11）；#17 刪除「搜尋優化」；#18 不追溯、全欄位重驗（BR-14）；#19 頭像公開接受（BR-17）；#20 對外狀態只看 `bookability`（BR-19，PRD-019 列跨卡）；#21 自介 Text Clamp（BR-12、AC-2.7）。寫回 CQ-1~12 為已決；新增 CQ-13、CQ-14（Open）；跨卡衝突列 §9.1。AC 7 → 22 條（7 / 7 / 8）。狀態維持 Draft | `docs/reviews/PRD-018-public-profile-management.review.md` 第 1 輪；使用者 2026-12-06 決定 1–10 |
