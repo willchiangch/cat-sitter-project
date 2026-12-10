@@ -34,20 +34,6 @@ public interface MediaStorageService {
     String uploadRefundProof(UUID sitterId, UUID orderId, MultipartFile file);
 
     /**
-     * 上傳保母 KYC 證件照 (SD-017)
-     * @param sitterId 保母 ID
-     * @param type 證件類型 (e.g. "id-front", "selfie")
-     * @param file 檔案
-     * @return 儲存的 Object Key (例如: kyc/sitter-id/id-front.jpg)
-     */
-    String uploadKycFile(UUID sitterId, String type, MultipartFile file);
-
-    /**
-     * 上傳保母大頭照 (SD-018)
-     */
-    String uploadAvatar(UUID sitterId, MultipartFile file);
-
-    /**
      * 刪除媒體檔案
      * @param mediaUrl 檔案的完整 URL
      */
@@ -67,6 +53,28 @@ public interface MediaStorageService {
      * （SD-FULFILL §8.2、NFR-003 U-7）：GCS 回應型別固定為伺服器判定的格式，不受物件 metadata 影響。
      */
     String generateSignedUrl(String objectKey, java.time.Duration ttl, String contentType);
+
+    /** {@code response-content-disposition} 值（SD-GLOBAL-SPEC §4.1，2026-12-10）。 */
+    enum Disposition {
+        INLINE("inline"), ATTACHMENT("attachment");
+
+        private final String headerValue;
+
+        Disposition(String headerValue) {
+            this.headerValue = headerValue;
+        }
+
+        public String headerValue() {
+            return headerValue;
+        }
+    }
+
+    /**
+     * V4 簽名 GET，簽入 {@code response-content-type} 與指定的 {@code response-content-disposition}（SD-GLOBAL-SPEC §4.1）：
+     * 正常物件用判定格式 + {@code INLINE}；格式未知的舊物件用 {@code application/octet-stream} + {@code ATTACHMENT}
+     * （NFR-003 SEC-FILE-3 [3] 例外，SD-TRUST §5.2）。失敗拋 {@link com.petsitter.application.exception.StorageUnavailableException}。
+     */
+    String generateSignedUrl(String objectKey, java.time.Duration ttl, String contentType, Disposition disposition);
 
     /**
      * 將 DB 內存放的媒體參照轉為 Object Key。2026-10 之前的付款憑證存的是公開網址

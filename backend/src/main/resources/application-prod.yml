@@ -29,6 +29,9 @@ app:
     cors:
       # SD-GLOBAL-SPEC §3.5：prod 缺值 → 啟動失敗（https://{PROJECT_ID}.web.app,https://{PROJECT_ID}.firebaseapp.com）
       allowed-origins: ${APP_SECURITY_CORS_ALLOWED_ORIGINS}
+  supply:
+    # SD-SUPPLY §8.1 / 部署清單 SD-3：保母頭像公開 bucket（無預設值，未設 → 啟動失敗）
+    avatar-bucket: ${APP_SUPPLY_AVATAR_BUCKET}
 
 # SD-GLOBAL-SPEC §6.2（NFR-003 U-3、SEC-LOG-3、CQ-31）：prod 停用 OpenAPI / Swagger
 springdoc:

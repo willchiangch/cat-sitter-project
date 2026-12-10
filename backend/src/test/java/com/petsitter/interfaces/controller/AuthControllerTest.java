@@ -246,7 +246,6 @@ class AuthControllerTest {
 
         Profile profile = profileRepository.findByUserIdAndType(userId, "SITTER").orElse(null);
         assertTrue(profile != null, "SITTER 角色註冊完成後應該已經存在 Profile(type=SITTER)");
-        assertEquals("UNVERIFIED", profile.getKycStatus());
     }
 
     @Test

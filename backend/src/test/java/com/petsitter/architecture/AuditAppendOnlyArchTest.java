@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * SD-GLOBAL-SPEC §4.3 {@code AuditAppendOnlyArchTest}（NFR-003 SEC-AUDIT-3）：稽核實體的 Repository 都不是
  * {@code CrudRepository} 子型別、沒有 {@code delete*} / {@code save*} 方法，且繼承 {@link AppendOnlyRepository}。
  * 稽核實體 = {@code domain.model} 下名稱以 {@code Log} 結尾的實體（{@code order_logs}、{@code log_user_action}、
- * {@code care_logs}、{@code pet_edit_logs}、{@code referral_logs}）。
+ * {@code care_logs}、{@code pet_edit_logs}、{@code referral_logs}、SD-TRUST {@code kyc_audit_logs}）；另含 SD-SUPPLY
+ * {@code forbidden_keyword_audits}（SD-SUPPLY §7）。
  */
 @DisplayName("NFR-003 SEC-AUDIT-3 AuditAppendOnlyArchTest")
 class AuditAppendOnlyArchTest {
@@ -32,7 +33,9 @@ class AuditAppendOnlyArchTest {
             "com.petsitter.domain.repository.UserActionLogRepository",
             "com.petsitter.domain.repository.CareLogRepository",
             "com.petsitter.domain.repository.PetEditLogRepository",
-            "com.petsitter.domain.repository.ReferralLogRepository");
+            "com.petsitter.domain.repository.ReferralLogRepository",
+            "com.petsitter.domain.repository.trust.KycAuditLogRepository",
+            "com.petsitter.domain.repository.supply.ForbiddenKeywordAuditRepository");
 
     @Test
     @DisplayName("§4.3 稽核 Repository：非 CrudRepository、繼承 AppendOnlyRepository、無 save* / delete*")

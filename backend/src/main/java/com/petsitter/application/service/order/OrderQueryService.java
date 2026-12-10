@@ -148,6 +148,14 @@ public class OrderQueryService {
         return orderRepository.existsActiveForParty(userId, TERMINAL);
     }
 
+    /**
+     * SD-ORDER §2.4.1（2026-12-10，SD-TRUST CQ-1）：該保母主狀態非 {@code COMPLETED} / {@code CANCELLED} 的訂單之相異
+     * {@code owner_id}（含 {@code PENDING}）；無則空集合。單次查詢。
+     */
+    public Set<UUID> findOwnerIdsWithUnfinishedOrders(UUID sitterId) {
+        return new java.util.LinkedHashSet<>(orderRepository.findDistinctOwnerIdsUnfinished(sitterId, TERMINAL));
+    }
+
     public boolean hasActiveOrderBetween(UUID sitterId, UUID ownerId) {
         return orderRepository.existsActiveBetween(sitterId, ownerId, TERMINAL);
     }

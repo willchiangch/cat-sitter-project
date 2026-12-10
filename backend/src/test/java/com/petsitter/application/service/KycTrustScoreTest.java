@@ -38,7 +38,7 @@ class KycTrustScoreTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
-    private KycService kycService;
+    private LegacyTrustScoreService kycService;
 
     @Autowired
     private UserRepository userRepository;
@@ -66,7 +66,7 @@ class KycTrustScoreTest {
         adminId = admin.getId();
 
         profileRepository.save(Profile.builder()
-                .userId(sitterId).type("SITTER").trustScore(100).kycStatus("VERIFIED").build());
+                .userId(sitterId).type("SITTER").trustScore(100).build());
     }
 
     @Test

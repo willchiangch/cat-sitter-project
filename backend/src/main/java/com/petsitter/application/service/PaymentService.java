@@ -30,7 +30,6 @@ public class PaymentService {
                         .userId(sitterId)
                         .type("SITTER")
                         .trustScore(100)
-                        .kycStatus("UNVERIFIED")
                         .build());
         profile.setBankAccountInfo(BankAccountInfo.builder()
                 .bankCode(request.bankCode())

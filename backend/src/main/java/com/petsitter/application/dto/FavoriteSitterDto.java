@@ -5,7 +5,6 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -19,7 +18,7 @@ public class FavoriteSitterDto {
     private UUID sitterId;
     private String displayName;
     private String avatarUrl;
-    private List<String> tags;
     private boolean removed; // 帳號已被註銷/軟刪除
-    private boolean hidden; // isOpen=false 或 isVisible=false，前端顯示「休息中/隱藏中」
+    /** SD-SUPPLY §8.4 過渡：公開檔案非 PUBLIC（PRD-019 增補時改為只回 bookability）。舊 {@code tags} 欄已移除（舊標籤表收縮）。 */
+    private boolean hidden;
 }

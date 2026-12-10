@@ -66,6 +66,10 @@ class GatekeeperSubscriptionProdProfileTest {
     @MockitoBean
     private MediaStorageService mediaStorageService;
 
+    // SD-SUPPLY §8.1：非 local profile 會註冊 GcsPublicObjectStorage（需 APP_SUPPLY_AVATAR_BUCKET），以 mock 取代
+    @MockitoBean
+    private com.petsitter.application.service.supply.PublicObjectStorage publicObjectStorage;
+
     @Autowired
     private MockMvc mockMvc;
 

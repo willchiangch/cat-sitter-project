@@ -16,6 +16,10 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+/**
+ * 角色 profile（SD-IDENTITY 擁有，未重建）。{@code kyc_status} / {@code is_open} 已遷入 SD-TRUST {@code kyc_standings}
+ * （欄位於 V20261207_30 刪除，不再映射）；公開檔案欄位已遷入 SD-SUPPLY {@code sitter_public_profiles}（V20261207_21 刪除）。
+ */
 public class Profile {
 
     @Id
@@ -32,31 +36,10 @@ public class Profile {
     @Column(name = "trust_score", nullable = false)
     private int trustScore = 100;
 
-    @Builder.Default
-    @Column(name = "kyc_status", nullable = false, length = 50)
-    private String kycStatus = "UNVERIFIED";
-
-    @Builder.Default
-    @Column(name = "is_open", nullable = false)
-    private boolean isOpen = false;
-
     @Convert(converter = BankAccountInfoCryptoConverter.class)
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "bank_account_info", columnDefinition = "jsonb")
     private BankAccountInfo bankAccountInfo;
-
-    @Column(name = "avatar_url", length = 512)
-    private String avatarUrl;
-
-    @Column(name = "display_name", length = 100)
-    private String displayName;
-
-    @Column(columnDefinition = "text")
-    private String bio;
-
-    @Builder.Default
-    @Column(name = "is_visible", nullable = false)
-    private boolean isVisible = true;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

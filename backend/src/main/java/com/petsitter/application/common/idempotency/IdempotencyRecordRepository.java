@@ -112,6 +112,15 @@ class IdempotencyRecordRepository {
                 """, now, limit);
     }
 
+    /** {@link IdempotencyService#hasActiveClaim}：該使用者在此 scope 有未到期的處理中認領。 */
+    boolean hasActiveClaim(UUID userId, String scope, OffsetDateTime now) {
+        Integer n = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM idempotency_records
+                 WHERE user_id = ? AND scope = ? AND status = 'PROCESSING' AND locked_until > ?
+                """, Integer.class, userId, scope, now);
+        return n != null && n > 0;
+    }
+
     /** C10：該紀錄是否仍為 PROCESSING（處理中的上傳物件不可清除）。 */
     boolean isProcessing(UUID id) {
         Integer n = jdbcTemplate.queryForObject(

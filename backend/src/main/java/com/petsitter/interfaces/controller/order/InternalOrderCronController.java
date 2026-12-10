@@ -82,9 +82,10 @@ public class InternalOrderCronController {
         return cronService.paymentProofOrphans();
     }
 
-    /** C11 Email 投遞（SD-NOTIFY 過渡）。 */
+    /** C11 Email 投遞（SD-NOTIFY 過渡）；可選 {@code recipientUserId}（限測試帳號，與 {@code orderId} 取交集，SD-TRUST §7.2）。 */
     @PostMapping("/notifications/email-dispatch")
-    public NotificationEmailDispatcher.DispatchResult emailDispatch(@RequestParam(required = false) UUID orderId) {
-        return emailDispatcher.dispatch(orderId, settings.getCronTimeBudget(), settings.getCronBatchSize());
+    public NotificationEmailDispatcher.DispatchResult emailDispatch(@RequestParam(required = false) UUID orderId,
+                                                                    @RequestParam(required = false) UUID recipientUserId) {
+        return emailDispatcher.dispatch(orderId, recipientUserId, settings.getCronTimeBudget(), settings.getCronBatchSize());
     }
 }

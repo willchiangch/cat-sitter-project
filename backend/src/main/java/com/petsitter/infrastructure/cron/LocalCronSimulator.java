@@ -13,7 +13,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 僅在本地開發時模擬 Cloud Scheduler（SD-ORDER §8.1 / M27）：每 15 分鐘依序呼叫 C1–C8，每日呼叫 C9、C10；SD-FULFILL FC1、FC2 依各自分鐘。
+ * 僅在本地開發時模擬 Cloud Scheduler（SD-ORDER §8.1 / M27）：每 15 分鐘依序呼叫 C1–C8，每日呼叫 C9、C10；SD-FULFILL FC1、FC2、
+ * SD-TRUST KC1 / KC2、SD-SUPPLY SC1 依各自分鐘（SD-ORDER §8.3 D5）。
  * 測試設定以 {@code app.local-cron.enabled=false} 關閉，避免排程在整合測試中途推進資料。
  */
 @Slf4j
@@ -28,6 +29,27 @@ public class LocalCronSimulator {
     private final NotificationCleanupService notificationCleanupService;
     private final VisitTimeoutCronService visitTimeoutCronService;
     private final ServiceReportUploadOrphanCronService orphanCronService;
+    private final com.petsitter.application.service.trust.KycFileRetentionJob kycFileRetentionJob;
+    private final com.petsitter.application.service.trust.KycOrphanCleanupJob kycOrphanCleanupJob;
+    private final com.petsitter.application.service.supply.AvatarOrphanCleanupJob avatarOrphanCleanupJob;
+
+    /** SD-TRUST KC1（{@code 42 3 * * *}）。 */
+    @Scheduled(cron = "0 42 3 * * *", zone = "Asia/Taipei")
+    public void simulateKycFileRetention() {
+        kycFileRetentionJob.run(null);
+    }
+
+    /** SD-TRUST KC2（{@code 43 4 * * *}）。 */
+    @Scheduled(cron = "0 43 4 * * *", zone = "Asia/Taipei")
+    public void simulateKycOrphans() {
+        kycOrphanCleanupJob.run(null);
+    }
+
+    /** SD-SUPPLY SC1（{@code 58 4 * * *}）。 */
+    @Scheduled(cron = "0 58 4 * * *", zone = "Asia/Taipei")
+    public void simulateAvatarOrphans() {
+        avatarOrphanCleanupJob.run(null);
+    }
 
     /** SD-FULFILL FC1（{@code 7-59/15}）。 */
     @Scheduled(cron = "0 7-59/15 * * * *", zone = "Asia/Taipei")

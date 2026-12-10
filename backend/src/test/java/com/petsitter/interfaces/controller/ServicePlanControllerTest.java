@@ -96,17 +96,17 @@ class ServicePlanControllerTest {
         // 建立保母 A
         sitterA = userRepository.save(User.builder().email("sitterA@test.com").passwordHash("hash").role("SITTER").build());
         subscriptionRepository.save(Subscription.builder().sitter(sitterA).planTier("FREE").build());
-        profileRepository.save(Profile.builder().userId(sitterA.getId()).type("SITTER").kycStatus("VERIFIED").isOpen(true).build());
+        profileRepository.save(Profile.builder().userId(sitterA.getId()).type("SITTER").build());
 
         // 建立保母 B
         sitterB = userRepository.save(User.builder().email("sitterB@test.com").passwordHash("hash").role("SITTER").build());
         subscriptionRepository.save(Subscription.builder().sitter(sitterB).planTier("FREE").build());
-        profileRepository.save(Profile.builder().userId(sitterB.getId()).type("SITTER").kycStatus("VERIFIED").isOpen(true).build());
+        profileRepository.save(Profile.builder().userId(sitterB.getId()).type("SITTER").build());
 
         // 建立保母 C (專業版)
         sitterC = userRepository.save(User.builder().email("sitterC@test.com").passwordHash("hash").role("SITTER").build());
         subscriptionRepository.save(Subscription.builder().sitter(sitterC).planTier("PRO").build());
-        profileRepository.save(Profile.builder().userId(sitterC.getId()).type("SITTER").kycStatus("VERIFIED").isOpen(true).build());
+        profileRepository.save(Profile.builder().userId(sitterC.getId()).type("SITTER").build());
 
         // 建立飼主 A
         ownerA = userRepository.save(User.builder().email("ownerA@test.com").passwordHash("hash").role("OWNER").build());

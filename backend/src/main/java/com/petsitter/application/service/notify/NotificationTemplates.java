@@ -70,6 +70,14 @@ public final class NotificationTemplates {
                     + " 開始後超過 24 小時未結束，系統已自動結束。請於 " + p.get("careLogDeadlineAt") + " 前送出照護日誌");
             case "CARE_LOG_SUBMITTED" -> r("照護日誌已回報", p.get("serviceDate") + " " + p.get("name")
                     + " 的照護日誌已由保母回報，快來看看毛孩的近況吧！");
+            // SD-TRUST §7.2（PRD-017 BR-14 / BR-19；標題 CQ-4 / CQ-5 已決）
+            case "KYC_APPROVED" -> r("實名認證已通過", "實名認證已通過");
+            case "KYC_REJECTED" -> r("實名認證未通過", "實名認證未通過：" + p.get("rejectReason"));
+            case "SITTER_SUSPENDED" -> r("帳號已暫停接受新預約", "帳號已暫停接受新預約：" + p.get("suspendReason"));
+            case "SITTER_SUSPENDED_OWNER" -> r("保母暫停接受新預約", (p.get("sitterName") == null
+                    ? "您預約的保母" : "保母 " + p.get("sitterName"))
+                    + " 目前暫停接受新預約；已報價或已成立的訂單照常進行，待評估中的預約將無法報價");
+            case "SITTER_UNSUSPENDED" -> r("已恢復接受新預約", "已恢復接受新預約");
             default -> r("訂單通知", String.valueOf(p.getOrDefault("message", "訂單狀態已更新")));
         };
     }

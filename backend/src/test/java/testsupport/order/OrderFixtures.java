@@ -33,10 +33,41 @@ public final class OrderFixtures {
         return id;
     }
 
+    /**
+     * 建 profile；SITTER 另寫 SD-TRUST {@code kyc_standings}（{@code kycStatus}）與 SD-SUPPLY {@code sitter_public_profiles}
+     * （PUBLIC、顯示名稱 = 帳號名稱前 20 字，對應舊 {@code is_visible} 預設 true 的世界）。
+     */
     public UUID profile(UUID userId, String type, String kycStatus) {
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status) VALUES (?, ?, ?, ?)", id, userId, type, kycStatus);
+        jdbc.update("INSERT INTO profiles (id, user_id, type) VALUES (?, ?, ?)", id, userId, type);
+        if ("SITTER".equals(type)) {
+            kyc(userId, kycStatus);
+            jdbc.update("""
+                    INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility)
+                    SELECT ?, u.id, COALESCE(NULLIF(left(btrim(coalesce(u.full_name, '')), 20), ''), '保母'), 'PUBLIC'
+                      FROM users u WHERE u.id = ?
+                    ON CONFLICT (sitter_id) DO NOTHING""", UUID.randomUUID(), userId);
+        }
         return id;
+    }
+
+    /** SD-TRUST：直接寫 {@code kyc_standings}（{@code SUSPENDED} 帶原因與時間，滿足 ck_kyc_standings_*）。 */
+    public void kyc(UUID sitterId, String status) {
+        boolean suspended = "SUSPENDED".equals(status);
+        jdbc.update("""
+                INSERT INTO kyc_standings (sitter_id, kyc_status, suspend_reason, suspended_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (sitter_id) DO UPDATE SET kyc_status = EXCLUDED.kyc_status, suspend_reason = EXCLUDED.suspend_reason,
+                    suspended_at = EXCLUDED.suspended_at, suspended_by = NULL""",
+                sitterId, status, suspended ? "測試停權" : null, suspended ? ts(OffsetDateTime.now(ZoneOffset.UTC)) : null);
+    }
+
+    /** SD-SUPPLY：公開 / 隱藏（列不存在時建立，名稱補「保母」以滿足 ck_spp_public_needs_name）。 */
+    public void visible(UUID sitterId, boolean visible) {
+        jdbc.update("""
+                INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, '保母', ?)
+                ON CONFLICT (sitter_id) DO UPDATE SET visibility = EXCLUDED.visibility""",
+                UUID.randomUUID(), sitterId, visible ? "PUBLIC" : "HIDDEN");
     }
 
     public UUID plan(UUID sitterId, String name, int price) {

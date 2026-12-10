@@ -73,6 +73,8 @@ public class AuthService {
     private final EmailService emailService;
     private final AuditLogService auditLogService;
     private final AdvisoryLockService advisoryLockService;
+    private final com.petsitter.application.port.KycAccountLifecycle kycAccountLifecycle;
+    private final java.time.Clock clock;
 
     @Value("${app.frontend-base-url}")
     private String frontendBaseUrl;
@@ -326,7 +328,6 @@ public class AuthService {
                         .userId(userId)
                         .type(profileType)
                         .trustScore(100)
-                        .kycStatus("UNVERIFIED")
                         .build();
                 profileRepository.saveAndFlush(profile);
             }
@@ -381,11 +382,24 @@ public class AuthService {
                     "您尚有未結案的訂單，請先完成或取消後再嘗試註銷帳號");
         }
 
+        closeAccount(user);
+    }
+
+    /**
+     * 帳號註銷核心（不驗密碼、不檢查未結案訂單，呼叫端負責）：{@code AuthService.deactivateAccount} 與 SD-TRUST KT3
+     * （{@code POST /api/internal/test-data/accounts/{userId}/close}，SD-IDENTITY 過渡）共用。同交易呼叫
+     * {@link com.petsitter.application.port.KycAccountLifecycle#onAccountClosed}（SD-TRUST §2.3.2、M10：所有把
+     * {@code users.is_deleted} 設為 true 的路徑都必須呼叫）。
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void closeAccount(User user) {
+        UUID userId = user.getId();
         user.setDeleted(true);
         userRepository.save(user);
         refreshTokenRepository.deleteByUser(user);
         trustRelationshipRepository.softDeleteByPartyId(userId);
         favoriteSitterRepository.softDeleteByPartyId(userId);
+        kycAccountLifecycle.onAccountClosed(userId, java.time.OffsetDateTime.now(clock).withOffsetSameInstant(java.time.ZoneOffset.UTC));
         auditLogService.writeUserActionLog("AUTH_DEACTIVATE", "DELETE", userId, userId, "users");
     }
 

@@ -246,9 +246,10 @@ public class GlobalExceptionHandler {
         return ApiErrors.of(CommonErrorCode.INTERNAL_ERROR);
     }
 
+    /** SD-TRUST §6.5：模組 advice（TrustExceptionHandler）之外丟出時的後備對映（例：內部端點共用服務）。 */
     @ExceptionHandler(KycException.class)
     public ResponseEntity<ErrorResponse> handleKycException(KycException ex) {
-        return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage());
+        return ApiErrors.of(ex.getCode().status(), ex.getCode().name(), ex.getCode().defaultMessage(), ex.getPayload());
     }
 
     // --- SD-003 自訂服務方案例外攔截 ---
@@ -296,9 +297,10 @@ public class GlobalExceptionHandler {
         return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage());
     }
 
-    @ExceptionHandler(PublicProfileException.class)
-    public ResponseEntity<ErrorResponse> handlePublicProfile(PublicProfileException ex) {
-        return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage());
+    /** SD-SUPPLY §6.4：模組 advice（SupplyExceptionHandler）之外丟出時的後備對映。 */
+    @ExceptionHandler(SupplyException.class)
+    public ResponseEntity<ErrorResponse> handleSupply(SupplyException ex) {
+        return ApiErrors.of(ex.getCode().status(), ex.getCode().name(), ex.getCode().defaultMessage(), ex.getPayload());
     }
 
     // --- PRD-000 Email OTP 註冊驗證例外攔截 ---

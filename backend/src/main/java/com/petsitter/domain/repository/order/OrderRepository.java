@@ -32,6 +32,11 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     boolean existsBySitterIdAndOwnerId(UUID sitterId, UUID ownerId);
 
+    /** SD-ORDER §2.4.1 {@code findOwnerIdsWithUnfinishedOrders}：單次 SELECT DISTINCT（走保母索引）。 */
+    @Query("SELECT DISTINCT o.ownerId FROM Order o WHERE o.sitterId = :sitterId AND o.status NOT IN :terminal")
+    java.util.List<UUID> findDistinctOwnerIdsUnfinished(@Param("sitterId") UUID sitterId,
+                                                       @Param("terminal") Collection<OrderStatus> terminal);
+
     @Query("SELECT COUNT(o) > 0 FROM Order o WHERE (o.ownerId = :userId OR o.sitterId = :userId) AND o.status NOT IN :terminal")
     boolean existsActiveForParty(@Param("userId") UUID userId, @Param("terminal") Collection<OrderStatus> terminal);
 

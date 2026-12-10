@@ -179,6 +179,16 @@ public class IdempotencyService {
         return n == null ? 0 : n;
     }
 
+    /**
+     * 查詢進行中認領（SD-GLOBAL-SPEC §2.4，2026-12-10；SD-TRUST KC2）：該使用者在 {@code routeTemplate}（HTTP method + 路由樣板，
+     * 例 {@code POST /api/sitter/kyc/submissions}）下任一 key 為 {@code status='PROCESSING' AND locked_until > now}。
+     * 唯讀單次查詢；崩潰殘留的 PROCESSING 在鎖定到期後即不再保護。
+     */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public boolean hasActiveClaim(UUID userId, String routeTemplate) {
+        return repository.hasActiveClaim(userId, routeTemplate, now());
+    }
+
     /** C10：認領紀錄是否仍在處理中。 */
     public boolean isProcessing(UUID recordId) {
         return repository.isProcessing(recordId);

@@ -37,6 +37,8 @@ public class E2eTestSetupService {
     private final PasswordEncoder passwordEncoder;
     private final PaymentService paymentService;
     private final JsonMapper jsonMapper;
+    private final com.petsitter.application.service.trust.KycTestSupport kycTestSupport;
+    private final com.petsitter.application.service.supply.PublicProfileTestSupport publicProfileTestSupport;
 
     public static UUID keyId(UUID userId, String kind, String key) {
         return UUID.nameUUIDFromBytes((userId + ":" + kind + ":" + key).getBytes(StandardCharsets.UTF_8));
@@ -81,13 +83,12 @@ public class E2eTestSetupService {
         } catch (DuplicateKeyException e) {
             throw TestDataException.validation("email");
         }
+        // SD-TRUST §6.4：不寫 kyc_status、不建 kyc_standings（lazy）；SD-SUPPLY §10.2：不建公開檔案列、不寫公開顯示名稱
         if (roles.contains("OWNER")) {
-            jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status, display_name) VALUES (?, ?, 'CLIENT', 'UNVERIFIED', ?)",
-                    UUID.randomUUID(), id, name);
+            jdbc.update("INSERT INTO profiles (id, user_id, type) VALUES (?, ?, 'CLIENT')", UUID.randomUUID(), id);
         }
         if (roles.contains("SITTER") && !Boolean.FALSE.equals(req.sitterProfile())) {
-            jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status, display_name) VALUES (?, ?, 'SITTER', 'UNVERIFIED', ?)",
-                    UUID.randomUUID(), id, name);
+            jdbc.update("INSERT INTO profiles (id, user_id, type) VALUES (?, ?, 'SITTER')", UUID.randomUUID(), id);
         }
         return id;
     }
@@ -110,6 +111,9 @@ public class E2eTestSetupService {
     private static void validateSitterSetup(TestDataRequests.SitterSetup req) {
         if (req.tier() != null && java.util.Arrays.stream(PlanTier.values()).noneMatch(t -> t.name().equals(req.tier()))) {
             throw TestDataException.validation("tier");
+        }
+        if (req.kycStatus() != null && !List.of("UNVERIFIED", "PENDING_REVIEW", "VERIFIED", "REJECTED").contains(req.kycStatus())) {
+            throw TestDataException.validation("kycStatus");
         }
         List<TestDataRequests.Plan> plans = req.plans() == null ? List.of() : req.plans();
         for (int i = 0; i < plans.size(); i++) {
@@ -134,7 +138,7 @@ public class E2eTestSetupService {
 
     private Map<String, Object> applySitterSetup(UUID uid, TestDataRequests.SitterSetup req) {
         if (jdbc.queryForObject("SELECT count(*) FROM profiles WHERE user_id = ? AND type = 'SITTER'", Integer.class, uid) == 0) {
-            jdbc.update("INSERT INTO profiles (id, user_id, type, kyc_status) VALUES (?, ?, 'SITTER', 'UNVERIFIED')", UUID.randomUUID(), uid);
+            jdbc.update("INSERT INTO profiles (id, user_id, type) VALUES (?, ?, 'SITTER')", UUID.randomUUID(), uid);
         }
         if (req.tier() != null || req.subscriptionExpiresAt() != null) {
             if (jdbc.queryForObject("SELECT count(*) FROM subscriptions WHERE sitter_id = ?", Integer.class, uid) == 0) {
@@ -147,15 +151,21 @@ public class E2eTestSetupService {
                 jdbc.update("UPDATE subscriptions SET expired_at = ? WHERE sitter_id = ?", req.subscriptionExpiresAt(), uid);
             }
         }
-        if (req.kycStatus() != null) {
-            jdbc.update("UPDATE profiles SET kyc_status = ? WHERE user_id = ? AND type = 'SITTER'", req.kycStatus(), uid);
+        // SD-TRUST §6.4（SD-ORDER §10.4）：寫 kyc_standings（不建紀錄、不寫稽核、不發通知）；suspended 與 kycStatus 同送時以 suspended 為準
+        if (Boolean.TRUE.equals(req.suspended())) {
+            kycTestSupport.setStanding(uid, com.petsitter.domain.model.trust.KycStatus.SUSPENDED, null);
+        } else if (req.kycStatus() != null) {
+            kycTestSupport.setStanding(uid, com.petsitter.domain.model.trust.KycStatus.valueOf(req.kycStatus()), null);
+        } else if (Boolean.FALSE.equals(req.suspended())) {
+            kycTestSupport.setStanding(uid, com.petsitter.domain.model.trust.KycStatus.VERIFIED, null);
         }
-        if (req.suspended() != null) {
-            jdbc.update("UPDATE profiles SET kyc_status = ? WHERE user_id = ? AND type = 'SITTER'",
-                    req.suspended() ? "SUSPENDED" : (req.kycStatus() != null ? req.kycStatus() : "VERIFIED"), uid);
+        // SD-SUPPLY §10.2：publicDisplayName 直接寫公開顯示名稱（不做敏感詞檢查）；profileVisible=true 時名稱未儲存者自動補
+        if (req.publicDisplayName() != null) {
+            publicProfileTestSupport.setDisplayName(uid, req.publicDisplayName());
         }
         if (req.profileVisible() != null) {
-            jdbc.update("UPDATE profiles SET is_visible = ? WHERE user_id = ? AND type = 'SITTER'", req.profileVisible(), uid);
+            String accountName = jdbc.query("SELECT full_name FROM users WHERE id = ?", rs -> rs.next() ? rs.getString(1) : null, uid);
+            publicProfileTestSupport.forceVisibility(uid, req.profileVisible(), accountName);
         }
         if (Boolean.TRUE.equals(req.clearPayoutAccount())) {
             jdbc.update("UPDATE profiles SET bank_account_info = NULL WHERE user_id = ? AND type = 'SITTER'", uid);

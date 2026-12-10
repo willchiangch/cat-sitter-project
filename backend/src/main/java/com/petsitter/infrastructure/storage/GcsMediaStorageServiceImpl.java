@@ -127,24 +127,6 @@ public class GcsMediaStorageServiceImpl implements MediaStorageService {
     }
 
     @Override
-    public String uploadKycFile(UUID sitterId, String type, MultipartFile file) {
-        String originalFilename = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown.ext");
-        String extension = StringUtils.getFilenameExtension(originalFilename);
-        String targetFilename = type + (extension != null ? "." + extension : ".jpg");
-        String objectKey = "kyc/" + sitterId + "/" + targetFilename;
-        return uploadPrivate(objectKey, file);
-    }
-
-    @Override
-    public String uploadAvatar(UUID sitterId, MultipartFile file) {
-        String originalFilename = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown.ext");
-        String extension = StringUtils.getFilenameExtension(originalFilename);
-        String targetFilename = sitterId + (extension != null ? "." + extension : "");
-        String objectName = "avatars/" + targetFilename;
-        return uploadPublic(objectName, file);
-    }
-
-    @Override
     public void deleteMedia(String mediaUrl) {
         String prefix = "https://storage.googleapis.com/" + bucketName + "/";
         String objectName = mediaUrl.startsWith(prefix) ? mediaUrl.substring(prefix.length()) : mediaUrl;
@@ -201,13 +183,18 @@ public class GcsMediaStorageServiceImpl implements MediaStorageService {
 
     @Override
     public String generateSignedUrl(String objectKey, Duration ttl, String contentType) {
+        return generateSignedUrl(objectKey, ttl, contentType, Disposition.INLINE);
+    }
+
+    @Override
+    public String generateSignedUrl(String objectKey, Duration ttl, String contentType, Disposition disposition) {
         try {
             BlobInfo blobInfo = BlobInfo.newBuilder(BlobId.of(bucketName, objectKey)).build();
             URL url = storage.signUrl(blobInfo, ttl.toSeconds(), TimeUnit.SECONDS,
                     Storage.SignUrlOption.withV4Signature(),
                     Storage.SignUrlOption.withQueryParams(java.util.Map.of(
                             "response-content-type", contentType,
-                            "response-content-disposition", "inline")),
+                            "response-content-disposition", disposition.headerValue())),
                     Storage.SignUrlOption.signWith(urlSigner));
             return url.toString();
         } catch (RuntimeException e) {

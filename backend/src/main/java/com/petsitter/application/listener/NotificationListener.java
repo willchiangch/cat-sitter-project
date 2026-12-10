@@ -1,9 +1,6 @@
 package com.petsitter.application.listener;
 
 import com.petsitter.application.service.NotificationService;
-import com.petsitter.domain.event.KycReviewedEvent;
-import com.petsitter.domain.event.SitterSuspendedEvent;
-import com.petsitter.domain.event.SitterUnsuspendedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -18,6 +15,7 @@ public class NotificationListener {
 
     // SD-ORDER M22：訂單事件（付款憑證、撤單、婉拒、付款確認 / 駁回）的 AFTER_COMMIT handler 已刪除，
     // 改由各轉移交易內 NotificationService.enqueue()。行程 / 日誌通知改由 SD-FULFILL 轉移交易內 enqueue（F-M9，handler 已刪除）。
+    // SD-TRUST M13：KYC 審核 / 停權 / 解除停權的 handler 與事件已刪除，改由 KYC 轉移交易內 enqueue（KycNotifier）。
 
     private final NotificationService notificationService;
 
@@ -29,58 +27,6 @@ public class NotificationListener {
      */
     static String ownerOrderLink(java.util.UUID orderId) {
         return "/owner/orders/" + orderId;
-    }
-
-    @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onKycReviewed(KycReviewedEvent event) {
-        log.info("Async notification - KYC Reviewed for record: {}, Sitter: {}, status: {}, reason: {}", 
-                event.recordId(), event.sitterId(), event.status(), event.rejectReason());
-        
-        boolean approved = "APPROVED".equals(event.status());
-        String content = approved ? 
-                "您的實名認證已通過審核！" : 
-                "您的實名認證未通過審核，原因：" + event.rejectReason();
-        
-        notificationService.createNotification(
-                event.sitterId(),
-                "實名認證審核結果",
-                content,
-                "ACCOUNT_AUTH",
-                "/sitter/kyc",
-                "SITTER"
-        );
-    }
-
-    @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onSitterSuspended(SitterSuspendedEvent event) {
-        log.info("Async notification - Sitter Suspended. Sitter: {}, Reason: {}", 
-                event.sitterId(), event.reason());
-        
-        notificationService.createNotification(
-                event.sitterId(),
-                "接單資格停權通知",
-                "您的保母接單資格已被系統暫停，原因：" + event.reason() + "。如有疑問請聯絡客服。",
-                "ACCOUNT_AUTH",
-                "/sitter/kyc",
-                "SITTER"
-        );
-    }
-
-    @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onSitterUnsuspended(SitterUnsuspendedEvent event) {
-        log.info("Async notification - Sitter Unsuspended. Sitter: {}", event.sitterId());
-        
-        notificationService.createNotification(
-                event.sitterId(),
-                "接單資格恢復通知",
-                "您的保母接單資格已恢復，可至設定手動開啟接單狀態。",
-                "ACCOUNT_AUTH",
-                "/sitter/kyc",
-                "SITTER"
-        );
     }
 
     @Async

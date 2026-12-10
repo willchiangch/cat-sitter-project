@@ -4,12 +4,9 @@ import com.petsitter.application.dto.FavoriteSitterDto;
 import com.petsitter.application.dto.SitterSearchResultDto;
 import com.petsitter.application.exception.FavoriteSitterException;
 import com.petsitter.domain.model.FavoriteSitter;
-import com.petsitter.domain.model.Profile;
-import com.petsitter.domain.model.SitterTag;
 import com.petsitter.domain.model.User;
 import com.petsitter.domain.repository.FavoriteSitterRepository;
-import com.petsitter.domain.repository.ProfileRepository;
-import com.petsitter.domain.repository.SitterTagRepository;
+import com.petsitter.application.port.PublicProfileQuery;
 import com.petsitter.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,14 +30,20 @@ public class FavoriteSitterService {
 
     private final FavoriteSitterRepository favoriteSitterRepository;
     private final UserRepository userRepository;
-    private final ProfileRepository profileRepository;
-    private final SitterTagRepository sitterTagRepository;
+    private final PublicProfileQuery publicProfileQuery;
 
+    /**
+     * SD-SUPPLY §8.4 過渡改寫（PRD-019 未重寫）：{@code hidden} = 不在 {@code findVisibleIds} 內；名稱與頭像取 {@code findCards}
+     * （各 1 次批次查詢，上限 50 筆收藏 &lt; 200）。名稱未設定時退回帳號名稱（DN-1）。不再讀 {@code profiles.is_open} / 舊標籤。
+     */
     @Transactional(readOnly = true)
     public List<FavoriteSitterDto> listFavorites(UUID ownerId) {
-        return favoriteSitterRepository.findByOwnerIdAndIsDeletedFalseOrderByCreatedAtDesc(ownerId).stream()
-                .map(this::toDto)
-                .toList();
+        List<FavoriteSitter> favorites = favoriteSitterRepository.findByOwnerIdAndIsDeletedFalseOrderByCreatedAtDesc(ownerId);
+        java.util.Set<UUID> ids = favorites.stream().map(FavoriteSitter::getSitter).filter(java.util.Objects::nonNull)
+                .filter(u -> !u.isDeleted()).map(User::getId).collect(Collectors.toSet());
+        java.util.Map<UUID, PublicProfileQuery.ProfileCard> cards = publicProfileQuery.findCards(ids);
+        java.util.Set<UUID> visible = publicProfileQuery.findVisibleIds(ids);
+        return favorites.stream().map(f -> toDto(f, cards, visible)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -117,7 +120,8 @@ public class FavoriteSitterService {
         favoriteSitterRepository.save(favorite);
     }
 
-    private FavoriteSitterDto toDto(FavoriteSitter favorite) {
+    private FavoriteSitterDto toDto(FavoriteSitter favorite, java.util.Map<UUID, PublicProfileQuery.ProfileCard> cards,
+                                    java.util.Set<UUID> visible) {
         User sitter = favorite.getSitter();
         if (sitter == null || sitter.isDeleted()) {
             return FavoriteSitterDto.builder()
@@ -126,19 +130,14 @@ public class FavoriteSitterService {
                     .build();
         }
 
-        Optional<Profile> profileOpt = profileRepository.findByUserIdAndType(sitter.getId(), "SITTER");
-        boolean hidden = profileOpt.map(p -> !p.isOpen() || !p.isVisible()).orElse(true);
-        List<String> tags = profileOpt
-                .map(p -> sitterTagRepository.findByProfileId(p.getId()).stream().map(SitterTag::getTag).collect(Collectors.toList()))
-                .orElse(List.of());
-
+        PublicProfileQuery.ProfileCard card = cards.get(sitter.getId());
+        String name = card != null && card.displayName() != null ? card.displayName() : sitter.getFullName();
         return FavoriteSitterDto.builder()
                 .sitterId(sitter.getId())
-                .displayName(profileOpt.map(Profile::getDisplayName).orElse(sitter.getFullName()))
-                .avatarUrl(profileOpt.map(Profile::getAvatarUrl).orElse(null))
-                .tags(tags)
+                .displayName(name)
+                .avatarUrl(card == null ? null : card.avatarUrl())
                 .removed(false)
-                .hidden(hidden)
+                .hidden(!visible.contains(sitter.getId()))
                 .build();
     }
 

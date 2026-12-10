@@ -1,10 +1,7 @@
 package com.petsitter.application.listener;
 
 import com.petsitter.application.service.NotificationService;
-import com.petsitter.domain.event.KycReviewedEvent;
 import com.petsitter.domain.event.MediaExpiryWarningEvent;
-import com.petsitter.domain.event.SitterSuspendedEvent;
-import com.petsitter.domain.event.SitterUnsuspendedEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -91,17 +88,10 @@ class NotificationListenerLinkTest {
     }
 
     @Test
-    @DisplayName("保母端：KYC 結果/停權/復權 → /sitter/kyc，皆為真實路由")
+    @DisplayName("保母端：KYC 通知（SD-TRUST §7.2，改由 KycNotifier 交易內 enqueue）連結 /sitter/kyc、飼主停權通知 /owner/orders 皆為真實路由")
     void sitterLinksAreFrontendRoutes() {
-        for (Runnable r : List.<Runnable>of(
-                () -> listener.onKycReviewed(new KycReviewedEvent(UUID.randomUUID(), UUID.randomUUID(), "APPROVED", null)),
-                () -> listener.onSitterSuspended(new SitterSuspendedEvent(UUID.randomUUID(), "r")),
-                () -> listener.onSitterUnsuspended(new SitterUnsuspendedEvent(UUID.randomUUID())))) {
-            org.mockito.Mockito.clearInvocations(notificationService);
-            r.run();
-            assertThat(capturedLink()).isEqualTo("/sitter/kyc");
-        }
         assertIsFrontendRoute("/sitter/orders");
         assertIsFrontendRoute("/sitter/kyc");
+        assertIsFrontendRoute("/owner/orders");
     }
 }

@@ -38,7 +38,22 @@ public class NotificationEmailDispatcher {
     }
 
     public DispatchResult dispatch(UUID orderId, Duration budget, int limit) {
+        return dispatch(orderId, null, budget, limit);
+    }
+
+    /**
+     * {@code recipientUserId}（SD-TRUST §7.2、SD-ORDER §11 C11，2026-12-10）：只處理該收件者的待寄通知；收件者不是
+     * {@code @e2e-journey.test} 帳號 → 404、不處理任何資料；與 {@code orderId} 同時帶 → 取交集。
+     */
+    public DispatchResult dispatch(UUID orderId, UUID recipientUserId, Duration budget, int limit) {
         OffsetDateTime started = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
+        if (recipientUserId != null) {
+            Integer test = jdbc.queryForObject("SELECT count(*) FROM users WHERE id = ? AND email LIKE '%@e2e-journey.test'",
+                    Integer.class, recipientUserId);
+            if (test == null || test == 0) {
+                throw OrderException.notFound();
+            }
+        }
         if (orderId != null) {
             Integer test = jdbc.queryForObject("""
                     SELECT count(*) FROM orders o JOIN users u ON u.id IN (o.owner_id, o.sitter_id)
@@ -52,11 +67,13 @@ public class NotificationEmailDispatcher {
                 FROM notifications n JOIN users u ON u.id = n.user_id
                 WHERE n.email_status = 'PENDING' AND (n.email_next_attempt_at IS NULL OR n.email_next_attempt_at <= ?)
                   AND (CAST(? AS uuid) IS NULL OR n.related_order_id = CAST(? AS uuid))
-                  AND (CAST(? AS uuid) IS NOT NULL OR (u.email NOT LIKE '%@e2e-journey.test' AND (n.related_order_id IS NULL OR NOT EXISTS (
+                  AND (CAST(? AS uuid) IS NULL OR n.user_id = CAST(? AS uuid))
+                  AND (CAST(? AS uuid) IS NOT NULL OR CAST(? AS uuid) IS NOT NULL
+                       OR (u.email NOT LIKE '%@e2e-journey.test' AND (n.related_order_id IS NULL OR NOT EXISTS (
                         SELECT 1 FROM orders o JOIN users x ON x.id IN (o.owner_id, o.sitter_id)
                         WHERE o.id = n.related_order_id AND x.email LIKE '%@e2e-journey.test'))))
                 ORDER BY n.created_at LIMIT ?
-                """, started, orderId, orderId, orderId, limit);
+                """, started, orderId, orderId, recipientUserId, recipientUserId, orderId, recipientUserId, limit);
         long deadline = System.nanoTime() + budget.toNanos();
         int processed = 0;
         int failed = 0;
