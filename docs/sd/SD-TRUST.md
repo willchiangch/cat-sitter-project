@@ -602,7 +602,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | 代號 | Method / Path | 契約 |
 |------|--------------|------|
 | KC1 | `POST /api/internal/cron/kyc/file-retention`（可選 `?sitterId=`） | 回 `{ "job": "kyc-file-retention", "processed", "skipped", "failed", "startedAt", "finishedAt" }`；計數以紀錄為單位。候選：`files_deleted_at IS NULL` 且（`superseded_at <= :now − 30 天` 或 保母 `account_closed_at IS NOT NULL`），`ORDER BY coalesce(superseded_at, account_closed_at), id`，`LIMIT 200`；兩者皆成立時事由記 `ACCOUNT_CLOSED`。同一輪內失敗的紀錄不重試（下一輪再選）；持續失敗的紀錄排在前面會佔用批次，`failed` 連續 > 0 時以 ERROR log（含 recordId）告警。無 `sitterId`（Cloud Scheduler）時排除 `@e2e-journey.test` 保母（唯讀 JOIN `users`，排程候選例外，SD-ORDER CQ-22） |
-| KC2 | `POST /api/internal/cron/storage/kyc-orphans`（可選 `?sitterId=`） | 回同 KC1 格式，`processed` = 刪除物件數；不開 DB 寫入交易。**判斷順序（固定，不可調換）**：(1) 列出 `kyc/` 前綴（帶 `sitterId` 時 `kyc/{sitterId}/`）的物件與建立時間；(2) 排除建立時間晚於 now − 24 小時者（帶 `sitterId` 時不設年齡門檻）；(3) 依物件鍵解析 `sitterId`，對每位保母呼叫 `IdempotencyService.hasActiveClaim(sitterId, "POST /api/sitter/kyc/submissions")`，為真 → 該保母的物件本輪全部略過；(4) 剩餘物件鍵以單一查詢比對 `kyc_records.id_card_front_key` / `selfie_key`，未被引用者刪除。理由：物件存在代表當時 K1 已認領；K1 的「寫入紀錄」與「認領標成完成」在同一交易提交，所以先查認領、後查引用：查認領時尚未提交 → 略過；已提交 → 之後的引用查詢一定看得到紀錄。若順序相反（先查引用、後查認領），中間剛好提交的 K1 會被誤判為孤兒。用 `locked_until > now` 而非 `status='PROCESSING'`：程序崩潰留下的 `PROCESSING` 紀錄在 `locked_until` 後即不再保護，帶 `sitterId` 的觸發不會被擋 24 小時。K1 兩檔上傳總時間須小於 GLOBAL §2.4 認領鎖定 30 秒：每檔上傳逾時 `app.trust.kyc.upload-timeout=PT10S`（§8.3），逾時視為上傳失敗回 503，確保 K1 在認領仍有效時進入業務交易（交易內只有數個 SQL）。排程觸發另有 24 小時年齡門檻，兩道保護下不會刪到即將被引用的物件 |
+| KC2 | `POST /api/internal/cron/storage/kyc-orphans`（可選 `?sitterId=`） | 回同 KC1 格式，`processed` = 刪除物件數；不開 DB 寫入交易。K1 於上傳前以 GLOBAL `extendClaim` 將認領延長至 50 秒，確保 `hasActiveClaim` 涵蓋整段上傳。**判斷順序（固定，不可調換）**：(1) 列出 `kyc/` 前綴（帶 `sitterId` 時 `kyc/{sitterId}/`）的物件與建立時間；(2) 排除建立時間晚於 now − 24 小時者（帶 `sitterId` 時不設年齡門檻）；(3) 依物件鍵解析 `sitterId`，對每位保母呼叫 `IdempotencyService.hasActiveClaim(sitterId, "POST /api/sitter/kyc/submissions")`，為真 → 該保母的物件本輪全部略過；(4) 剩餘物件鍵以單一查詢比對 `kyc_records.id_card_front_key` / `selfie_key`，未被引用者刪除。理由：物件存在代表當時 K1 已認領；K1 的「寫入紀錄」與「認領標成完成」在同一交易提交，所以先查認領、後查引用：查認領時尚未提交 → 略過；已提交 → 之後的引用查詢一定看得到紀錄。若順序相反（先查引用、後查認領），中間剛好提交的 K1 會被誤判為孤兒。用 `locked_until > now` 而非 `status='PROCESSING'`：程序崩潰留下的 `PROCESSING` 紀錄在 `locked_until` 後即不再保護，帶 `sitterId` 的觸發不會被擋 24 小時。K1 兩檔上傳總時間須小於 GLOBAL §2.4 認領鎖定 30 秒：每檔上傳逾時 `app.trust.kyc.upload-timeout=PT10S`（§8.3），逾時視為上傳失敗回 503，確保 K1 在認領仍有效時進入業務交易（交易內只有數個 SQL）。排程觸發另有 24 小時年齡門檻，兩道保護下不會刪到即將被引用的物件 |
 | KT1 | `GET /api/internal/test-data/kyc/sitters/{sitterId}/inspect` | 見下 |
 | KT2 | `POST /api/internal/test-data/kyc/records/{recordId}/shift-time` | body `{ "target": "SUPERSEDED_AT" 或 "SUBMITTED_AT", "minutes": int }`（負值 = 提前）；`SUPERSEDED_AT` 但該欄為 NULL → 400 `field=target`；不寫稽核（避免影響 TS 的稽核計數）；回 204 |
 | KT3 | `POST /api/internal/test-data/accounts/{userId}/close` | **提供方 SD-IDENTITY**（PRD-000 Draft）；本 SD 發布時過渡實作：執行與 `AuthService.deactivateAccount` 相同的註銷核心（不驗密碼；有未結束訂單 → 400 `field=userId`），同交易呼叫 `KycAccountLifecycle.onAccountClosed`；回 204 |
@@ -647,7 +647,6 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `StorageUnavailableException` | — | 503 `STORAGE_UNAVAILABLE` |
 | 55P03 / 40P01 / `@Version` 衝突 | — | 409 `ORDER_BUSY` + `Retry-After: 1`（GLOBAL §2.6 基底） |
 | `DataIntegrityViolationException` 23505 於 `ux_kyc_records_open_pending` | — | 409 `KYC_STATE_CONFLICT`（`currentStatus` 重新查詢）；其他 23505 → `ORDER_BUSY`；其餘 SQLSTATE → 500 |
-| `KycStandingLockNotHeldException` | — | 500（程式錯誤） |
 
 ### 6.6 錯誤碼總表（本 SD 使用）
 
@@ -991,6 +990,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-10 | 實作審查回饋（狀態維持 Approved）：§6.4 KC2 註明 K1 上傳前延長認領；§6.5 刪除未使用的 `KycStandingLockNotHeldException`；K5–K8 鎖內重驗 `account_closed_at` 有值 → 404 | 後端 9dd5250 |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§9.1 非 SITTER 直接開頁沿用 RequireRole 導回；§9.2 ADMIN 原因欄空白錯誤於輸入過後才顯示 | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
 | 2026-12-07 | 建立：依 Approved PRD-017（AC 23 條）設計 KYC 狀態機、`kyc_standings` / `kyc_records` / `kyc_audit_logs`、expand / contract 遷移、K1–K9、KT1–KT3、KC1–KC2、通知與稽核、前端路由與 testid；定案 TS-017 佔位符與 Q-1 ~ Q-8；寫回使用者 2026-12-07 決定（飼主通知顯示名稱、無紀錄 VERIFIED 可停權）。狀態 Draft | PRD-017 核准（使用者 2026-12-07） |
