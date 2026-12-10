@@ -232,3 +232,121 @@ export function kycFixture(name: KycFixtureName): FilePart {
   }
   return f;
 }
+
+// ============================================================================
+// TS-018 §1.2 公開檔案頭像 fixture（執行時產生，不放 repo）
+// ============================================================================
+
+export type ProfileFixtureName =
+  | 'jpg500'
+  | 'png300'
+  | 'jpg2097152'
+  | 'jpg2097153'
+  | 'html-as-jpg'
+  | 'svg-as-png'
+  | 'webp300'
+  | 'png-as-jpg'
+  | 'big20m1'
+  | 'jpg3m'
+  | 'gif100';
+
+/** RIFF chunk（長度為奇數時補 1 byte） */
+function riffChunk(fourcc: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.write(fourcc, 0, 'ascii');
+  head.writeUInt32LE(data.length, 4);
+  return Buffer.concat([head, data, data.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
+}
+
+/**
+ * 合法 WebP（延伸格式 VP8X + 1×1 無損 VP8L + 未知 chunk `PADD` 補到約 300 KB）。
+ * WebP 規格允許延伸格式內出現未知 chunk 並由解碼器忽略（本機以 Pillow 解碼驗證過）。
+ */
+function makeWebp(targetBytes: number): Buffer {
+  const vp8l = Buffer.from('2f000000000750bc2217a5ff8188e87f00', 'hex');
+  const vp8x = Buffer.alloc(10); // flags 0、canvas 1×1（寬高 -1 = 0）
+  const fixed = 4 + riffChunk('VP8X', vp8x).length + riffChunk('VP8L', vp8l).length + 8;
+  const padLength = Math.max(0, targetBytes - 8 - fixed - 8) & ~1;
+  const body = Buffer.concat([
+    Buffer.from('WEBP', 'ascii'),
+    riffChunk('VP8X', vp8x),
+    riffChunk('VP8L', vp8l),
+    riffChunk('PADD', Buffer.alloc(padLength))
+  ]);
+  return Buffer.concat([riffChunk('RIFF', body).subarray(0, 8), body]);
+}
+
+/** 1×1 GIF 在 trailer 前插入註解延伸區塊（0x21 0xFE + 子區塊），補到約 targetBytes */
+function makeGif(targetBytes: number): Buffer {
+  const trailerAt = GIF_1X1.length - 1;
+  const blocks: Buffer[] = [Buffer.from([0x21, 0xfe])];
+  let size = GIF_1X1.length + 3;
+  while (size + 256 <= targetBytes) {
+    const block = Buffer.alloc(256, 0x61);
+    block[0] = 255;
+    blocks.push(block);
+    size += 256;
+  }
+  blocks.push(Buffer.from([0x00]));
+  return Buffer.concat([GIF_1X1.subarray(0, trailerAt), ...blocks, GIF_1X1.subarray(trailerAt)]);
+}
+
+const PROFILE_BUILDERS: Record<ProfileFixtureName, () => FilePart> = {
+  jpg500: () => kycFixture('jpg500'),
+  // 約 300 KB 雜訊 PNG（316² × 3 ≈ 300 KB）
+  png300: () => ({ name: 'png300.png', mimeType: 'image/png', buffer: makeNoisePng(316, 316) }),
+  jpg2097152: () => ({
+    name: 'jpg2097152.jpg',
+    mimeType: 'image/jpeg',
+    buffer: padJpeg(baseJpeg('kyc-selfie.jpg'), 2_097_152)
+  }),
+  jpg2097153: () => ({
+    name: 'jpg2097153.jpg',
+    mimeType: 'image/jpeg',
+    buffer: padJpeg(baseJpeg('kyc-selfie.jpg'), 2_097_153)
+  }),
+  'html-as-jpg': () => ({
+    name: 'a.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from('<!doctype html><html><body><h1>not an image</h1></body></html>\n')
+  }),
+  'svg-as-png': () => ({
+    name: 'b.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">' +
+        '<script>alert(1)</script><rect width="10" height="10"/></svg>\n'
+    )
+  }),
+  webp300: () => ({ name: 'webp300.webp', mimeType: 'image/webp', buffer: makeWebp(300_000) }),
+  // png300 的內容（同一份 bytes），檔名 c.jpg、宣告 image/jpeg
+  'png-as-jpg': () => ({
+    name: 'c.jpg',
+    mimeType: 'image/jpeg',
+    buffer: profileFixture('png300').buffer
+  }),
+  // 20 × 1,048,576 + 1 bytes 的合法 JPEG
+  big20m1: () => ({
+    name: 'big20m1.jpg',
+    mimeType: 'image/jpeg',
+    buffer: padJpeg(baseJpeg('kyc-selfie.jpg'), 20 * 1_048_576 + 1)
+  }),
+  jpg3m: () => ({
+    name: 'jpg3m.jpg',
+    mimeType: 'image/jpeg',
+    buffer: padJpeg(baseJpeg('kyc-selfie.jpg'), 3_000_000)
+  }),
+  gif100: () => ({ name: 'gif100.gif', mimeType: 'image/gif', buffer: makeGif(100_000) })
+};
+
+const profileCache = new Map<ProfileFixtureName, FilePart>();
+
+/** TS-018 §1.2 fixture（同一 worker 內同名回同一份 bytes；大檔第一次取用才產生） */
+export function profileFixture(name: ProfileFixtureName): FilePart {
+  let f = profileCache.get(name);
+  if (!f) {
+    f = PROFILE_BUILDERS[name]();
+    profileCache.set(name, f);
+  }
+  return f;
+}

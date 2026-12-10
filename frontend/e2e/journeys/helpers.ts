@@ -62,6 +62,8 @@ import type {
   SitterKycSummary
 } from '../../src/api/kycApi';
 import type {
+  ForbiddenKeyword,
+  ForbiddenKeywordPage,
   ProfileVisibility,
   PublicSitterProfile,
   SelfProfileView,
@@ -71,8 +73,8 @@ import { apiStep } from '../support/evidence';
 import { type FilePart, kycFixture, makeNoisePng } from '../support/imageFixtures';
 import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
 
-export { makeNoisePng, kycFixture, sha256 } from '../support/imageFixtures';
-export type { FilePart, KycFixtureName } from '../support/imageFixtures';
+export { makeNoisePng, kycFixture, profileFixture, sha256 } from '../support/imageFixtures';
+export type { FilePart, KycFixtureName, ProfileFixtureName } from '../support/imageFixtures';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -2610,19 +2612,23 @@ export interface SaveProfileBody {
 /** SD-SUPPLY SP1–SP6（不丟錯；SP5 / SP6 account 省略 = 匿名） */
 export const profileApi = {
   /** SP1 `GET /api/sitter/profile` */
-  getSelf: (r: APIRequestContext, sitter: TestAccount) =>
+  getSelf: (r: APIRequestContext, sitter: TestAccount | undefined) =>
     send<SelfProfileView>(r, 'GET', '/api/sitter/profile', { account: sitter }),
   /** SP2 `PUT /api/sitter/profile`（四鍵整筆覆寫；body 原樣送） */
-  save: (r: APIRequestContext, sitter: TestAccount, body: SaveProfileBody | unknown) =>
+  save: (r: APIRequestContext, sitter: TestAccount | undefined, body: SaveProfileBody | unknown) =>
     send<SelfProfileView>(r, 'PUT', '/api/sitter/profile', { account: sitter, data: body }),
   /** SP3 `POST /api/sitter/profile/avatar`（part `file`） */
-  uploadAvatar: (r: APIRequestContext, sitter: TestAccount, file: FilePart) =>
+  uploadAvatar: (r: APIRequestContext, sitter: TestAccount | undefined, file: FilePart) =>
     send<SelfProfileView>(r, 'POST', '/api/sitter/profile/avatar', {
       account: sitter,
       multipart: { file }
     }),
   /** SP4 `PUT /api/sitter/profile/visibility` */
-  setVisibility: (r: APIRequestContext, sitter: TestAccount, visibility: ProfileVisibility) =>
+  setVisibility: (
+    r: APIRequestContext,
+    sitter: TestAccount | undefined,
+    visibility: ProfileVisibility
+  ) =>
     send<SelfProfileView>(r, 'PUT', '/api/sitter/profile/visibility', {
       account: sitter,
       data: { visibility }
@@ -2761,3 +2767,207 @@ export async function pickBookingDate(page: Page, groupIndex: number, ymd: strin
 /** 預約頁頁首（SD-SUPPLY §9.3 `public-booking-sitter-*`）的元素數 */
 export const sitterHeaderCount = (page: Page) =>
   page.locator('[data-testid^="public-booking-sitter-"]').count();
+
+// ============================================================================
+// 10. TS-018：公開檔案帳號前置、敏感詞（SK1–SK3、ST2）
+// ============================================================================
+
+/** ISO instant：現在 + n 天（訂閱到期日 `D+30` / `D-1`） */
+export const daysFromNow = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
+
+/** TS-018 §0.2 標準檔案 */
+export const STANDARD_PROFILE: SaveProfileBody = {
+  displayName: '測試保母',
+  bio: '標準自介',
+  tags: ['老貓照護'],
+  serviceAreas: [{ city: '臺北市', district: '大安區' }]
+};
+
+/** TS-018 §1.1 `S-edit` 的 sitter-setup：FREE、VERIFIED、訂閱 D+30 */
+export const editableSitterSetup = (): Omit<SitterSetupInput, 'userId'> => ({
+  tier: 'FREE',
+  kycStatus: 'VERIFIED',
+  subscriptionExpiresAt: daysFromNow(30)
+});
+
+export interface ProfileSitter {
+  /** SITTER token（雙角色帳號已 switch-role 成 SITTER） */
+  account: TestAccount;
+  /** sitter-setup 回的 key → planId */
+  plans: Record<string, string>;
+  /** SP3 上傳後的 avatarUrl */
+  avatarUrl?: string;
+}
+
+/**
+ * TS-018 §1 前置：provision → sitter-setup（null = 不呼叫）→ 「已備檔」SP2 → 頭像 SP3 → 「已公開」SP4 PUBLIC。
+ * 檔案內容一律走真實 SP2 / SP3 / SP4（不使用 sitter-setup.profileVisible，SD-SUPPLY D-9）；
+ * 鎖定 / 停權由呼叫端在之後另行 sitter-setup。
+ */
+export async function provisionProfileSitter(
+  request: APIRequestContext,
+  opts: {
+    runId: string;
+    alias: string;
+    roles?: AccountRole[];
+    accountName?: string;
+    sitterProfile?: boolean;
+    setup?: Omit<SitterSetupInput, 'userId'> | null;
+    profile?: SaveProfileBody;
+    avatar?: FilePart;
+    publish?: boolean;
+  }
+): Promise<ProfileSitter> {
+  const roles = opts.roles ?? ['SITTER'];
+  let account = await provisionAndLogin(request, {
+    alias: opts.alias,
+    roles,
+    displayName: opts.accountName ?? `${opts.alias}帳號`,
+    runId: opts.runId,
+    ...(opts.sitterProfile === undefined ? {} : { sitterProfile: opts.sitterProfile })
+  });
+  if (account.role !== 'SITTER' && roles.includes('SITTER')) {
+    account = await switchRole(request, account, 'SITTER');
+  }
+  const setup =
+    opts.setup === null
+      ? { plans: {}, questions: {} }
+      : await sitterSetup(request, { userId: account.userId, ...(opts.setup ?? {}) });
+  const result: ProfileSitter = { account, plans: setup.plans };
+  if (opts.profile) unwrap(await profileApi.save(request, account, opts.profile), 'SP2 備檔');
+  if (opts.avatar) {
+    const view = unwrap(await profileApi.uploadAvatar(request, account, opts.avatar), 'SP3 頭像');
+    result.avatarUrl = view.avatarUrl;
+  }
+  if (opts.publish) unwrap(await profileApi.setVisibility(request, account, 'PUBLIC'), 'SP4 公開');
+  return result;
+}
+
+/** 「檔案不變」（TS-018 §0.2）：SP1 與先前記錄完全相同 */
+export async function expectProfileUnchanged(
+  request: APIRequestContext,
+  sitter: TestAccount,
+  before: SelfProfileView
+): Promise<SelfProfileView> {
+  const now = unwrap(await profileApi.getSelf(request, sitter), 'SP1');
+  expect(now, '檔案不變').toEqual(before);
+  return now;
+}
+
+/** 每次執行的敏感詞後綴 `{k}`：6 個小寫英文字母（TS-018 §0.2） */
+export function randomLetters(n = 6): string {
+  return Array.from({ length: n }, () =>
+    String.fromCharCode(97 + Math.floor(Math.random() * 26))
+  ).join('');
+}
+
+/** `{K全}`：ASCII 英數轉全形大寫（例 `qwerty` → `ＱＷＥＲＴＹ`） */
+export const toFullWidthUpper = (s: string) =>
+  [...s.toUpperCase()]
+    .map((c) => (/[A-Z0-9]/.test(c) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c))
+    .join('');
+
+const KEYWORD_PATH = '/api/admin/forbidden-keywords';
+
+/** SD-SUPPLY SK1–SK3（不丟錯；account 省略 = 不帶 token） */
+export const keywordApi = {
+  /** SK1 `GET /api/admin/forbidden-keywords?q=&page=&size=`（未給的參數不帶） */
+  list: (
+    r: APIRequestContext,
+    a: TestAccount | undefined,
+    params: { q?: string; page?: number; size?: number } = {}
+  ) => {
+    const q = new URLSearchParams(
+      Object.entries(params)
+        .filter(([, val]) => val !== undefined)
+        .map(([key, val]) => [key, String(val)])
+    ).toString();
+    return send<ForbiddenKeywordPage>(r, 'GET', `${KEYWORD_PATH}${q ? `?${q}` : ''}`, {
+      account: a
+    });
+  },
+  /** SK2（keyword 原樣送） */
+  add: (r: APIRequestContext, a: TestAccount | undefined, keyword: unknown) =>
+    send<ForbiddenKeyword>(r, 'POST', KEYWORD_PATH, { account: a, data: { keyword } }),
+  /** SK3（204） */
+  remove: (r: APIRequestContext, a: TestAccount | undefined, keywordId: string) =>
+    send<undefined>(r, 'DELETE', `${KEYWORD_PATH}/${enc(keywordId)}`, { account: a })
+};
+
+export interface KeywordAudit {
+  action: string;
+  operatorUserId: string;
+  keywordId: string;
+  keyword: string;
+  createdAt: string;
+}
+
+/** ST2 `GET /api/internal/test-data/forbidden-keywords/{keywordId}/audits`（createdAt 升冪） */
+export async function keywordAudits(
+  request: APIRequestContext,
+  keywordId: string
+): Promise<KeywordAudit[]> {
+  const res = await request.get(
+    `/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`,
+    { headers: internalHeaders() }
+  );
+  if (!res.ok()) throw new Error(`ST2 ${keywordId} ${res.status()}: ${await res.text()}`);
+  return ((await res.json()) as { audits?: KeywordAudit[] }).audits ?? [];
+}
+
+/**
+ * afterAll 清詞：admin 以 SK1（`q`、size 100）找出原詞含 q 的詞並逐一 SK3。
+ * 只刪原詞（不分大小寫）含 q 的詞，避免誤刪；回傳刪除的詞（證據 / log 用）。
+ */
+export async function deleteKeywordsContaining(
+  request: APIRequestContext,
+  admin: TestAccount,
+  q: string
+): Promise<string[]> {
+  const deleted: string[] = [];
+  for (let round = 0; round < 10; round++) {
+    const page = unwrap(await keywordApi.list(request, admin, { q, size: 100 }), 'SK1 清詞');
+    const targets = page.content.filter((k) => k.keyword.toLowerCase().includes(q.toLowerCase()));
+    if (targets.length === 0) break;
+    for (const k of targets) {
+      const res = await keywordApi.remove(request, admin, k.keywordId);
+      if (res.status === 204) deleted.push(k.keyword);
+    }
+  }
+  return deleted;
+}
+
+/** TS-018 §1.1 方案 P1（單價 500、CAT） */
+export const P1_PLAN: SetupPlan = {
+  key: 'p1',
+  title: '到府貓咪照護',
+  unitPrice: 500,
+  petTypes: ['CAT'],
+  active: true
+};
+
+/**
+ * TS-018 §1.1 `U`：OWNER + SITTER；FREE、PENDING_REVIEW、P1；SITTER token 備檔「雙角色保母」不公開；
+ * 之後訂閱 D-1 鎖定；以 switch-role 分別取得 currentRole=OWNER / SITTER 的 token。
+ */
+export async function provisionDualRoleU(
+  request: APIRequestContext,
+  runId: string
+): Promise<{ owner: TestAccount; sitter: TestAccount; userId: string }> {
+  const u = await provisionProfileSitter(request, {
+    runId,
+    alias: 'u-dual',
+    roles: ['OWNER', 'SITTER'],
+    setup: {
+      tier: 'FREE',
+      kycStatus: 'PENDING_REVIEW',
+      subscriptionExpiresAt: daysFromNow(30),
+      plans: [P1_PLAN]
+    },
+    profile: { ...STANDARD_PROFILE, displayName: '雙角色保母' }
+  });
+  await sitterSetup(request, { userId: u.account.userId, subscriptionExpiresAt: daysFromNow(-1) });
+  const owner = await switchRole(request, u.account, 'OWNER');
+  const sitter = await switchRole(request, owner, 'SITTER');
+  return { owner, sitter, userId: u.account.userId };
+}

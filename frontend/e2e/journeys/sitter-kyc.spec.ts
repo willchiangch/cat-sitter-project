@@ -816,8 +816,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       dualPage,
       async () => {
         await dualPage.goto('/demo');
-        // btn-role-toggle 是「切換為飼主」；「切換為保母」鈕無 testid，以 role + 名稱選取（見回報）
-        await dualPage.getByRole('button', { name: '切換為保母' }).click();
+        await dualPage.getByTestId('btn-role-switch-sitter').click();
         await expect(dualPage.getByTestId('sitter-kyc-banner')).toHaveText(BANNER_UNVERIFIED);
         const [call] = await expectCalls(switchCalls, 1, 'switch-role');
         expect(call.requestBody).toEqual({ targetRole: 'SITTER' });
