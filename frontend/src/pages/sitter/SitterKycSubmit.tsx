@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
 import KycStatusBadge from '../../components/ui/KycStatusBadge';
-import KycDocuments from '../../components/kyc/KycDocuments';
+import KycDocuments, { DOCUMENTS_CARD_PADDING } from '../../components/kyc/KycDocuments';
 import { LoadingBlock, PageContainer, SectionCard } from '../../components/orders/common';
 import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
 import { KYC_QUERY_ROOT, useSitterKycMeQuery, useSitterKycSummaryQuery } from '../../hooks/useKyc';
@@ -213,9 +213,10 @@ const SitterKycSubmit: React.FC = () => {
       )}
 
       {latest?.files && (
-        <SectionCard title="已提交的證件">
+        <section className="card-layered stack" style={{ padding: DOCUMENTS_CARD_PADDING }}>
+          <h3 className="section-title">已提交的證件</h3>
           <KycDocuments files={latest.files} prefix="sitter-kyc" />
-        </SectionCard>
+        </section>
       )}
 
       {showForm && (

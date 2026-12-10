@@ -122,7 +122,8 @@ const BookingSitterCard: React.FC<{ sitterId: string; canFavorite: boolean }> = 
       style={{ padding: '1.25rem' }}
       data-testid="public-booking-sitter-header"
     >
-      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', minWidth: 0 }}>
+      {/* 頭像與愛心同列、名稱獨佔下一列（長名稱不被頭像擠成多行，驗收 N14 / K7） */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
         {profile.avatarUrl ? (
           <img
             src={profile.avatarUrl}
@@ -160,7 +161,13 @@ const BookingSitterCard: React.FC<{ sitterId: string; canFavorite: boolean }> = 
         )}
         {profile.displayName && (
           <h2
-            style={{ margin: 0, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+            style={{
+              margin: 0,
+              order: 3,
+              flexBasis: '100%',
+              minWidth: 0,
+              overflowWrap: 'anywhere'
+            }}
             data-testid="public-booking-sitter-name"
           >
             {profile.displayName}

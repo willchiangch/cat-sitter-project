@@ -247,7 +247,7 @@ const AdminForbiddenKeywords: React.FC = () => {
               style={{ whiteSpace: 'nowrap' }}
               data-testid="admin-keyword-page-label"
             >
-              第 {page + 1} 頁
+              第 {page + 1} / {Math.max(1, Math.ceil(data.totalElements / data.size))} 頁
             </span>
             <Button
               type="button"

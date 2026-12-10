@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
 import KycStatusBadge from '../../components/ui/KycStatusBadge';
-import KycDocuments from '../../components/kyc/KycDocuments';
+import KycDocuments, { DOCUMENTS_CARD_PADDING } from '../../components/kyc/KycDocuments';
 import {
   CountedTextArea,
   KV,
@@ -269,9 +269,10 @@ const AdminKycDetail: React.FC<{ sitterId: string }> = ({ sitterId }) => {
           </SectionCard>
 
           {latest?.files && (
-            <SectionCard title="證件">
+            <section className="card-layered stack" style={{ padding: DOCUMENTS_CARD_PADDING }}>
+              <h3 className="section-title">證件</h3>
               <KycDocuments files={latest.files} prefix="admin-kyc-sitter" />
-            </SectionCard>
+            </section>
           )}
 
           {detail.kycStatus === 'PENDING_REVIEW' && recordId && latest?.status === 'PENDING' && (

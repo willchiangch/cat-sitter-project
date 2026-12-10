@@ -1,6 +1,9 @@
 import React from 'react';
 import type { KycFileLink, KycLatestRecord } from '../../api/kycApi';
 
+/** 證件卡片自身內距縮小，讓證件照更寬（頁面容器內距不動，SD-FRONTEND-SPEC §2.4 N17） */
+export const DOCUMENTS_CARD_PADDING = '1rem 0.5rem';
+
 const PARTS = [
   { key: 'idCardFront', slug: 'id-card-front', label: '身分證正面' },
   { key: 'selfie', slug: 'selfie', label: '半身自拍照' }
@@ -21,7 +24,8 @@ const KycDocuments: React.FC<{ files: NonNullable<KycLatestRecord['files']>; pre
   <div
     style={{
       display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))',
+      // 單欄：390px 殼內證件照仍需 > 250px 寬才看得清楚（ui 驗收 U1、SD-FRONTEND-SPEC §2.4 N17）
+      gridTemplateColumns: 'minmax(0, 1fr)',
       gap: '0.75rem'
     }}
   >

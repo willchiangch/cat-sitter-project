@@ -31,7 +31,7 @@ const AdminKycList: React.FC = () => {
     <PageContainer testId="admin-kyc-pending-page">
       <h2 style={{ margin: 0 }}>實名認證審核</h2>
 
-      <SectionCard title="待審核申請">
+      <SectionCard title="待審核申請" testId="admin-kyc-pending-card">
         {query.isLoading ? (
           <LoadingBlock />
         ) : query.error ? (
@@ -99,7 +99,7 @@ const AdminKycList: React.FC = () => {
               上一頁
             </Button>
             <span className="muted" style={{ whiteSpace: 'nowrap' }}>
-              第 {page + 1} 頁
+              第 {page + 1} / {Math.max(1, Math.ceil(data.totalElements / data.size))} 頁
             </span>
             <Button
               type="button"
@@ -114,7 +114,7 @@ const AdminKycList: React.FC = () => {
         )}
       </SectionCard>
 
-      <SectionCard title="以保母 ID 查詢（停權 / 解除停權）">
+      <SectionCard title="以保母 ID 查詢（停權 / 解除停權）" testId="admin-kyc-lookup-card">
         <form
           className="stack"
           onSubmit={(e) => {
