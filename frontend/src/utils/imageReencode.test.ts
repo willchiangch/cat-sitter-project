@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AVATAR_MAX_BYTES,
+  AVATAR_OPTIONS,
   CARE_LOG_PHOTO_OPTIONS,
   ImageDecodeError,
   ImageTooLargeError,
   MAX_CANVAS_LONG_EDGE,
   extensionOf,
+  reencodeAvatarFile,
   reencodeImage,
   reencodeImageFile,
   sha256Hex
@@ -280,6 +283,81 @@ describe('reencodeImageFile', () => {
     expect(await reencodeImageFile(video)).toBe(video);
     expect(await reencodeImageFile(heic)).toBe(heic);
     expect(cib).not.toHaveBeenCalled();
+  });
+});
+
+describe('reencodeAvatarFile（SD-FRONTEND-SPEC §2.7、SD-SUPPLY §9.2：JPEG 0.9、長邊 ≤ 1024、白底）', () => {
+  /** 頭像需要 fillStyle / fillRect：在共用 mock 上補一個記錄繪製順序的 context */
+  const setupAvatarCanvas = (sizes: number[] = [JPEG_NO_EXIF.length]) => {
+    setupCanvas(sizes);
+    const calls: string[] = [];
+    const ctx = {
+      fillStyle: '',
+      fillRect: vi.fn((...args: number[]) => calls.push(`fillRect:${ctx.fillStyle}:${args}`)),
+      drawImage: vi.fn(() => calls.push('drawImage'))
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement
+    ) {
+      mock.canvas = this;
+      return ctx as unknown as CanvasRenderingContext2D;
+    } as unknown as HTMLCanvasElement['getContext']);
+    return { ctx, calls };
+  };
+
+  it('PNG（可能含透明）→ 先白底填滿再繪製，輸出 JPEG 品質 0.9、檔名 .jpg、長邊縮到 1024', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(2048, 1536)));
+    const { calls } = setupAvatarCanvas();
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'me.PNG', {
+      type: 'image/png'
+    });
+    const out = await reencodeAvatarFile(png);
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([1024, 768]);
+    expect(calls).toEqual(['fillRect:#ffffff:0,0,1024,768', 'drawImage']);
+    expect(mock.toBlobCalls).toEqual([{ type: 'image/jpeg', quality: 0.9 }]);
+    expect(out.type).toBe('image/jpeg');
+    expect(out.name).toBe('me.jpg');
+    expect(hasExifApp1(new Uint8Array(await out.arrayBuffer()))).toBe(false);
+  });
+
+  it('JPEG 直拍 3000×4000 → 768×1024；小圖不放大', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(3000, 4000)));
+    setupAvatarCanvas();
+    await reencodeAvatarFile(new File([JPEG_WITH_EXIF], 'a.jpg', { type: 'image/jpeg' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([768, 1024]);
+
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(400, 300)));
+    await reencodeAvatarFile(new File([JPEG_WITH_EXIF], 'b.jpg', { type: 'image/jpeg' }));
+    expect([mock.canvas!.width, mock.canvas!.height]).toEqual([400, 300]);
+  });
+
+  it('不論宣告型別（未知 / WebP）一律輸出 JPEG', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(10, 10)));
+    setupAvatarCanvas();
+    const out = await reencodeAvatarFile(new File([JPEG_WITH_EXIF], 'x', { type: '' }));
+    expect(out.type).toBe('image/jpeg');
+    expect(out.name).toBe('x.jpg');
+  });
+
+  it('重編碼後恰 2,097,152 bytes 可送；2,097,153 → ImageTooLargeError（不送出）', async () => {
+    expect(AVATAR_OPTIONS).toMatchObject({
+      maxLongEdge: 1024,
+      mimeType: 'image/jpeg',
+      qualities: [0.9],
+      maxBytes: AVATAR_MAX_BYTES,
+      background: '#ffffff'
+    });
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap(10, 10)));
+    setupAvatarCanvas([AVATAR_MAX_BYTES]);
+    const ok = await reencodeAvatarFile(
+      new File([JPEG_WITH_EXIF], 'a.jpg', { type: 'image/jpeg' })
+    );
+    expect(ok.size).toBe(2_097_152);
+
+    setupAvatarCanvas([AVATAR_MAX_BYTES + 1]);
+    await expect(
+      reencodeAvatarFile(new File([JPEG_WITH_EXIF], 'a.jpg', { type: 'image/jpeg' }))
+    ).rejects.toBeInstanceOf(ImageTooLargeError);
   });
 });
 

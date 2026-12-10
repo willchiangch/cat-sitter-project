@@ -35,8 +35,12 @@ export interface ReencodeOptions {
   mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   /** 依序嘗試的品質；未指定 = [0.92]（PNG 忽略） */
   qualities?: number[];
-  /** 位元組上限：所有品質都 ≥ 上限 → ImageTooLargeError */
+  /** 位元組上限：所有品質都 ≥ 上限 → ImageTooLargeError（`maxBytesInclusive` 時為 > 上限） */
   maxBytes?: number;
+  /** true：`size <= maxBytes` 即採用（KYC / 頭像的上限含等於）；預設 `size < maxBytes` */
+  maxBytesInclusive?: boolean;
+  /** 先以此顏色填滿 canvas 再繪製（透明區域變為該底色；頭像白底，SD-SUPPLY §9.2） */
+  background?: string;
 }
 
 const decode = async (file: Blob): Promise<ImageBitmap | HTMLImageElement> => {
@@ -93,6 +97,10 @@ export const reencodeImage = async (file: Blob, options: ReencodeOptions = {}): 
   canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new ImageDecodeError();
+  if (options.background) {
+    ctx.fillStyle = options.background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   if ('close' in source) source.close();
 
@@ -106,7 +114,12 @@ export const reencodeImage = async (file: Blob, options: ReencodeOptions = {}): 
       i--;
       continue;
     }
-    if (options.maxBytes === undefined || blob.size < options.maxBytes) return blob;
+    if (
+      options.maxBytes === undefined ||
+      blob.size < options.maxBytes ||
+      (options.maxBytesInclusive && blob.size === options.maxBytes)
+    )
+      return blob;
   }
   throw new ImageTooLargeError();
 };
@@ -117,6 +130,29 @@ export const CARE_LOG_PHOTO_OPTIONS: ReencodeOptions = {
   mimeType: 'image/webp',
   qualities: [0.9, 0.8, 0.7, 0.6, 0.5],
   maxBytes: 1_048_576
+};
+
+/** 頭像上傳上限（SD-SUPPLY §6.3 SP3：2,097,152 bytes） */
+export const AVATAR_MAX_BYTES = 2_097_152;
+
+/**
+ * 保母頭像規格（SD-FRONTEND-SPEC §2.7、SD-SUPPLY §9.2，使用者 2026-12-07 決定）：不論原檔 JPEG / PNG
+ * 一律輸出 JPEG 品質 0.9、長邊 ≤ 1024 px，透明區域以白底填滿（不適用「維持原格式」）。
+ */
+export const AVATAR_OPTIONS: ReencodeOptions = {
+  maxLongEdge: 1024,
+  mimeType: 'image/jpeg',
+  qualities: [0.9],
+  maxBytes: AVATAR_MAX_BYTES,
+  maxBytesInclusive: true,
+  background: '#ffffff'
+};
+
+/** 頭像重新編碼為 JPEG File（重編碼後超過 2 MB → ImageTooLargeError） */
+export const reencodeAvatarFile = async (file: File): Promise<File> => {
+  const blob = await reencodeImage(file, AVATAR_OPTIONS);
+  const base = file.name.replace(/\.[^.]+$/, '') || 'avatar';
+  return new File([blob], `${base}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
 };
 
 export const sha256Hex = async (blob: Blob): Promise<string> => {
