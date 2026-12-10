@@ -229,7 +229,7 @@
 | KY-42 | AC-3.2（只回最新一筆）；BR-18 | admin | admin `K4` S-rej（R0 已被 R1 取代）；開 `/admin/kyc/sitters/{S-rej}` | `admin-kyc-sitter-submitted-at` = R1 提交時間（Asia/Taipei）；兩張圖已載入；無 `admin-kyc-sitter-reject-reason`；頁面不含「照片模糊」 | 回應 `latestRecord.recordId=R1`；回應 JSON 字串不含 R0 的 `recordId`、不含「照片模糊」、不含 `KT1` R0 的任一物件鍵 | 截圖 + API JSON |
 | KY-43 | AC-3.3；BR-12；EX-2；EX-3 | S-png、owner-Z | S-png 呼叫 `GET /api/sitter/kyc/me?sitterId={S-new}&recordId={R-new}`；S-png 以 `K4` 查 S-new；S-png 以 `K5` 核准 R-new；owner-Z `K2` | — | 第一個 200，`latestRecord.recordId` = S-png 自己的紀錄、網址物件鍵屬 S-png（= `KT1(S-png)` 的 `objectKeys`），不含 R-new；`K4`、`K5` 皆 403 `ROLE_MISMATCH`；owner-Z 403 `ROLE_MISMATCH`；三個拒絕回應不含網址；`KT1(S-new)` 狀態、`audits` 不變 | API JSON |
 | KY-44 | AC-3.4；§3；EX-1；EX-2；EX-5 | S-ver、owner-Z、匿名、admin | S-ver、owner-Z 各呼叫 `K3`、`K4`（S-new）、`K5`（R-new）、`K6`（R-new，原因「x」）、`K7`（S-ap，原因「x」）、`K8`（S-sm，原因「x」）；無 token 呼叫同 6 支；admin `K5`、`K6` 帶隨機 UUID `recordId`，`K4`、`K7`、`K8` 帶隨機 UUID `sitterId`，`K4` 帶 owner-Z 的 userId | — | S-ver、owner-Z：403 `ROLE_MISMATCH` ×12；無 token：401 `UNAUTHENTICATED` ×6；admin：404 `NOT_FOUND` ×6；所有被拒對象的 `KT1` 不變 | API JSON |
-| KY-45 | BR-12（300 秒有效期，`test.slow()`，見 §5 #2） | S-new | `K2` 取網址後立即 GET；等 305 秒再 GET 同一網址 | — | 立即 200；305 秒後 400 或 403（GCS 過期），body 不含原檔 | API JSON |
+| KY-45 | BR-12（300 秒有效期，獨立 describe、`test.setTimeout(420_000)`、retries 0，見 §5 #2） | S-new | `K2` 取網址後立即 GET；等 305 秒再 GET 同一網址 | — | 立即 200；305 秒後 400 或 403（GCS 過期），body 不含原檔 | API JSON |
 
 ### 2.4 證件保存與刪除（`journeys/sitter-kyc-retention.spec.ts`）
 
@@ -364,7 +364,7 @@
 | # | 項目 | 影響 | 建議 |
 |---|------|------|------|
 | 1 | 正式站 `K3` 待審清單含其他 run 與真實資料 | KY-20 無法斷言「只列 A、B」與空清單 | 已改為相對順序 + mock（KYU-10、KYU-11） |
-| 2 | KY-45 需等 305 秒 | CI 時間 | e2e-author 以 `test.slow()` 放獨立 test；如不可接受改列手動驗證 |
+| 2 | KY-45 需等 305 秒 | CI 時間 | 獨立 describe（`test.describe.configure({ retries: 0 })`，不受 CI retries=2 影響）、`test.setTimeout(420_000)`（專案預設 timeout 30 秒，`test.slow()` 只有 90 秒，不夠 provision + 330 秒輪詢）；如不可接受改列手動驗證 |
 | 3 | KY-07、KY-38、KY-39 的「同時」在正式站未必真正交錯 | 只驗不變式 | 交錯路徑由 §4 後端整合測試確定性驗證；e2e-author 可重複 3 次 |
 | 4 | `sitter-setup` 仍接受 `kycStatus=PENDING_REVIEW` / `REJECTED` 但不建紀錄（SD-TRUST 決策 13，未採本 TS Q-5 建議） | 這類保母 `K2` / `K4` 無 `latestRecord`、`K3` 不列、`K5` / `K6` 無目標 | 本 TS 一律以真實 `K1` / `K6` 造這兩種狀態；不改 |
 | 5 | 方案新增端點屬 PRD-003 / SD-003 現行版（尚未重建） | KY-14 依現行 `POST /api/sitter/plans` | PRD-003 重建後若路徑改變，KY-14 跟著改 |
@@ -424,12 +424,13 @@
 | 2026-10-26 | 舊版 fix-batch13 K10 | KYC 駁回 / 停權說明標題低對比；改深色字並將錯誤字改 `--color-error`；迴歸 `ui-layout-contrast.spec.ts` K10 | 見 git 歷史 |
 | 2026-10-26 | 舊版 fix-batch14 L2 | KYC 詳情「返回待審清單」是未定義樣式的原生按鈕；改 `Button variant="secondary"`；迴歸 `ui-layout-contrast.spec.ts` L2 | 見 git 歷史 |
 
-> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：§2.1–§2.3 前置 `S-ap` 的 `emailPreferences` 帶 `ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked`，`sitter-setup` 400 `field=body`（helper 常數拿掉 `ACCOUNT_AUTH`；後端 catch 補 WARN log 印 SQLSTATE 與約束名；迴歸 `InternalTestDataErrorFormatIntegrationTest.setupErrors`）。
+> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：§2.1–§2.3 前置 `S-ap` 的 `emailPreferences` 帶 `ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked`，`sitter-setup` 400 `field=body`（helper 常數拿掉 `ACCOUNT_AUTH`；後端 catch 補 WARN log 印 SQLSTATE 與約束名；迴歸 `InternalTestDataErrorFormatIntegrationTest.setupErrors`）。KY-45 用 `test.slow()` 只得 90 秒，必定在 330 秒輪詢前 timeout，改 `test.setTimeout(420_000)` 並單獨 retries 0。
 
 ## 7. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-11 | KY-45、§5 #2 改為獨立 describe、`test.setTimeout(420_000)`、retries 0；§6 補 KY-45 timeout 說明。狀態維持 Approved | 正式站 E2E KY-45 90 秒 timeout |
 | 2026-12-11 | §0.3、§1.1 `S-ap` / `S-sm`、§5 #6 明列可關閉類別 4 類，註明 `ACCOUNT_AUTH` 受 DB 約束鎖定不可關；§6 補正式站首跑測試端 bug 說明。狀態維持 Approved | 正式站 E2E `sitter-setup` 400（`chk_pref_account_auth_locked`） |
 | 2026-12-10 | 自動化：`journeys/sitter-kyc.spec.ts`（KY-01 ~ KY-45）、`journeys/sitter-kyc-retention.spec.ts`（KY-50 ~ KY-55）、`sitter-kyc-ui.spec.ts`（KYU-01 ~ KYU-15）；§1.4 fixture 改於執行時產生（`e2e/support/imageFixtures.ts`），不放 `frontend/e2e/fixtures/kyc/` | /e2e-write |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
