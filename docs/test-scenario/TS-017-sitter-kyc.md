@@ -6,8 +6,8 @@
 | 對應 PRD | PRD-017（Approved 2026-12-07）；前置資料與跨卡斷言另用到 PRD-005（E31 `bookability`、送單 403）、PRD-006（停權時報價 403）、PRD-008（停權不擋開始行程）、PRD-018（公開 / 隱藏設定）、PRD-003（AC-1.7 儲存方案）、PRD-001（角色切換）、PRD-014（通知偏好）、PRD-000（AC-3.7 帳號註銷，PRD-000 仍 Draft） |
 | 對應 SD | SD-TRUST（Approved 2026-12-10：K1–K9、KT1–KT3、KC1–KC2、§9 testid、§10.3 佔位符對照、§10.4 待釐清答覆）；SD-SUPPLY（Approved 2026-12-10：SP1、SP5）；SD-ORDER E1、E2、E3、E6、E31、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）、C11（`?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布）；SD-FULFILL F1、F2、F3、FT1；SD-003（現行 `POST /api/sitter/plans`）；SD-001（`POST /api/auth/switch-role`）；SD-014 §4.1 站內通知清單（SD-NOTIFY 重建後以其契約為準）；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端）：提交、審核、停權、權限、冪等、併發、證件存取、排程刪除（§2.1–§2.4）；模組（mock 後端，`assertNoUnmockedApi`）：只驗單一畫面文案與前端錯誤處理（§2.5）；故障注入與秒級邊界由後端整合測試覆蓋（§4） |
-| 自動化路徑 | `frontend/e2e/journeys/sitter-kyc.spec.ts`（§2.1–§2.3）；`frontend/e2e/journeys/sitter-kyc-retention.spec.ts`（§2.4）；`frontend/e2e/sitter-kyc-ui.spec.ts`（§2.5，mock） |
-| 自動化狀態 | ✅ 已自動化（2026-12-10；mock spec 本機綠燈，journey spec 待 e2e-runner 對正式站執行） |
+| 自動化路徑 | `frontend/e2e/journeys/sitter-kyc.spec.ts`（§2.1、§2.2、§2.3 各一個獨立 test，KY-45 獨立 describe）；`frontend/e2e/journeys/sitter-kyc-retention.spec.ts`（§2.4）；`frontend/e2e/sitter-kyc-ui.spec.ts`（§2.5，mock） |
+| 自動化狀態 | ✅ 已自動化（2026-12-10；2026-12-11 §2.1–§2.3 拆為 3 個獨立 test；mock spec 本機綠燈，journey spec 待 e2e-runner 對正式站執行） |
 
 > 取代舊版 TS-017（依舊 AC-1 ~ AC-6、`gated` / `isOpen` / 「保母休息中」斷言，PRD-017 §9.1 X-6）。TS 只依 PRD-017、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**。
 > PRD-017 卡首規定以「AC-x.y-情境 n」逐列對應，本 TS 的 AC 欄照此寫法。
@@ -194,7 +194,7 @@
 | KY-13 | §3 判斷順序（CQ-70、CQ-83） | owner-Z、S-noprof、S-new | owner-Z 不帶 key 呼叫 `K1`；S-noprof 不附檔、不帶 key 呼叫 `K1`；S-new（`PENDING_REVIEW`）只附 `idCardFront`（新 key）；S-new 以新 key 送 `html-as-jpg` + `png-ok` | — | 依序 403 `ROLE_MISMATCH`（先於 400）；404 `NOT_FOUND`（先於 400）；400 `VALIDATION_FAILED`、`field=selfie`（先於 409）；409 `KYC_STATE_CONFLICT`、`currentStatus=PENDING_REVIEW`（先於 422）；S-new `KT1` `records` 仍 1 筆 | API JSON |
 | KY-14 | AC-1.7-情境 1；BR-15；BR-22 | S-dual | 以 OWNER 身分登入，點 `btn-role-toggle` 切到保母；點 `sitter-kyc-banner`；回保母端以 `POST /api/sitter/plans` 新增 1 個合法方案（標題「到府餵食」、單價 500、CAT）；另以 S-dual 的 SITTER token 呼叫舊端點 `PUT /api/sitter/kyc/open`、`GET /api/sitter/kyc/open`、`GET /api/sitter/kyc/status`、`POST /api/sitter/kyc` | 切換後顯示保母端，`sitter-kyc-banner`「尚未完成實名認證，完成後才能接受預約」；點擊後 URL = `/sitter/kyc`、`sitter-kyc-status-badge`「未認證」 | 頁面發出的 `POST /api/auth/switch-role`（`targetRole=SITTER`）200；`POST /api/sitter/plans` 2xx，再以 `GET /api/sitter/plans` 讀方案清單含「到府餵食」；4 支舊端點皆 404 `NOT_FOUND`（SD-TRUST §6.2、§10.4 Q-8） | 截圖 ×2 + API JSON |
 | KY-15 | AC-1.8；§3；BR-17；EX-1；EX-2；EX-4 | owner-Z、admin、匿名、S-noprof、S-lock | owner-Z、admin 各呼叫 `K1`（合法兩檔、新 key）、`K2`、`K9`；無 token 呼叫 `K1`、`K2`、`K9`；S-noprof 呼叫 `K1`（合法）、`K2`、`K9`；S-lock 以 `SUBMIT` 提交 | — | owner-Z、admin：皆 403 `ROLE_MISMATCH`（6 次）；無 token：401 `UNAUTHENTICATED` ×3；S-noprof：404 `NOT_FOUND` ×3，`KT1(S-noprof)` `profileExists=false`；以上拒絕回應皆不含網址；S-lock 201、`kycStatus=PENDING_REVIEW` | API JSON |
-| KY-16 | BR-2（PRD-005 對應） | 匿名、owner-X | 對 S-nokey（`UNVERIFIED`）、S-new（`PENDING_REVIEW`）、S-rj 退件後（KY-24 之後執行，`REJECTED`）各呼叫 E31（無 token）；owner-X 對 S-new 以標準請求 E1 | — | E31 三者皆 `bookability=NOT_VERIFIED`；E1 403 `SITTER_NOT_BOOKABLE`、`reason=NOT_VERIFIED`，E3 無新訂單 | API JSON |
+| KY-16 | BR-2（PRD-005 對應） | 匿名、owner-X | 對 S-nokey（`UNVERIFIED`）、S-new（`PENDING_REVIEW`）、S-rj 退件後（`REJECTED`；§2.1 test 內以 API `SUBMIT(S-rj)` + `REJECT(S-rj, RR)` 自建，RR 同 KY-24，見 §5 #8）各呼叫 E31（無 token）；owner-X 對 S-new 以標準請求 E1 | — | E31 三者皆 `bookability=NOT_VERIFIED`；E1 403 `SITTER_NOT_BOOKABLE`、`reason=NOT_VERIFIED`，E3 無新訂單 | API JSON |
 
 ### 2.2 子模組 2：ADMIN 審核與停權（`journeys/sitter-kyc.spec.ts`）
 
@@ -370,6 +370,7 @@
 | 5 | 方案新增端點屬 PRD-003 / SD-003 現行版（尚未重建） | KY-14 依現行 `POST /api/sitter/plans` | PRD-003 重建後若路徑改變，KY-14 跟著改 |
 | 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 現行實作已接受任意類別；可關閉類別 = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`，`ACCOUNT_AUTH` 受 DB 約束鎖定、不得帶 `false`（2026-12-11 正式站因此 400，見 §6） |
 | 7 | C11 `?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布（CQ-2 已決此項） | 未部署時 KY-21、KY-24、KY-33、KY-36 的 `emailStatus` 仍為 `PENDING` | 部署順序檢查：SD-TRUST 發布後才跑本 spec |
+| 8 | §2.1–§2.3 拆成 3 個互相獨立的 test（不用 `describe.serial`，retry 只重跑失敗的子模組），各自 provision 只用到的 §1.1 帳號 | 原本跨子模組共用的紀錄改在用到的 test 內自建：KY-16 的 S-rj 退件（API `SUBMIT` + `REJECT(S-rj, RR)`）；KY-26、KY-42 的 S-rej R0 / R1（API 版 KY-08：`SUBMIT` → `REJECT("  照片模糊  ")` → 以 `jpg-ok2` / `png-ok2` 再 `SUBMIT`）；KY-27、KY-28 的 S-new `PENDING_REVIEW`（`SUBMIT`）；KY-40、KY-43 的 S-png 紀錄（API 版 KY-11）；KY-41 的 BYTES-F / BYTES-S 由 §2.3 test 重走 KY-02 的畫面上傳並攔截 K1 原文（仍不與 fixture 比對）；KY-44 的 S-ap、S-sm 不需紀錄，以 `sitter-setup` 造 `VERIFIED` / `SUSPENDED`（權限失守時 K7 / K8 會成功轉移，「資料不變」有鑑別力） | timeout 依 deploy run 48778043515 實測各步驟耗時取約 2 倍：§2.1 480 秒、§2.2 780 秒、§2.3 240 秒（估算依據寫在 spec 註解） |
 
 ### 5.1 佔位符與待釐清事項的定案（SD-TRUST §10.3、§10.4；SD-SUPPLY §10.3）
 
@@ -424,12 +425,13 @@
 | 2026-10-26 | 舊版 fix-batch13 K10 | KYC 駁回 / 停權說明標題低對比；改深色字並將錯誤字改 `--color-error`；迴歸 `ui-layout-contrast.spec.ts` K10 | 見 git 歷史 |
 | 2026-10-26 | 舊版 fix-batch14 L2 | KYC 詳情「返回待審清單」是未定義樣式的原生按鈕；改 `Button variant="secondary"`；迴歸 `ui-layout-contrast.spec.ts` L2 | 見 git 歷史 |
 
-> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：§2.1–§2.3 前置 `S-ap` 的 `emailPreferences` 帶 `ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked`，`sitter-setup` 400 `field=body`（helper 常數拿掉 `ACCOUNT_AUTH`；後端 catch 補 WARN log 印 SQLSTATE 與約束名；迴歸 `InternalTestDataErrorFormatIntegrationTest.setupErrors`）。KY-45 用 `test.slow()` 只得 90 秒，必定在 330 秒輪詢前 timeout，改 `test.setTimeout(420_000)` 並單獨 retries 0。 KY-02 攔截 K1 原文同因（推測，前置修好前未跑到）：另 `trackRawRequests` 原以 `page.on('request')` 讀 `postDataBuffer()`，Chromium 對含 File / Blob 的 FormData 不帶 body（回 null），改以 `page.route` 攔截讀 body 後 `fallback()`。
+> 2026-12-11 正式站首跑（deploy run 48577800184）失敗均為測試端 bug，非產品 bug，不列入上表：§2.1–§2.3 前置 `S-ap` 的 `emailPreferences` 帶 `ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked`，`sitter-setup` 400 `field=body`（helper 常數拿掉 `ACCOUNT_AUTH`；後端 catch 補 WARN log 印 SQLSTATE 與約束名；迴歸 `InternalTestDataErrorFormatIntegrationTest.setupErrors`）。KY-45 用 `test.slow()` 只得 90 秒，必定在 330 秒輪詢前 timeout，改 `test.setTimeout(420_000)` 並單獨 retries 0。 KY-02 攔截 K1 原文同因（推測，前置修好前未跑到）：另 `trackRawRequests` 原以 `page.on('request')` 讀 `postDataBuffer()`，Chromium 對含 File / Blob 的 FormData 不帶 body（回 null），改以 `page.route` 攔截讀 body 後 `fallback()`。 KY-20（deploy run 48778043515 前兩次各卡到 20 分鐘 timeout）：正式站待審只有一頁時清單不渲染分頁列，spec 收尾讀分頁標籤的 `textContent()` 在專案未設 `actionTimeout` 下無限等待；另換頁時清單先回到載入中，舊 `nextPage` 只等「標籤 ≠ 舊值」，載入中讀到 0 列會連按兩次而跳過一頁。改為先看分頁列是否存在、換頁後等標籤 = 下一頁且列已渲染、按下一頁前先 `toBeEnabled`（10 秒內失敗不卡住）；仍以 `admin-kyc-pending-btn-next-page` 逐頁翻，K3 推算的頁碼只記為證據。
 
 ## 7. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-11 | 自動化：`journeys/sitter-kyc.spec.ts` §2.1–§2.3 由 1 個 test 拆為 3 個獨立 test（§2.1 KY-01 ~ KY-16、§2.2 KY-20 ~ KY-39、§2.3 KY-40 ~ KY-44），跨子模組資料改在各 test 內自建；KY-16 操作欄改註明 S-rj 退件於 §2.1 test 內自建；新增 §5 #8；§6 補 KY-20 翻頁卡住的測試端 bug。KY 編號、斷言、證據不變。狀態維持 Approved | 正式站 E2E KY-20 卡 20 分鐘 timeout，單一 test retry 整段重跑多花約 40 分鐘 |
 | 2026-12-11 | §6 補 KY-02 原文擷取的測試端 bug 說明（`trackRawRequests` 改 `page.route`）。狀態維持 Approved | 正式站 E2E PE-18 同 helper 失敗，KY-02 同因 |
 | 2026-12-11 | KY-45、§5 #2 改為獨立 describe、`test.setTimeout(420_000)`、retries 0；§6 補 KY-45 timeout 說明。狀態維持 Approved | 正式站 E2E KY-45 90 秒 timeout |
 | 2026-12-11 | §0.3、§1.1 `S-ap` / `S-sm`、§5 #6 明列可關閉類別 4 類，註明 `ACCOUNT_AUTH` 受 DB 約束鎖定不可關；§6 補正式站首跑測試端 bug 說明。狀態維持 Approved | 正式站 E2E `sitter-setup` 400（`chk_pref_account_auth_locked`） |
