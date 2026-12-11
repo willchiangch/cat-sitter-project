@@ -28,6 +28,10 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL || 'http://localhost:5173',
 
+    // 單一 action（click / fill / textContent 等）上限：避免元素不存在時一路等到 test timeout
+    // （deploy run 48778043515 KY-20 卡 919 秒）。goto 走 navigationTimeout，不受影響。
+    actionTimeout: 15_000,
+
     // 僅開啟截圖與 Trace，關閉錄影。
     // 注意：這個設定只會在測試結束時截 `page` fixture 一張；逐步驟證據由 e2e/support/evidence.ts 的 step()/snap() 負責
     screenshot: { mode: 'on', fullPage: true },

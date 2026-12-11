@@ -1090,7 +1090,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       .getByTestId('admin-kyc-pending-card')
       .getByText(/^第 \d+ \/ \d+ 頁$/);
     // 待審只有一頁時清單不渲染分頁列（AdminKycList：page > 0 || hasNext 才顯示）。不能直接 textContent()：
-    // 專案未設 actionTimeout，元素不存在會等到 test timeout（deploy run 48778043515 KY-20 卡 900 秒的原因）
+    // 舊版專案未設 actionTimeout，元素不存在會等到 test timeout（deploy run 48778043515 KY-20 卡 900 秒的原因；現已設 15 秒）
     const currentPage = async () => {
       if ((await pageLabel.count()) === 0) return { current: 1, total: 1 };
       const m = /^第 (\d+) \/ (\d+) 頁$/.exec((await pageLabel.textContent()) ?? '');
