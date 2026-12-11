@@ -801,7 +801,8 @@ async function send<T>(
   const res = await request.fetch(url, {
     method,
     headers,
-    ...(opts.multipart ? { multipart: opts.multipart } : {}),
+    // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
+    ...(opts.multipart ? { multipart: opts.multipart, timeout: 120_000 } : {}),
     ...(opts.data !== undefined ? { data: opts.data } : {})
   });
   const text = await res.text();
