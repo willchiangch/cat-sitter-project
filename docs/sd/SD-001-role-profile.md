@@ -282,7 +282,7 @@ ALTER TABLE refresh_tokens ADD COLUMN active_role VARCHAR(50);
 - **Request Body**
 ```json
 {
-  "targetRole": "SITTER" // SITTER, OWNER
+  "targetRole": "SITTER" // SITTER, CLIENT（飼主身分用 CLIENT；傳 OWNER 會 400 INVALID_PARAMETER）
 }
 ```
 - **Response**

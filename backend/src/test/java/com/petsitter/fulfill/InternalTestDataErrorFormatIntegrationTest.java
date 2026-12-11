@@ -92,8 +92,18 @@ class InternalTestDataErrorFormatIntegrationTest extends FulfillIntegrationTestB
                 .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("questions[0].key"));
         td("sitter-setup", Map.of("userId", s.toString(), "emailPreferences", Map.of("NOT_A_CATEGORY", true)))
                 .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("body"));
+        // ACCOUNT_AUTH 受 chk_pref_account_auth_locked 鎖定：關掉 → 400 field=body，整筆 rollback（plans 不寫入）
+        td("sitter-setup", Map.of("userId", s.toString(), "plans", List.of(Map.of("key", "p1", "title", "餵食", "unitPrice", 500)),
+                "emailPreferences", Map.of("ORDER_AFFAIR", false, "ACCOUNT_AUTH", false)))
+                .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("body"));
         td("sitter-setup", "{\"userId\":\"not-a-uuid\"}").andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED"));
         org.assertj.core.api.Assertions.assertThat(count("SELECT count(*) FROM service_plans WHERE sitter_id = ?", s)).isZero();
+        org.assertj.core.api.Assertions.assertThat(count("SELECT count(*) FROM notification_preferences WHERE user_id = ?", s)).isZero();
+        // TS-017 S-ap / S-sm 的「所有可關閉類別」= 4 類（不含 ACCOUNT_AUTH）→ 200
+        td("sitter-setup", Map.of("userId", s.toString(), "emailPreferences", Map.of("ORDER_AFFAIR", false,
+                "SUBSCRIPTION_MAINTENANCE", false, "SERVICE_RECORD", false, "REFERRAL", false))).andExpect(status().isOk());
+        org.assertj.core.api.Assertions.assertThat(count(
+                "SELECT count(*) FROM notification_preferences WHERE user_id = ? AND enable_email = false", s)).isEqualTo(4);
 
         UUID o = provision();
         td("owner-setup", Map.of("userId", o.toString(), "pets", List.of(Map.of("name", "咪"))))

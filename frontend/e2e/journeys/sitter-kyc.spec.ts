@@ -341,7 +341,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
     const sNewPage = await openBrowserAs(browser, sNew);
     const sNewK2 = trackApiCalls(sNewPage, 'GET', '/api/sitter/kyc/me');
     const sNewK9 = trackApiCalls(sNewPage, 'GET', '/api/sitter/kyc/summary');
-    const sNewK1 = trackRawRequests(sNewPage, 'POST', K1_PATH);
+    const sNewK1 = await trackRawRequests(sNewPage, 'POST', K1_PATH);
     const newUi = sitterKycUi(sNewPage);
 
     await step(
@@ -1967,37 +1967,43 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
     await sNewPage.close();
   });
 
-  test('KY-45 簽名網址 300 秒有效（test.slow）', async ({ request }) => {
-    test.slow();
-    const runId = newRunId();
-    const sitter = await apiStep('KY-45 前置：provision 保母並 SUBMIT', async () => {
-      const s = await provisionSitter(request, runId, 's-exp', '過期網址保母', { tier: 'FREE' });
-      const sub = await kycSubmit(request, s.account);
-      return { account: s.account, recordId: sub.recordId };
-    });
-    const issued = await apiStep('KY-45 K2 取網址後立即 GET → 200', async () => {
-      const me = unwrap(await kycApi.me(request, sitter.account), 'K2');
-      const url = me.latestRecord!.files!.idCardFront.url;
-      const at = Date.now();
-      const got = await fetchSignedUrl(request, url);
-      expect(got.status).toBe(200);
-      return { url, at, sha: got.sha256, evidence: { url: redactUrl(url), status: got.status } };
-    });
-    await apiStep('KY-45 300 秒後同一網址 → 400 / 403（GCS 過期），不回原檔', async () => {
-      // 每 15 秒重試同一網址，直到 GCS 回非 200（上限 330 秒；TS §5 #2 接受 test.slow 的長等待）
-      const expired = await pollUntil(
-        async () => ({
-          ...(await fetchSignedUrl(request, issued.url)),
-          elapsedMs: Date.now() - issued.at
-        }),
-        (r) => r.status !== 200,
-        330_000,
-        15_000
-      );
-      expect([400, 403]).toContain(expired.status);
-      expect(expired.elapsedMs, '至少 300 秒內有效').toBeGreaterThanOrEqual(285_000);
-      expect(expired.sha256).not.toBe(issued.sha);
-      return { status: expired.status, elapsedSeconds: Math.round(expired.elapsedMs / 1000) };
+  // KY-45 單獨一個 describe：retries 0，避免 CI retries=2 時最壞 3 × 7 分鐘
+  test.describe('KY-45 簽名網址過期', () => {
+    test.describe.configure({ retries: 0 });
+
+    test('KY-45 簽名網址 300 秒有效（長等待）', async ({ request }) => {
+      // 專案預設 timeout 30 秒，test.slow() 只到 90 秒；provision + 330 秒 poll + 緩衝
+      test.setTimeout(420_000);
+      const runId = newRunId();
+      const sitter = await apiStep('KY-45 前置：provision 保母並 SUBMIT', async () => {
+        const s = await provisionSitter(request, runId, 's-exp', '過期網址保母', { tier: 'FREE' });
+        const sub = await kycSubmit(request, s.account);
+        return { account: s.account, recordId: sub.recordId };
+      });
+      const issued = await apiStep('KY-45 K2 取網址後立即 GET → 200', async () => {
+        const me = unwrap(await kycApi.me(request, sitter.account), 'K2');
+        const url = me.latestRecord!.files!.idCardFront.url;
+        const at = Date.now();
+        const got = await fetchSignedUrl(request, url);
+        expect(got.status).toBe(200);
+        return { url, at, sha: got.sha256, evidence: { url: redactUrl(url), status: got.status } };
+      });
+      await apiStep('KY-45 300 秒後同一網址 → 400 / 403（GCS 過期），不回原檔', async () => {
+        // 每 15 秒重試同一網址，直到 GCS 回非 200（上限 330 秒；TS §5 #2 接受的長等待）
+        const expired = await pollUntil(
+          async () => ({
+            ...(await fetchSignedUrl(request, issued.url)),
+            elapsedMs: Date.now() - issued.at
+          }),
+          (r) => r.status !== 200,
+          330_000,
+          15_000
+        );
+        expect([400, 403]).toContain(expired.status);
+        expect(expired.elapsedMs, '至少 300 秒內有效').toBeGreaterThanOrEqual(285_000);
+        expect(expired.sha256).not.toBe(issued.sha);
+        return { status: expired.status, elapsedSeconds: Math.round(expired.elapsedMs / 1000) };
+      });
     });
   });
 });
