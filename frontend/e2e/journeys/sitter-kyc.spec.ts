@@ -75,10 +75,12 @@ import {
 
 /**
  * TS-017（Approved 2026-12-10）§2.1–§2.3：保母提交與查看、ADMIN 審核與停權、證件存取安全。
- * 打真後端（CI = 正式站），帳號一律 `@e2e-journey.test`。§2.1–§2.3 步驟間大量共用帳號與紀錄
- * （KY-16 依 TS 於 KY-24 之後執行、KY-41 比對 KY-02 攔截的 bytes、KY-44 用 S-ap / S-sm），
- * 所以主線是一個 test；KY-45（等 305 秒）獨立一個 test。§2.4 在 sitter-kyc-retention.spec.ts。
- * 步驟標籤以 TS 步驟 ID（KY-NN）開頭。
+ * 打真後端（CI = 正式站），帳號一律 `@e2e-journey.test`。依 TS 子模組拆成 3 個互相獨立的 test
+ * （不用 describe.serial：serial 在 retry 時整組重跑），各自 provision 只用到的 §1.1 帳號、各自 newRunId()。
+ * 原本跨子模組共用的資料改在用到的 test 內自建：KY-16 的 S-rj 退件（API SUBMIT + REJECT）、
+ * KY-26 / KY-42 的 S-rej R0 / R1（API 版 KY-08）、KY-27 / KY-28 的 S-new 待審（SUBMIT）、
+ * KY-40 / KY-43 的 S-png 紀錄（API 版 KY-11）、KY-41 的上傳 bytes（重走 KY-02 畫面上傳並攔截 K1 原文）。
+ * KY-45（等 305 秒）獨立一個 describe。§2.4 在 sitter-kyc-retention.spec.ts。步驟標籤以 TS 步驟 ID（KY-NN）開頭。
  */
 
 const BADGE = {
@@ -246,48 +248,106 @@ async function firstBody<T>(calls: { responseBody?: unknown }[], label: string):
   return responseBodyOf<T>(calls[0]);
 }
 
+/** KY-24 的 500 code point 退件原因 RR（KY-16 在 §2.1 test 自建 S-rj 退件時共用） */
+const RR = '退件測試' + 'a'.repeat(495) + '🐱';
+
+/** 「今天」取 E31 serverTime 換算（TS §0.1），並組 §1.1 的 sitter-setup 參數 */
+async function setupBase(request: APIRequestContext, anySitterId: string) {
+  const { serverTime } = await serverNowMs(request, anySitterId);
+  const today = taipeiDate(serverTime);
+  const at = (days: number) => new Date(taipeiMidnightMs(addDaysYmd(today, days))).toISOString();
+  const base = { tier: 'FREE' as const, subscriptionExpiresAt: at(30) };
+  const bookable = {
+    ...base,
+    profileVisible: true,
+    payoutAccount: DEFAULT_PAYOUT_ACCOUNT,
+    plans: [
+      { key: 'p1', title: '到府餵食', unitPrice: PLAN_PRICE, petTypes: ['CAT'], active: true }
+    ],
+    emailPreferences: ALL_EMAIL_PREFERENCES_OFF
+  };
+  return { serverTime, today, at, base, bookable };
+}
+
+/** 每個 test 第一位保母：先 provision（無 setup）取 E31 serverTime，再補 §1.1 基本 setup */
+async function provisionFirstSitter(
+  request: APIRequestContext,
+  runId: string,
+  alias: string,
+  displayName: string
+) {
+  const first = await provisionSitter(request, runId, alias, displayName, null);
+  const t = await setupBase(request, first.account.userId);
+  await sitterSetup(request, { userId: first.account.userId, ...t.base });
+  return { first, ...t };
+}
+
+const provisionAdmin = (
+  request: APIRequestContext,
+  runId: string,
+  alias: string,
+  displayName: string
+) => provisionAndLogin(request, { alias, roles: ['ADMIN'], displayName, runId });
+
+/**
+ * S-rej 的 R0 / R1（KY-08 結果的 API 版，§2.2 KY-26、§2.3 KY-42 自建用）：
+ * SUBMIT → REJECT("  照片模糊  ") 得 R0 → 以 jpg-ok2 / png-ok2 重新 SUBMIT 得 R1（取代 R0）
+ */
+async function supersededPair(request: APIRequestContext, admin: TestAccount, sRej: TestAccount) {
+  const sub0 = await kycSubmit(request, sRej);
+  const rej = await kycReject(request, admin, sRej.userId, '  照片模糊  ');
+  expect(rej.kycStatus).toBe('REJECTED');
+  expect(rej.recordId).toBe(sub0.recordId);
+  await awaitKycInspect(request, sRej.userId, (i) => i.kycStatus === 'REJECTED');
+  const sub1 = await kycSubmit(request, sRej, {
+    idCardFront: kycFixture('jpg-ok2'),
+    selfie: kycFixture('png-ok2')
+  });
+  const kt1 = await awaitKycInspect(request, sRej.userId, (i) => i.records.length === 2);
+  const rec0 = kt1.records.find((r) => r.recordId === sub0.recordId)!;
+  const rec1 = kt1.records.find((r) => r.recordId === sub1.recordId)!;
+  expect(rec0).toMatchObject({ status: 'REJECTED', rejectReason: '照片模糊' });
+  expect(notNullish(rec0.supersededAt), 'R0 supersededAt 有值').toBe(true);
+  expect(rec1.status).toBe('PENDING');
+  expect(kt1.kycStatus).toBe('PENDING_REVIEW');
+  return {
+    r0: { recordId: sub0.recordId },
+    r1: { recordId: sub1.recordId, submittedAt: sub1.submittedAt },
+    kt1: kycCounts(kt1)
+  };
+}
+
 test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@journey' }, () => {
-  test('§2.1–§2.3 提交、審核、停權、權限、冪等、併發、證件存取（KY-01 ~ KY-44）', async ({
-    request,
-    browser
-  }) => {
-    test.setTimeout(1_200_000);
+  // §2.1 timeout：2026-12-11 deploy run 48778043515 retry 2 實測 provision 31 帳號 105 秒（約 3.4 秒 / 帳號）、
+  // KY-01 ~ KY-15 合計約 155 秒、KY-16 約 6 秒。本 test 16 帳號約 55 秒 + KY-16 前置（SUBMIT + REJECT）約 10 秒，
+  // 估約 230 秒；取 2 倍餘裕 480 秒（KY-12 上傳 20 MB / 21 MB 受 runner 上行頻寬影響最大，實測 36 秒）
+  test('§2.1 保母提交與查看（KY-01 ~ KY-16）', async ({ request, browser }) => {
+    test.setTimeout(480_000);
     const runId = newRunId();
     const jpgOk = kycFixture('jpg-ok');
     const jpgOk2 = kycFixture('jpg-ok2');
     const pngOk = kycFixture('png-ok');
     const pngOk2 = kycFixture('png-ok2');
 
-    // ---------------------------------------------------------------- 前置
     const p = await apiStep(
-      '前置：provision §1.1 帳號（S-* 保母、O1~O4、owner-X / owner-Z、admin / admin2）',
+      '前置：provision §2.1 用的 §1.1 帳號（S-new、S-nokey、S-ver、S-sus、S-race、S-rej、S-file、S-max、S-png、S-dual、S-noprof、S-lock、S-rj、owner-X、owner-Z、admin）',
       async () => {
-        const sNew0 = await provisionSitter(request, runId, 's-new', '新保母', null);
-        const { serverTime } = await serverNowMs(request, sNew0.account.userId);
-        const today = taipeiDate(serverTime);
-        const at = (days: number) =>
-          new Date(taipeiMidnightMs(addDaysYmd(today, days))).toISOString();
-        const base = { tier: 'FREE' as const, subscriptionExpiresAt: at(30) };
-        await sitterSetup(request, { userId: sNew0.account.userId, ...base });
-        const bookable = {
-          ...base,
-          profileVisible: true,
-          payoutAccount: DEFAULT_PAYOUT_ACCOUNT,
-          plans: [
-            { key: 'p1', title: '到府餵食', unitPrice: PLAN_PRICE, petTypes: ['CAT'], active: true }
-          ],
-          emailPreferences: ALL_EMAIL_PREFERENCES_OFF
-        };
+        const { first, serverTime, today, at, base, bookable } = await provisionFirstSitter(
+          request,
+          runId,
+          's-new',
+          '新保母'
+        );
         const s = async (
           alias: string,
           name: string,
           setup: Omit<SitterSetupInput, 'userId'> | null,
           opts: { roles?: AccountRole[]; sitterProfile?: boolean } = {}
         ) => provisionSitter(request, runId, alias, name, setup, opts);
-        const parties = {
+        return {
           serverTime,
           today,
-          sNew: sNew0,
+          sNew: first,
           sNokey: await s('s-nokey', '無金鑰保母', base),
           sVer: await s('s-ver', '已認證保母', { ...base, kycStatus: 'VERIFIED' }),
           sSus: await s('s-sus', '已停權保母', { ...base, kycStatus: 'VERIFIED', suspended: true }),
@@ -299,44 +359,19 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
           sDual: await s('s-dual', '雙角色保母', base, { roles: ['OWNER', 'SITTER'] }),
           sNoprof: await s('s-noprof', '無檔案保母', null, { sitterProfile: false }),
           sLock: await s('s-lock', '鎖定保母', { tier: 'FREE', subscriptionExpiresAt: at(-1) }),
-          sA: await s('s-a', '待審甲', base),
-          sB: await s('s-b', '待審乙', base),
-          sC: await s('s-c', '待審丙', base),
-          sAp: await s('s-ap', '核准保母', bookable),
           sRj: await s('s-rj', '退件審核保母', bookable),
-          sSm: await s('s-sm', '小明', { ...bookable, tier: 'PRO' }),
-          sUs2: await s('s-us2', '解除保母', { ...bookable, kycStatus: 'VERIFIED' }),
-          sCc: await s('s-cc', '併發審核保母', base),
-          sCu: await s('s-cu', '併發解除保母', { ...base, kycStatus: 'VERIFIED' }),
-          o1: await provisionOwner(request, runId, 'o1'),
-          o2: await provisionOwner(request, runId, 'o2'),
-          o3: await provisionOwner(request, runId, 'o3', false),
-          o4: await provisionOwner(request, runId, 'o4'),
           ownerX: await provisionOwner(request, runId, 'owner-x'),
           ownerZ: await provisionOwner(request, runId, 'owner-z'),
-          admin: await provisionAndLogin(request, {
-            alias: 'admin',
-            roles: ['ADMIN'],
-            displayName: '審核員',
-            runId
-          }),
-          admin2: await provisionAndLogin(request, {
-            alias: 'admin2',
-            roles: ['ADMIN'],
-            displayName: '審核員二',
-            runId
-          })
+          admin: await provisionAdmin(request, runId, 'admin', '審核員')
         };
-        return parties;
       }
     );
     guardTaipeiMidnight(p.serverTime);
     const D = (n: number) => addDaysYmd(p.today, n);
-    const { admin, admin2 } = p;
+    const { admin } = p;
     const sNew = p.sNew.account;
     const ownerZ = p.ownerZ.account;
     const ownerX = p.ownerX.account;
-
     // ================================================================ §2.1 子模組 1
     const sNewPage = await openBrowserAs(browser, sNew);
     const sNewK2 = trackApiCalls(sNewPage, 'GET', '/api/sitter/kyc/me');
@@ -636,7 +671,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       await rejUi.submit.click();
       await expect(rejUi.badge).toHaveText(BADGE.PENDING_REVIEW);
     });
-    const r1 = await apiStep(
+    await apiStep(
       'KY-08 K1 201（R1）；KT1：R0 REJECTED 且 supersededAt 有值、R1 PENDING、稽核 +1',
       async () => {
         const [call] = await expectCalls(rejK1, 1, 'K1');
@@ -727,7 +762,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
 
     const sPng = p.sPng.account;
     const pngAsJpg = kycFixture('png-as-jpg');
-    const sPngRecord = await apiStep(
+    await apiStep(
       'KY-11 PNG 宣告成 JPEG：依檔頭存 .png、K2 contentType=image/png、簽名網址 GET 內容與原檔相同',
       async () => {
         const res = await kycApi.submit(request, sPng, { idCardFront: pngAsJpg, selfie: jpgOk });
@@ -895,6 +930,95 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       }
     );
 
+    // ---- KY-16（TS：S-rj 需為 KY-24 退件後的 REJECTED；KY-24 屬 §2.2 test，這裡以 API 自建同狀態）
+    const sRj = p.sRj.account;
+    await apiStep(
+      'KY-16 前置：SUBMIT(S-rj) → REJECT(S-rj, RR)（KY-24 退件結果的 API 版）',
+      async () => {
+        await kycSubmit(request, sRj);
+        const rej = await kycReject(request, admin, sRj.userId, RR);
+        expect(rej.kycStatus).toBe('REJECTED');
+        const kt1 = await awaitKycInspect(request, sRj.userId, (i) => i.kycStatus === 'REJECTED');
+        expect(kt1.records.at(-1)).toMatchObject({ status: 'REJECTED', rejectReason: RR });
+        return { recordId: rej.recordId, kt1: kycCounts(kt1) };
+      }
+    );
+
+    await apiStep(
+      'KY-16 匿名 E31：S-nokey / S-new / S-rj 皆 NOT_VERIFIED；owner-X 對 S-new 送單 403 SITTER_NOT_BOOKABLE',
+      async () => {
+        const views = [];
+        for (const s of [p.sNokey.account, sNew, sRj]) {
+          const ctx = unwrap(await orderApi.getBookingContext(request, s.userId), 'E31');
+          expect(ctx.bookability).toBe('NOT_VERIFIED');
+          views.push({ sitter: s.email, bookability: ctx.bookability });
+        }
+        // S-new 無方案（§1.1）：P1 以隨機 UUID 代入；bookability 檢查先於方案檢查（SD-ORDER E1）
+        const e1 = await orderApi.createOrder(
+          request,
+          ownerX,
+          bookBody(sNew.userId, newIdempotencyKey(), p.ownerX, D(3))
+        );
+        expectApiError(e1, 403, 'SITTER_NOT_BOOKABLE', { reason: 'NOT_VERIFIED' });
+        const e3 = unwrap(await orderApi.listOrders(request, ownerX, { tab: 'EVALUATING' }), 'E3');
+        expect(e3.totalElements).toBe(0);
+        return { views, e1: errOf(e1), e3: e3.totalElements };
+      }
+    );
+    await sNewPage.close();
+  });
+
+  // §2.2 timeout：同一 run retry 2 實測 KY-20 ~ KY-39 合計約 300 秒（KY-30 前置兩條確認 / 結案鏈 81 秒最重）；
+  // 本 test 19 帳號 provision 約 65 秒 + KY-26 / KY-27 前置（S-rej R0 / R1、S-new SUBMIT）約 25 秒，估約 390 秒；
+  // 取 2 倍餘裕 780 秒。KY-20 翻頁成本 = 待審頁數 × 一次 K3（實測 1 ~ 2 秒 / 頁），正式站待審通常 < 10 頁
+  test('§2.2 ADMIN 審核與停權（KY-20 ~ KY-39）', async ({ request, browser }) => {
+    test.setTimeout(780_000);
+    const runId = newRunId();
+    const jpgOk = kycFixture('jpg-ok');
+    const pngOk = kycFixture('png-ok');
+
+    const p = await apiStep(
+      '前置：provision §2.2 用的 §1.1 帳號（S-new、S-nokey、S-rej、S-A / S-B / S-C、S-ap、S-rj、S-sm、S-us2、S-cc、S-cu、O1~O4、owner-X、admin / admin2）',
+      async () => {
+        const { first, serverTime, today, base, bookable } = await provisionFirstSitter(
+          request,
+          runId,
+          's-new',
+          '新保母'
+        );
+        const s = async (alias: string, name: string, setup: Omit<SitterSetupInput, 'userId'>) =>
+          provisionSitter(request, runId, alias, name, setup);
+        return {
+          serverTime,
+          today,
+          sNew: first,
+          sNokey: await s('s-nokey', '無金鑰保母', base),
+          sRej: await s('s-rej', '退件保母', base),
+          sA: await s('s-a', '待審甲', base),
+          sB: await s('s-b', '待審乙', base),
+          sC: await s('s-c', '待審丙', base),
+          sAp: await s('s-ap', '核准保母', bookable),
+          sRj: await s('s-rj', '退件審核保母', bookable),
+          sSm: await s('s-sm', '小明', { ...bookable, tier: 'PRO' }),
+          sUs2: await s('s-us2', '解除保母', { ...bookable, kycStatus: 'VERIFIED' }),
+          sCc: await s('s-cc', '併發審核保母', base),
+          sCu: await s('s-cu', '併發解除保母', { ...base, kycStatus: 'VERIFIED' }),
+          o1: await provisionOwner(request, runId, 'o1'),
+          o2: await provisionOwner(request, runId, 'o2'),
+          o3: await provisionOwner(request, runId, 'o3', false),
+          o4: await provisionOwner(request, runId, 'o4'),
+          ownerX: await provisionOwner(request, runId, 'owner-x'),
+          admin: await provisionAdmin(request, runId, 'admin', '審核員'),
+          admin2: await provisionAdmin(request, runId, 'admin2', '審核員二')
+        };
+      }
+    );
+    guardTaipeiMidnight(p.serverTime);
+    const D = (n: number) => addDaysYmd(p.today, n);
+    const { admin, admin2 } = p;
+    const sNew = p.sNew.account;
+    const sRej = p.sRej.account;
+    const ownerX = p.ownerX.account;
     // ================================================================ §2.2 子模組 2
     const adminPage = await openBrowserAs(browser, admin);
     const aUi = adminKycUi(adminPage);
@@ -960,23 +1084,39 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
 
     const rowA = adminPage.getByTestId(`admin-kyc-pending-row-${sA.userId}`);
     const rowB = adminPage.getByTestId(`admin-kyc-pending-row-${sB.userId}`);
+    const pendingRows = adminPage.locator('a[data-testid^="admin-kyc-pending-row-"]');
+    const nextBtn = adminPage.getByTestId('admin-kyc-pending-btn-next-page');
     const pageLabel = adminPage
       .getByTestId('admin-kyc-pending-card')
       .getByText(/^第 \d+ \/ \d+ 頁$/);
+    // 待審只有一頁時清單不渲染分頁列（AdminKycList：page > 0 || hasNext 才顯示）。不能直接 textContent()：
+    // 舊版專案未設 actionTimeout，元素不存在會等到 test timeout（deploy run 48778043515 KY-20 卡 900 秒的原因；現已設 15 秒）
+    const currentPage = async () => {
+      if ((await pageLabel.count()) === 0) return { current: 1, total: 1 };
+      const m = /^第 (\d+) \/ (\d+) 頁$/.exec((await pageLabel.textContent()) ?? '');
+      expect(m, '分頁標籤格式「第 n / m 頁」').not.toBeNull();
+      return { current: Number(m![1]), total: Number(m![2]) };
+    };
+    // 換頁時 query key 變更、清單先回到載入中（無 placeholderData），必須等到標籤 = 下一頁且列已渲染，
+    // 否則載入中讀到 0 列會誤判、連按兩次而跳過一頁；沒有下一頁時 toBeEnabled 10 秒內失敗，不會卡到 test timeout
     const nextPage = async () => {
-      const before = await pageLabel.textContent();
-      await adminPage.getByTestId('admin-kyc-pending-btn-next-page').click();
-      await expect(pageLabel).not.toHaveText(before ?? '');
+      const { current } = await currentPage();
+      await expect(nextBtn, `第 ${current} 頁之後應有下一頁`).toBeEnabled();
+      await nextBtn.click();
+      await expect(pageLabel).toHaveText(new RegExp(`^第 ${current + 1} / \\d+ 頁$`));
+      await expect(pendingRows.first()).toBeVisible();
     };
     await step(
       'KY-20 /admin/kyc 翻到 S-A 所在頁：Email、姓名、提交時間（Asia/Taipei）；無 S-C',
       adminPage,
       async () => {
         await adminPage.goto('/admin/kyc');
-        await expect(
-          adminPage.locator('a[data-testid^="admin-kyc-pending-row-"]').first()
-        ).toBeVisible();
-        for (let i = 0; i < 200 && (await rowA.count()) === 0; i++) await nextPage();
+        await expect(pendingRows.first()).toBeVisible();
+        let clicks = 0;
+        while ((await rowA.count()) === 0) {
+          await nextPage();
+          clicks++;
+        }
         await expect(rowA).toBeVisible();
         await expect(adminPage.getByTestId(`admin-kyc-pending-row-${sA.userId}-email`)).toHaveText(
           sA.email
@@ -988,25 +1128,30 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
           adminPage.getByTestId(`admin-kyc-pending-row-${sA.userId}-submitted-at`)
         ).toHaveText(tpeSlash(pending.kt1SubmittedAtA));
         await expect(adminPage.getByTestId(`admin-kyc-pending-row-${sC.userId}`)).toHaveCount(0);
-        return { pageLabel: await pageLabel.textContent().catch(() => null) };
+        return {
+          page: await currentPage(),
+          clicks,
+          // K3 讀取當下依 idxA 推算的畫面頁碼（每頁 20）；兩次讀取之間他人審核會讓清單前移，只作證據不斷言
+          pageFromK3: Math.floor(pending.idxA / 20) + 1
+        };
       }
     );
     await step(
       'KY-20 S-B 列在 S-A 之後（同頁比 DOM 順序；不同頁則在較後頁）',
       adminPage,
       async () => {
-        const order = await adminPage
-          .locator('a[data-testid^="admin-kyc-pending-row-"]')
-          .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+        const order = await pendingRows.evaluateAll((els) =>
+          els.map((e) => e.getAttribute('data-testid'))
+        );
         const iA = order.indexOf(`admin-kyc-pending-row-${sA.userId}`);
         if ((await rowB.count()) > 0) {
           expect(order.indexOf(`admin-kyc-pending-row-${sB.userId}`)).toBeGreaterThan(iA);
-          return { samePage: true };
+          return { samePage: true, page: await currentPage() };
         }
-        for (let i = 0; i < 200 && (await rowB.count()) === 0; i++) await nextPage();
+        while ((await rowB.count()) === 0) await nextPage();
         await expect(rowB).toBeVisible();
         await expect(rowA).toHaveCount(0);
-        return { samePage: false };
+        return { samePage: false, page: await currentPage() };
       }
     );
 
@@ -1151,7 +1296,6 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
     );
 
     // ---- KY-24 500 字退件原因
-    const RR = '退件測試' + 'a'.repeat(495) + '🐱';
     expect(codePoints(RR)).toBe(500);
     const k6Calls = trackApiCalls(adminPage, 'POST', /^\/api\/admin\/kyc\/records\/[^/]+\/reject$/);
     await step(
@@ -1252,28 +1396,6 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
     await ownerXPage.close();
 
     await apiStep(
-      'KY-16 匿名 E31：S-nokey / S-new / S-rj 皆 NOT_VERIFIED；owner-X 對 S-new 送單 403 SITTER_NOT_BOOKABLE',
-      async () => {
-        const views = [];
-        for (const s of [p.sNokey.account, sNew, sRj]) {
-          const ctx = unwrap(await orderApi.getBookingContext(request, s.userId), 'E31');
-          expect(ctx.bookability).toBe('NOT_VERIFIED');
-          views.push({ sitter: s.email, bookability: ctx.bookability });
-        }
-        // S-new 無方案（§1.1）：P1 以隨機 UUID 代入；bookability 檢查先於方案檢查（SD-ORDER E1）
-        const e1 = await orderApi.createOrder(
-          request,
-          ownerX,
-          bookBody(sNew.userId, newIdempotencyKey(), p.ownerX, D(3))
-        );
-        expectApiError(e1, 403, 'SITTER_NOT_BOOKABLE', { reason: 'NOT_VERIFIED' });
-        const e3 = unwrap(await orderApi.listOrders(request, ownerX, { tab: 'EVALUATING' }), 'E3');
-        expect(e3.totalElements).toBe(0);
-        return { views, e1: errOf(e1), e3: e3.totalElements };
-      }
-    );
-
-    await apiStep(
       'KY-25 同一紀錄再退件 → 409 currentStatus=REJECTED；原因 / 稽核 / 通知不變',
       async () => {
         const res = await kycApi.reject(request, admin, rjRecord.recordId, {
@@ -1288,6 +1410,11 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       }
     );
 
+    // ---- KY-26 的 R0 / R1 原由 §2.1 KY-08 造出；本 test 以 API 自建同樣的取代關係
+    const { r0, r1 } = await apiStep(
+      'KY-26 前置：S-rej 依 KY-08 造 R0（REJECTED，「  照片模糊  」）→ R1（PENDING，取代 R0）',
+      () => supersededPair(request, admin, sRej)
+    );
     await apiStep(
       'KY-26 對已被取代的 R0 送 K5 / K6 → 409 currentStatus=PENDING_REVIEW；R0 / R1 不變',
       async () => {
@@ -1310,6 +1437,17 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       }
     );
 
+    // ---- KY-27 / KY-28 的 S-new（PENDING_REVIEW）原由 §2.1 KY-02 造出；本 test 以 SUBMIT 自建
+    await apiStep(
+      'KY-27 前置：SUBMIT(S-new) → PENDING_REVIEW；S-nokey 維持 UNVERIFIED',
+      async () => {
+        const sub = await kycSubmit(request, sNew);
+        expect(sub.kycStatus).toBe('PENDING_REVIEW');
+        const nokey = await inspectKyc(request, p.sNokey.account.userId);
+        expect(nokey.kycStatus).toBe('UNVERIFIED');
+        return { sNew: sub, sNokey: kycCounts(nokey) };
+      }
+    );
     await apiStep(
       'KY-27 K7 對 PENDING_REVIEW / UNVERIFIED / REJECTED → 409（currentStatus 依序）、資料不變',
       async () => {
@@ -1808,6 +1946,72 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
         return { a: errOf(a), b: errOf(b), audit: audits[0] };
       }
     );
+    await adminPage.close();
+  });
+
+  // §2.3 timeout：同一 run retry 2 實測 KY-40 ~ KY-44 合計約 32 秒；本 test 8 帳號 provision 約 28 秒 +
+  // 前置（S-png SUBMIT、S-new 畫面上傳、S-rej R0 / R1）約 40 秒，估約 100 秒；取約 2.5 倍餘裕 240 秒
+  test('§2.3 證件存取安全（KY-40 ~ KY-44）', async ({ request, browser }) => {
+    test.setTimeout(240_000);
+    const runId = newRunId();
+    const jpgOk = kycFixture('jpg-ok');
+    const pngOk = kycFixture('png-ok');
+    const pngAsJpg = kycFixture('png-as-jpg');
+
+    const p = await apiStep(
+      '前置：provision §2.3 用的 §1.1 帳號（S-new、S-png、S-rej、S-ver、S-ap、S-sm、owner-Z、admin）',
+      async () => {
+        const { first, base, bookable } = await provisionFirstSitter(
+          request,
+          runId,
+          's-new',
+          '新保母'
+        );
+        const s = async (alias: string, name: string, setup: Omit<SitterSetupInput, 'userId'>) =>
+          provisionSitter(request, runId, alias, name, setup);
+        return {
+          sNew: first,
+          sPng: await s('s-png', '格式保母', base),
+          sRej: await s('s-rej', '退件保母', base),
+          sVer: await s('s-ver', '已認證保母', { ...base, kycStatus: 'VERIFIED' }),
+          // KY-44 只當 K7 / K8 的被拒對象、不需紀錄（TS §1）：S-ap 為 VERIFIED、S-sm 為 SUSPENDED，
+          // 權限若失守 K7(S-ap) / K8(S-sm) 都會成功轉移，「資料不變」才有鑑別力
+          sAp: await s('s-ap', '核准保母', { ...bookable, kycStatus: 'VERIFIED' }),
+          sSm: await s('s-sm', '小明', {
+            ...bookable,
+            tier: 'PRO',
+            kycStatus: 'VERIFIED',
+            suspended: true
+          }),
+          ownerZ: await provisionOwner(request, runId, 'owner-z'),
+          admin: await provisionAdmin(request, runId, 'admin', '審核員')
+        };
+      }
+    );
+    const { admin } = p;
+    const sNew = p.sNew.account;
+    const sPng = p.sPng.account;
+    const sRej = p.sRej.account;
+    const sAp = p.sAp.account;
+    const sSm = p.sSm.account;
+    const ownerZ = p.ownerZ.account;
+
+    // ---- KY-40 / KY-43 用的 S-png 紀錄（KY-11 的 API 提交，§2.1 test 外自建）
+    const sPngRecord = await apiStep(
+      'KY-40 前置：S-png 以 API 提交 png-as-jpg / jpg-ok（同 KY-11），記下 recordId 與 KT1 物件鍵',
+      async () => {
+        const res = await kycApi.submit(request, sPng, { idCardFront: pngAsJpg, selfie: jpgOk });
+        expect(res.status).toBe(201);
+        const kt1 = await awaitKycInspect(
+          request,
+          sPng.userId,
+          (i) => i.kycStatus === 'PENDING_REVIEW'
+        );
+        const rec = kt1.records.find((r) => r.recordId === res.body.recordId)!;
+        expect(rec.detectedFormats.idCardFront).toBe('PNG');
+        return { recordId: res.body.recordId, objectKeys: rec.objectKeys };
+      }
+    );
 
     // ================================================================ §2.3 子模組 3
     await apiStep(
@@ -1832,6 +2036,57 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       }
     );
 
+    // ---- KY-41 要比對「KY-02 攔截到的畫面上傳 bytes」（TS 明定不與 fixture 比對），所以在本 test 重走畫面上傳
+    const sNewPage = await openBrowserAs(browser, sNew);
+    const sNewK1 = await trackRawRequests(sNewPage, 'POST', K1_PATH);
+    const newUi = sitterKycUi(sNewPage);
+    await step(
+      'KY-41 前置：S-new 開 /sitter/kyc 選 jpg-ok / png-ok 送出（同 KY-02 畫面上傳）：徽章審核中',
+      sNewPage,
+      async () => {
+        await sNewPage.goto('/sitter/kyc');
+        await expect(newUi.badge).toHaveText(BADGE.UNVERIFIED);
+        await newUi.front.setInputFiles(jpgOk);
+        await newUi.selfie.setInputFiles(pngOk);
+        await expect(newUi.submit).toBeEnabled();
+        await newUi.submit.click();
+        await expect(newUi.badge).toHaveText(BADGE.PENDING_REVIEW);
+      }
+    );
+    await sNewPage.close();
+    const captured = await apiStep(
+      'KY-41 前置：攔截 K1 原文解析 BYTES-F（JPEG）/ BYTES-S（PNG），201 得 R-new',
+      async () => {
+        const [call] = await expectCalls(sNewK1, 1, 'K1');
+        const res = await responseBodyOf<KycSubmitResult>(call);
+        expect(call.status).toBe(201);
+        expect(call.body, 'K1 request 原文').toBeTruthy();
+        const parts = parseMultipart(call.body!, call.contentType ?? '');
+        const bytesF = parts.idCardFront?.data;
+        const bytesS = parts.selfie?.data;
+        expect(
+          bytesF?.subarray(0, 3).equals(JPEG_MAGIC),
+          'idCardFront 以 JPEG magic bytes 開頭'
+        ).toBe(true);
+        expect(bytesS?.subarray(0, 8).equals(PNG_MAGIC), 'selfie 以 PNG magic bytes 開頭').toBe(
+          true
+        );
+        expect(res.kycStatus).toBe('PENDING_REVIEW');
+        return {
+          evidence: {
+            response: res,
+            idCardFront: { bytes: bytesF!.length, sha256: sha256(bytesF!) },
+            selfie: { bytes: bytesS!.length, sha256: sha256(bytesS!) }
+          },
+          bytesF: bytesF!,
+          bytesS: bytesS!,
+          rNew: res.recordId
+        };
+      }
+    );
+    const rNew = captured.rNew;
+    const adminPage = await openBrowserAs(browser, admin);
+    const aUi = adminKycUi(adminPage);
     await apiStep(
       'KY-41 本人 K2 與 ADMIN K4 的簽名網址：X-Goog-Signature、X-Goog-Expires=300；內容 = KY-02 攔截的上傳 bytes',
       async () => {
@@ -1866,6 +2121,10 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       await expectImageLoaded(aUi.imgSelfie);
     });
 
+    const { r0, r1 } = await apiStep(
+      'KY-42 前置：S-rej 依 KY-08 造 R0（REJECTED，「  照片模糊  」）→ R1（PENDING，取代 R0）',
+      () => supersededPair(request, admin, sRej)
+    );
     const r1SubmittedAt = await apiStep(
       'KY-42 ADMIN K4 S-rej 只回最新一筆 R1；不含 R0 id、「照片模糊」、R0 物件鍵',
       async () => {
@@ -1964,7 +2223,6 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       }
     );
     await adminPage.close();
-    await sNewPage.close();
   });
 
   // KY-45 單獨一個 describe：retries 0，避免 CI retries=2 時最壞 3 × 7 分鐘
