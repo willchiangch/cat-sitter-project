@@ -13,7 +13,7 @@
     "e2e:lint": "node scripts/check-e2e-evidence.mjs"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-query": "^5.108.7",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.88.0",
