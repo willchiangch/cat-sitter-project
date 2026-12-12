@@ -12,7 +12,7 @@ SD 改為依業務模組撰寫，一份涵蓋同一聚合 / 狀態機的多張 P
 | SD-TRUST 信任風控 | `SD-TRUST.md` | PRD-017（Approved 2026-12-07）；PRD-010、020 仍 Draft，核准後併入 | `kyc_standings`、`kyc_records`、`kyc_audit_logs`（信任圈、轉介、信用分數待 PRD-010 / 020 併入） | SD-017（SD-010、020 待併入） | 4 | Approved 2026-12-10（本版涵蓋 PRD-017；其餘 PRD 核准後增補） |
 | SD-CARE 照護資料 | `SD-CARE.md` | PRD-002、021、013 | `pets`、照護記事、照護媒體、媒體保存 | SD-002、021、013 | 5 | 未開始 |
 | SD-SUPPLY 保母供給 | `SD-SUPPLY.md` | PRD-003、004、018、019、025 | `service_plans`、問卷、公開檔案、收款帳號（自 SD-007 移入）、我的最愛 | SD-003、004、007（收款帳號設定）、018、019 | 6 | Approved 2026-12-10（本版涵蓋 PRD-018；其餘 PRD 核准後增補） |
-| SD-NOTIFY 通知 | `SD-NOTIFY.md` | PRD-014 | `notifications`（即 outbox，含 Email 投遞欄位，baseline §3.6）、通知偏好 | SD-014 | 7 | 未開始 |
+| SD-NOTIFY 通知 | `SD-NOTIFY.md` | PRD-014 | `notifications`（即 outbox，含 Email 投遞欄位，baseline §3.6）、通知偏好、通知範本（PRD-014 BR-8，2026-12-11 新增） | SD-014 | 7 | 未開始（PRD-014 2026-12-11 重寫，2026-12-12 Approved） |
 | SD-BILLING 收費 | `SD-BILLING.md` | PRD-012、015 | `payout_records`、訂閱；線上付款為 SD-ORDER `payments` 的 `method=ONLINE`，不另建付款表 | SD-015 | 8（延後） | 未開始 |
 | — | — | PRD-011 | — | — | 跳過（使用者決定） | — |
 
@@ -146,7 +146,7 @@ stateDiagram-v2
 | 1 | **SD-007** 線下付款 | ✅ **Implemented** (已完成前後端實作與 E2E 驗證) |
 | 2 | **SD-008** 服務執行 | ✅ **Implemented** (已完成前後端實作與 E2E 驗證) |
 | 3 | **SD-017** 保母 KYC | ✅ **Implemented** (已完成前後端實作與審核面板) |
-| 4 | **SD-014** 通知中心 | ✅ **Implemented** (已完成前後端實作與 E2E 驗證) |
+| 4 | **SD-014** 通知中心 | 🟡 舊版已實作，待 SD-NOTIFY 取代（PRD-014 2026-12-11 重寫） |
 | 5 | **SD-018** 保母公開檔案 | ✅ **Implemented & COMPLIANT** (已完成前後端實作與 E2E 驗證) |
 | 6 | **Admin Subscription API** | 🟡 手動開通 beta 用戶 SaaS 方案，無需獨立 SD |
 
@@ -164,9 +164,10 @@ stateDiagram-v2
   - 對應 PRD：`PRD-017-sitter-kyc.md`（已完成 SA / SD 9 輪 Review / 實作 2 輪 Audit / 全綠）
   - 後端：SUSPENDED 阻擋重提、JOIN 防 N+1、profiles @Version 樂觀鎖、Partial Unique Index、AFTER_COMMIT 通知
   - 前端：`SitterKycSubmit`（5 狀態分支 + 5MB 驗證 + Idempotency-Key）、`AdminKycList`（分頁待審 + 停權/解停工具）、`AdminKycDetail`（Promise.all 並行 Signed URL 媒體預覽 + Approve/Reject）
-- [x] **SD-014: 通知中心與訊息範本** (✅ **前後端全端 Implemented & E2E 綠燈**)
-  - ✅ **已完成**：實作未讀 Badge、下拉選單、分頁通知中心、iOS風格通知偏好（ACCOUNT_AUTH卡控）及保母端置頂 KYC Banner。
-  - 對應 PRD：`PRD-014-notification-center.md`（已完成 SA / [SD-014-notification-center.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/sd/SD-014-notification-center.md) 與 [TS-014-notification-center.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/test-scenario/TS-014-notification-center.md) 已完成）
+- [ ] **SD-014: 通知中心與訊息範本** (🟡 **舊版，待 SD-NOTIFY 取代**)
+  - 2026-12-11：PRD-014 已全面重寫（兩層依對象彙整、站內必寫、範本存資料庫等），舊 SD-014 / TS-014 不再是有效規格，僅作現況參考；SD-NOTIFY 核准後 SD-014 改 `Superseded`，TS-014 依新版 PRD-014 重寫。
+  - 舊版實作（現況）：未讀 Badge、下拉選單、分頁通知中心、通知偏好（ACCOUNT_AUTH 卡控）及保母端置頂 KYC Banner。
+  - 對應 PRD：`PRD-014-notification-center.md`（2026-12-11 重寫，2026-12-12 Approved）；舊 [SD-014-notification-center.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/sd/SD-014-notification-center.md) 待 SD-NOTIFY 取代，舊 [TS-014-notification-center.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/test-scenario/TS-014-notification-center.md) 待依新版 PRD-014 重寫
 - [x] **SD-018: 保母公開檔案與標籤管理** (✅ **前後端全端 Implemented & COMPLIANT**)
   - ✅ **已完成**：完成 [SD-018-public-profile-management.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/sd/SD-018-public-profile-management.md) 的全端實作，包括 GCS 事務外上傳以防 DB 連接長鎖、標籤長度 10 字硬卡控、防 TOCTOU 獨佔鎖與 E2E 測試 Toggle 狀態防污染。後端單元測試與 Playwright 測試皆順利綠燈。
   - 對應 PRD：`PRD-018-public-profile-management.md`（已完成 SA）
