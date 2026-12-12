@@ -12,7 +12,7 @@ SD 改為依業務模組撰寫，一份涵蓋同一聚合 / 狀態機的多張 P
 | SD-TRUST 信任風控 | `SD-TRUST.md` | PRD-017（Approved 2026-12-07）；PRD-010、020 仍 Draft，核准後併入 | `kyc_standings`、`kyc_records`、`kyc_audit_logs`（信任圈、轉介、信用分數待 PRD-010 / 020 併入） | SD-017（SD-010、020 待併入） | 4 | Approved 2026-12-10（本版涵蓋 PRD-017；其餘 PRD 核准後增補） |
 | SD-CARE 照護資料 | `SD-CARE.md` | PRD-002、021、013 | `pets`、照護記事、照護媒體、媒體保存 | SD-002、021、013 | 5 | 未開始 |
 | SD-SUPPLY 保母供給 | `SD-SUPPLY.md` | PRD-003、004、018、019、025 | `service_plans`、問卷、公開檔案、收款帳號（自 SD-007 移入）、我的最愛 | SD-003、004、007（收款帳號設定）、018、019 | 6 | Approved 2026-12-10（本版涵蓋 PRD-018；其餘 PRD 核准後增補） |
-| SD-NOTIFY 通知 | `SD-NOTIFY.md` | PRD-014 | `notifications`（即 outbox，含 Email 投遞欄位，baseline §3.6）、通知偏好、通知範本（PRD-014 BR-8，2026-12-11 新增） | SD-014 | 7 | 未開始（PRD-014 2026-12-11 重寫，2026-12-12 Approved） |
+| SD-NOTIFY 通知 | `SD-NOTIFY.md` | PRD-014 | `notifications`（即 outbox，含 Email 投遞欄位，baseline §3.6）、通知偏好、通知範本（PRD-014 BR-8，2026-12-11 新增） | SD-014 | 7 | Approved 2026-12-12（`SD-NOTIFY.md`） |
 | SD-BILLING 收費 | `SD-BILLING.md` | PRD-012、015 | `payout_records`、訂閱；線上付款為 SD-ORDER `payments` 的 `method=ONLINE`，不另建付款表 | SD-015 | 8（延後） | 未開始 |
 | — | — | PRD-011 | — | — | 跳過（使用者決定） | — |
 
@@ -146,7 +146,7 @@ stateDiagram-v2
 | 1 | **SD-007** 線下付款 | ✅ **Implemented** (已完成前後端實作與 E2E 驗證) |
 | 2 | **SD-008** 服務執行 | ✅ **Implemented** (已完成前後端實作與 E2E 驗證) |
 | 3 | **SD-017** 保母 KYC | ✅ **Implemented** (已完成前後端實作與審核面板) |
-| 4 | **SD-014** 通知中心 | 🟡 舊版已實作，待 SD-NOTIFY 取代（PRD-014 2026-12-11 重寫） |
+| 4 | **SD-014** 通知中心 | ⚪ Superseded（由 SD-NOTIFY 取代，2026-12-12） |
 | 5 | **SD-018** 保母公開檔案 | ✅ **Implemented & COMPLIANT** (已完成前後端實作與 E2E 驗證) |
 | 6 | **Admin Subscription API** | 🟡 手動開通 beta 用戶 SaaS 方案，無需獨立 SD |
 
