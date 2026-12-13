@@ -50,7 +50,7 @@
 | `SP5` | `GET /api/sitters/{sitterId}/profile`（SD-SUPPLY） | 任何人 | 公開檔案（KY-24） |
 | 方案新增 | `POST /api/sitter/plans`、清單 `GET /api/sitter/plans`（SD-003 現行；PRD-003 尚未重建） | SITTER | 原 `S1` |
 | 角色切換 | `POST /api/auth/switch-role`（SD-001，body `targetRole`） | 雙角色帳號 | 原 `RS`；畫面 `btn-role-toggle` |
-| `N1` | `GET /api/notifications?role=SITTER` 或 `OWNER` | 收件者本人 | SD-014 §4.1；`content[].title` / `content` / `linkUrl` / `type`；SD-NOTIFY 重建後以其契約為準 |
+| `N1` | SD-NOTIFY 發布後：資料斷言改用 NT1 `GET /api/internal/test-data/notifications?recipientUserId=&recipientRole=`（`X-Internal-Secret`；`content[].title` / `content` / `linkPath` / `type`）；畫面與收件者本人可見性改用 NA3 `GET /api/notifications/groups/platform/items`（KYC 通知無對象，歸「平台通知」）、飼主停權通知用 NA2 `GET /api/notifications/groups/{保母 userId}/items` | NT1：spec（內部端點）；NA2 / NA3：收件者本人 | SD-NOTIFY §6.3、§6.6（Approved 2026-12-12）；舊 `GET /api/notifications?role=` 平鋪列表已移除（新後端 404），欄位 `linkUrl` 改 `linkPath` |
 | E1、E2、E3、E6、E31 | 送單、訂單詳情、飼主訂單列表、報價、預約頁 context | — | SD-ORDER §6.3 |
 | F1、F2、F3 | 行程列表、行程詳情、開始行程 | — | SD-FULFILL §6.3 |
 
@@ -66,7 +66,7 @@
 | `KC1` | `POST /api/internal/cron/kyc/file-retention?sitterId=` | 回 `job`、`processed`、`skipped`、`failed`、`startedAt`、`finishedAt`；無 `sitterId`（排程自動觸發）時跳過測試帳號 |
 | `KC2` | `POST /api/internal/cron/storage/kyc-orphans?sitterId=` | 回同 KC1 格式，`processed` = 刪除物件數；帶 `sitterId` 時不設 24 小時年齡門檻 |
 | C11 | `POST /api/internal/cron/notifications/email-dispatch?recipientUserId=` | 原 `KC-EMAIL`；只處理該收件者的待寄通知，收件者非測試帳號 → 404 |
-| `sitter-setup` | SD-ORDER §10.4 | `kycStatus`（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED`，不建紀錄）、`suspended`（原因固定「E2E 測試停權」）；`emailPreferences` 需能關閉 PRD-014 **所有可關閉類別** = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`（SD-NOTIFY 擴充，§5 #6）；`ACCOUNT_AUTH` 由 DB 約束 `chk_pref_account_auth_locked` 鎖定為開、不可關（PRD-014 帳號安全類強制開啟），帶 `ACCOUNT_AUTH=false` 會 400 `VALIDATION_FAILED` `field=body` |
+| `sitter-setup` | SD-ORDER §10.4 | `kycStatus`（`UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED`，不建紀錄）、`suspended`（原因固定「E2E 測試停權」）；`emailPreferences` 需能關閉 PRD-014 **所有可關閉類別** = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`（SD-NOTIFY 擴充，§5 #6）；`ACCOUNT_AUTH` 由 DB 約束 `chk_pref_account_auth_locked` 鎖定為開、不可關（PRD-014 帳號安全類強制開啟），帶 `ACCOUNT_AUTH=false` 會 400 `VALIDATION_FAILED` `field=emailPreferences.ACCOUNT_AUTH`（未知類別為 `field=emailPreferences.{類別}`；SD-NOTIFY §6.6、§13.5 T-4 實作之後的行為，與 SD-NOTIFY 第一次發布同批；之前的舊後端為 `field=body`） |
 
 **定案值**（SD-TRUST §10.3）
 
@@ -368,7 +368,7 @@
 | 3 | KY-07、KY-38、KY-39 的「同時」在正式站未必真正交錯 | 只驗不變式 | 交錯路徑由 §4 後端整合測試確定性驗證；e2e-author 可重複 3 次 |
 | 4 | `sitter-setup` 仍接受 `kycStatus=PENDING_REVIEW` / `REJECTED` 但不建紀錄（SD-TRUST 決策 13，未採本 TS Q-5 建議） | 這類保母 `K2` / `K4` 無 `latestRecord`、`K3` 不列、`K5` / `K6` 無目標 | 本 TS 一律以真實 `K1` / `K6` 造這兩種狀態；不改 |
 | 5 | 方案新增端點屬 PRD-003 / SD-003 現行版（尚未重建） | KY-14 依現行 `POST /api/sitter/plans` | PRD-003 重建後若路徑改變，KY-14 跟著改 |
-| 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 現行實作已接受任意類別；可關閉類別 = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`，`ACCOUNT_AUTH` 受 DB 約束鎖定、不得帶 `false`（2026-12-11 正式站因此 400，見 §6） |
+| 6 | `sitter-setup.emailPreferences` 關閉「所有可關閉類別」需 SD-NOTIFY 擴充（SD-TRUST §10.2、CQ-2 仍 Open） | KY-21「已關閉所有可關閉類別仍 `SUPPRESSED_TEST`」只能在擴充後完整成立 | 現行實作已接受任意類別；可關閉類別 = `ORDER_AFFAIR`、`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL`，`ACCOUNT_AUTH` 受 DB 約束鎖定、不得帶 `false`（2026-12-11 正式站因此 400 `field=body`，見 §6）。SD-NOTIFY §13.5 T-4 實作之後（與 SD-NOTIFY 第一次發布同批），錯誤改由 `NotificationTestSupport.setEmailPreferences` 先行檢查，回 400 `VALIDATION_FAILED` `field=emailPreferences.ACCOUNT_AUTH`（未知類別為 `field=emailPreferences.{類別}`，SD-NOTIFY §6.6）；隱藏三類仍可寫 |
 | 7 | C11 `?recipientUserId=` 為 SD-NOTIFY 過渡變更，隨 SD-TRUST 發布（CQ-2 已決此項） | 未部署時 KY-21、KY-24、KY-33、KY-36 的 `emailStatus` 仍為 `PENDING` | 部署順序檢查：SD-TRUST 發布後才跑本 spec |
 | 8 | §2.1–§2.3 拆成 3 個互相獨立的 test（不用 `describe.serial`，retry 只重跑失敗的子模組），各自 provision 只用到的 §1.1 帳號 | 原本跨子模組共用的紀錄改在用到的 test 內自建：KY-16 的 S-rj 退件（API `SUBMIT` + `REJECT(S-rj, RR)`）；KY-26、KY-42 的 S-rej R0 / R1（API 版 KY-08：`SUBMIT` → `REJECT("  照片模糊  ")` → 以 `jpg-ok2` / `png-ok2` 再 `SUBMIT`）；KY-27、KY-28 的 S-new `PENDING_REVIEW`（`SUBMIT`）；KY-40、KY-43 的 S-png 紀錄（API 版 KY-11）；KY-41 的 BYTES-F / BYTES-S 由 §2.3 test 重走 KY-02 的畫面上傳並攔截 K1 原文（仍不與 fixture 比對）；KY-44 的 S-ap、S-sm 不需紀錄，以 `sitter-setup` 造 `VERIFIED` / `SUSPENDED`（權限失守時 K7 / K8 會成功轉移，「資料不變」有鑑別力） | timeout 依 deploy run 48778043515 實測各步驟耗時取約 2 倍：§2.1 480 秒、§2.2 780 秒、§2.3 240 秒（估算依據寫在 spec 註解） |
 
@@ -431,6 +431,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-12 | §0.2 `N1` 改指 SD-NOTIFY NT1（資料斷言）與 NA3 / NA2（收件者本人畫面與可見性），註明舊 `GET /api/notifications?role=` 已移除、`linkUrl` 改 `linkPath`；§0.3 `sitter-setup` 與 §5 #6 的 `emailPreferences` 400 欄位名改為 `field=emailPreferences.{類別}`，註明為 SD-NOTIFY §13.5 T-4 實作之後的行為。核准後修訂（同步實作細節，不改 AC / 斷言意圖），狀態維持 Approved | SD-NOTIFY 核准（使用者 2026-12-12）；TS-014 重寫時盤點（SD-NOTIFY §10.4、T-4） |
 | 2026-12-11 | 自動化：`journeys/sitter-kyc.spec.ts` §2.1–§2.3 由 1 個 test 拆為 3 個獨立 test（§2.1 KY-01 ~ KY-16、§2.2 KY-20 ~ KY-39、§2.3 KY-40 ~ KY-44），跨子模組資料改在各 test 內自建；KY-16 操作欄改註明 S-rj 退件於 §2.1 test 內自建；新增 §5 #8；§6 補 KY-20 翻頁卡住的測試端 bug。KY 編號、斷言、證據不變。狀態維持 Approved | 正式站 E2E KY-20 卡 20 分鐘 timeout，單一 test retry 整段重跑多花約 40 分鐘 |
 | 2026-12-11 | §6 補 KY-02 原文擷取的測試端 bug 說明（`trackRawRequests` 改 `page.route`）。狀態維持 Approved | 正式站 E2E PE-18 同 helper 失敗，KY-02 同因 |
 | 2026-12-11 | KY-45、§5 #2 改為獨立 describe、`test.setTimeout(420_000)`、retries 0；§6 補 KY-45 timeout 說明。狀態維持 Approved | 正式站 E2E KY-45 90 秒 timeout |

@@ -1,17 +1,12 @@
 ---
 name: project-next-steps
-description: Close Beta 完成狀態與下一個開發階段
+description: 舊排程（SD-015 線上支付）已過時；目前進度看 project_rebuild_2026_11 與 docs/HANDOFF.md（2026-12-13 更新）
 metadata:
   type: project
 ---
 
-**Close Beta 核心全部完成 (2026-06-25)**
+2026-07 的 Open Beta 排程（SD-015 線上支付為當前任務）已被 2026-11-21 起的全面重建取代，SD-015 併入 SD-BILLING 並延後。
 
-SD-007 ✅、SD-008 ✅、SD-017 ✅、SD-014 ✅、SD-018 ✅ (COMPLIANT)、Admin Subscription API ✅
+**Why:** 重建改成依業務模組由上往下做，順序在 `docs/sd/00-SD-PLAN.md` §0。
 
-**Why:** Close Beta 不接線上支付，SaaS 方案由後台人工覆寫。
-
-**How to apply:** 下一步進入 Open Beta / 正式上線階段：
-- SD-015 金流串接（線上支付，Stripe/綠界）— 依賴 SD-012
-- SD-012 SaaS 訂閱管理 UI — 付費升級流程
-- 其餘延後模組：SD-004 問卷、SD-010 信任圈、SD-011 行事曆同步、SD-019 收藏保母、SD-020 Admin Dashboard 完整版
+**How to apply:** 目前進度與下一步看 [[project-rebuild-2026-11]] 最後幾行，以及 repo 裡的 `docs/HANDOFF.md`。
