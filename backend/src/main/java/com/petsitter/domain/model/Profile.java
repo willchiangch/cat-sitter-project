@@ -18,7 +18,7 @@ import java.util.UUID;
 @Builder
 /**
  * 角色 profile（SD-IDENTITY 擁有，未重建）。{@code kyc_status} / {@code is_open} 已遷入 SD-TRUST {@code kyc_standings}
- * （欄位於 SD-TRUST contract V20261212_40 刪除，不再映射）；公開檔案欄位已遷入 SD-SUPPLY {@code sitter_public_profiles}（舊欄位於第二次發布 SD-SUPPLY contract V20261212_30 刪除，不再映射）。
+ * （欄位待 SD-TRUST contract V20261212_40（尚未建立，第二次發布）刪除，不再映射）；公開檔案欄位已遷入 SD-SUPPLY {@code sitter_public_profiles}（舊欄位於第二次發布 SD-SUPPLY contract V20261212_30 刪除，不再映射）。
  */
 public class Profile {
 

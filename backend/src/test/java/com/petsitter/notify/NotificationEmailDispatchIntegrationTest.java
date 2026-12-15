@@ -281,4 +281,45 @@ class NotificationEmailDispatchIntegrationTest extends NotifyIntegrationTestBase
         assertThat(emailStatus(n)).isEqualTo("SKIPPED_ACCOUNT_CLOSED");
         assertThat(attempts(n)).isZero();
     }
+
+    private void bulkPending(UUID recipient, int n, boolean sameCreatedAt) {
+        jdbc.update("INSERT INTO notifications (id, user_id, role_target, title, content, category, mandatory, type, link_url, is_read, "
+                + "email_status, email_attempts, email_next_attempt_at, created_at) "
+                + "SELECT gen_random_uuid(), ?, 'SITTER', 't', 'c', 'ACCOUNT_AUTH', true, 'KYC_APPROVED', '/sitter/kyc', false, 'PENDING', 0, "
+                + "now() - interval '1 hour', now() - interval '1 hour' + CASE WHEN ? THEN interval '0' ELSE g * interval '1 millisecond' END "
+                + "FROM generate_series(1, ?) g", recipient, sameCreatedAt, n);
+    }
+
+    @Test
+    @DisplayName("PRD-014 BR-5 時間預算也限制不呼叫 Resend 的路徑：3000 列全走 SUPPRESSED_TEST、預算 0.3 秒 → 在預算內停止、未處理列仍 PENDING 且無租約；下一輪接著處理")
+    void budgetStopsSuppressedOnlyRun() throws Exception {
+        UUID t = testSitter(null);
+        bulkPending(t, 3000, false);
+        settings.setTimeBudget(Duration.ofMillis(300));
+        long start = System.nanoTime();
+        JsonNode r = body(dispatchRaw("recipientUserId=" + t).andExpect(status().isOk()));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        int first = r.get("processed").asInt();
+        assertThat(first).isLessThan(3000);
+        assertThat(elapsedMs).as("一批（10 列）之內停止").isLessThan(3000L);
+        assertThat(RESEND.requests()).isEmpty();
+        assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ? AND email_status = 'SUPPRESSED_TEST'", t)).isEqualTo(first);
+        assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ? AND email_status = 'PENDING' AND email_claim_token IS NULL", t))
+                .isEqualTo(3000 - first);
+        settings.setTimeBudget(Duration.ZERO);
+        counts(body(dispatchRaw("recipientUserId=" + t).andExpect(status().isOk())), 0, 0, 0);
+        settings.setTimeBudget(Duration.ofSeconds(50));
+        JsonNode rest = body(dispatchRaw("recipientUserId=" + t).andExpect(status().isOk()));
+        assertThat(rest.get("processed").asInt()).isEqualTo(3000 - first);
+    }
+
+    @Test
+    @DisplayName("PRD-014 BR-5 / 審查 I1 搶單游標 (created_at, id)：25 列 created_at 完全相同、跨 3 批（chunk 10）→ 每列恰處理一次，無遺漏、無重搶")
+    void cursorHandlesTies() throws Exception {
+        UUID t = testSitter(null);
+        bulkPending(t, 25, true);
+        counts(body(dispatchRaw("recipientUserId=" + t).andExpect(status().isOk())), 25, 0, 0);
+        assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ? AND email_status = 'SUPPRESSED_TEST' AND email_attempts = 0", t))
+                .isEqualTo(25);
+    }
 }

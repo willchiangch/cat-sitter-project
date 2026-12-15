@@ -21,7 +21,6 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,7 +60,9 @@ public class NotificationEmailDispatcher {
 
     private static final class Run {
         final UUID token = UUID.randomUUID();
-        final Set<UUID> handled = new HashSet<>();
+        /** 本輪已搶過的最後一筆 (created_at, id)：搶單依此遞增排序，下一批只取更後面的列 → 同輪不重搶，且不隨處理量增長（審查 I1）。 */
+        OffsetDateTime cursorCreatedAt;
+        UUID cursorId;
         final long deadline;
         long lastCallNanos;
         boolean hasCalled;
@@ -81,6 +82,10 @@ public class NotificationEmailDispatcher {
         Run run = new Run(System.nanoTime() + settings.getTimeBudget().toNanos());
         try {
             while (!run.stop) {
+                // 每批搶單前檢查預算：不呼叫 Resend 的路徑（SUPPRESSED_TEST / SKIPPED_ACCOUNT_CLOSED / LEASE_EXPIRED）也受 50 秒限制
+                if (System.nanoTime() >= run.deadline) {
+                    break;
+                }
                 List<Claimed> batch = claim(run, orderId, recipientUserId);
                 if (batch.isEmpty()) {
                     break;
@@ -139,26 +144,27 @@ public class NotificationEmailDispatcher {
                           WHERE o.id = n.related_order_id AND x.email LIKE :testPattern))""");
             ps.addValue("testPattern", "%" + TEST_SUFFIX);
         }
-        if (!run.handled.isEmpty()) {
-            where.append(" AND n.id NOT IN (:handled)");
-            ps.addValue("handled", run.handled);
+        if (run.cursorId != null) {
+            where.append(" AND (n.created_at, n.id) > (:cursorCreatedAt, :cursorId)");
+            ps.addValue("cursorCreatedAt", run.cursorCreatedAt).addValue("cursorId", run.cursorId);
         }
+        // 外層 SELECT 依 PostgreSQL 的 (created_at, id) 排序回傳，最後一列即為游標（不在 Java 端比 UUID：排序規則與 PG 不同）
         String sql = "WITH c AS (SELECT n.id, n.email_claim_token AS old_token FROM notifications n WHERE " + where
-                + " ORDER BY n.email_next_attempt_at NULLS FIRST, n.created_at, n.id LIMIT :chunk FOR UPDATE OF n SKIP LOCKED) "
-                + "UPDATE notifications t SET email_claim_token = :mine, email_claimed_until = :until FROM c WHERE t.id = c.id "
+                + " ORDER BY n.created_at, n.id LIMIT :chunk FOR UPDATE OF n SKIP LOCKED), "
+                + "u AS (UPDATE notifications t SET email_claim_token = :mine, email_claimed_until = :until FROM c WHERE t.id = c.id "
                 + "RETURNING t.id, t.user_id, t.title, t.content, t.link_url, t.email_attempts, t.created_at, "
-                + "(c.old_token IS NOT NULL) AS lease_expired";
+                + "(c.old_token IS NOT NULL) AS lease_expired) "
+                + "SELECT * FROM u ORDER BY created_at, id";
         List<Map<String, Object>> rows = jdbc.queryForList(sql, ps);
         List<Claimed> out = new ArrayList<>();
-        rows.stream()
-                .sorted((a, b) -> ((java.sql.Timestamp) a.get("created_at")).compareTo((java.sql.Timestamp) b.get("created_at")))
-                .forEach(r -> {
-                    UUID id = (UUID) r.get("id");
-                    run.handled.add(id);
-                    out.add(new Claimed(id, (UUID) r.get("user_id"), (String) r.get("title"), (String) r.get("content"),
-                            (String) r.get("link_url"), ((Number) r.get("email_attempts")).intValue(),
-                            Boolean.TRUE.equals(r.get("lease_expired"))));
-                });
+        for (Map<String, Object> r : rows) {
+            UUID id = (UUID) r.get("id");
+            run.cursorCreatedAt = ((java.sql.Timestamp) r.get("created_at")).toInstant().atOffset(ZoneOffset.UTC);
+            run.cursorId = id;
+            out.add(new Claimed(id, (UUID) r.get("user_id"), (String) r.get("title"), (String) r.get("content"),
+                    (String) r.get("link_url"), ((Number) r.get("email_attempts")).intValue(),
+                    Boolean.TRUE.equals(r.get("lease_expired"))));
+        }
         return out;
     }
 
