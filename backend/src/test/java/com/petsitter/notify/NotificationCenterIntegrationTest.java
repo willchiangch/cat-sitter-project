@@ -33,6 +33,8 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
     private UserDisplayQuery userDisplayQuery;
     @MockitoSpyBean
     private AccountQuery accountQuery;
+    @MockitoSpyBean
+    private com.petsitter.application.port.PublicProfileQuery publicProfileQuery;
 
     private UUID u;
     private UUID a;
@@ -250,30 +252,56 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §6.3 NA1 查詢次數固定：3 個群組與 25 個群組皆為通知表 4 句 + 名稱查詢 1 次 + 註銷查詢 1 次（無 N+1）")
+    @DisplayName("SD-NOTIFY §6.3 NA1 查詢次數固定（SITTER 模式，飼主名稱 ownerDisplayNames）：3 個群組與 25 個群組皆為通知表 4 句 + 名稱 1 次 + 註銷 1 次（無 N+1）")
     void groupsQueryCountIsConstant() throws Exception {
-        int[] small = countQueries();
+        int[] small = countQueries(uSitter());
         for (int i = 0; i < 23; i++) {
             UUID o = fx.user("q" + i + "-" + UUID.randomUUID() + "@test.com", "OWNER");
             inApp(u, "SITTER", o, "t" + i, at("2026-12-01T00:00:00Z").plusHours(i), false);
         }
-        int[] large = countQueries();
-        assertThat(small).containsExactly(4, 1, 1);
-        assertThat(large).containsExactly(4, 1, 1);
+        int[] large = countQueries(uSitter());
+        assertThat(small).containsExactly(4, 1, 1, 0);
+        assertThat(large).containsExactly(4, 1, 1, 0);
     }
 
-    private int[] countQueries() throws Exception {
+    @Test
+    @DisplayName("SD-NOTIFY §6.3 NA1 查詢次數固定（OWNER 模式，保母名稱 sitterDisplayNames 走公開名稱 + 帳號名稱）：3 個群組與 25 個群組句數相同")
+    void groupsQueryCountIsConstantOwnerMode() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            UUID s = fx.user("os" + i + "-" + UUID.randomUUID() + "@test.com", "SITTER");
+            fx.profile(s, "SITTER", "VERIFIED");
+            inApp(u, "OWNER", s, "s" + i, at("2026-12-02T00:00:00Z").plusHours(i), false);
+        }
+        int[] small = countQueries(uOwner());
+        for (int i = 0; i < 22; i++) {
+            UUID s = fx.user("ol" + i + "-" + UUID.randomUUID() + "@test.com", "SITTER");
+            fx.profile(s, "SITTER", "VERIFIED");
+            inApp(u, "OWNER", s, "l" + i, at("2026-12-03T00:00:00Z").plusHours(i), false);
+        }
+        int[] large = countQueries(uOwner());
+        JsonNode g = get("/api/notifications/groups?size=100", uOwner());
+        assertThat(g.get("totalElements").asInt()).isEqualTo(25);
+        // 通知表 4 句、sitterDisplayNames 1 次（其內公開名稱查詢 1 次）、註銷 1 次
+        assertThat(small).containsExactly(4, 1, 1, 1);
+        assertThat(large).isEqualTo(small);
+    }
+
+    /** 回傳 [通知表語句數、UserDisplayQuery 呼叫數、AccountQuery 呼叫數、PublicProfileQuery.findDisplayNames 呼叫數]。 */
+    private int[] countQueries(String token) throws Exception {
         Object j = AopTestUtils.getUltimateTargetObject(namedJdbc);
         Object d = AopTestUtils.getUltimateTargetObject(userDisplayQuery);
         Object q = AopTestUtils.getUltimateTargetObject(accountQuery);
-        Mockito.clearInvocations(j, d, q);
-        get("/api/notifications/groups", uSitter());
+        Object pp = AopTestUtils.getUltimateTargetObject(publicProfileQuery);
+        Mockito.clearInvocations(j, d, q, pp);
+        get("/api/notifications/groups", token);
         return new int[]{
                 // 每次實際執行都會經過一次 3 參數的 getPreparedStatementCreator（2 參數版委派給它，spy 內部自呼叫也會記錄）；只計通知表語句
                 (int) Mockito.mockingDetails(j).getInvocations().stream()
                         .filter(i -> i.getMethod().getName().equals("getPreparedStatementCreator") && i.getArguments().length == 3)
                         .filter(i -> String.valueOf((Object) i.getArgument(0)).contains("FROM notifications")).count(),
                 Mockito.mockingDetails(d).getInvocations().size(),
-                Mockito.mockingDetails(q).getInvocations().size()};
+                Mockito.mockingDetails(q).getInvocations().size(),
+                (int) Mockito.mockingDetails(pp).getInvocations().stream()
+                        .filter(i -> i.getMethod().getName().equals("findDisplayNames")).count()};
     }
 }

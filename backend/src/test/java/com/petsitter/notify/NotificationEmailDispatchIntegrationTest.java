@@ -34,12 +34,15 @@ class NotificationEmailDispatchIntegrationTest extends NotifyIntegrationTestBase
     @Test
     @DisplayName("PRD-014 AC-1.3 寄送成功與 Email 內容：Idempotency-Key = 通知 id、主旨無 CR/LF、HTML 轉義、連結 = frontend-base-url + linkPath（偽造 X-Forwarded-Host 無效）；SENT、attempts 1；再跑不重寄")
     void sentAndEmailContent() throws Exception {
-        jdbc.update("UPDATE users SET full_name = ? WHERE id = ?", "<img src=x onerror=alert(1)>\r\n", owner);
+        jdbc.update("UPDATE users SET full_name = ? WHERE id = ?", "王<img src=x onerror=alert(1)>\r\nBcc: evil@example.test\u2028小明", owner);
         UUID orderId = book(today().plusDays(3));
         dispatch();
         RESEND.reset();
         mvc.perform(postJson("/api/orders/{id}/decline", sitterToken(), key(), Map.of("reason", "沒空"), orderId)).andExpect(status().isOk());
         UUID n1 = jdbc.queryForObject("SELECT id FROM notifications WHERE user_id = ? AND type = 'BOOKING_DECLINED_SELF'", UUID.class, sitter);
+        // 站內標題已在 enqueue 淨化；再以資料注入一段中間含 CR / LF 的標題（模擬舊資料），驗 NC1 組主旨時的第二道淨化
+        assertThat((String) row(n1).get("title")).doesNotContain("\r").doesNotContain("\n");
+        jdbc.update("UPDATE notifications SET title = title || ? WHERE id = ?", "\r\nX-Injected: 1\r\n尾", n1);
 
         JsonNode r = body(mvc.perform(post("/api/internal/cron/notifications/email-dispatch").header("X-Internal-Secret", SECRET)
                 .header("X-Forwarded-Host", "evil.example").header("Host", "evil.example")).andExpect(status().isOk()));
@@ -53,7 +56,9 @@ class NotificationEmailDispatchIntegrationTest extends NotifyIntegrationTestBase
         assertThat(call.authorization()).isEqualTo("Bearer fake-test-key");
         JsonNode sent = json.readTree(call.body());
         String subject = sent.get("subject").asString();
-        assertThat(subject).contains("<img src=x onerror=alert(1)>").doesNotContain("\r").doesNotContain("\n");
+        // SD 審查 R2-S9：CR / LF 放在名稱中間（尾端的會被 NotificationParams strip 掉，驗不到淨化）
+        assertThat(subject).contains("王<img src=x onerror=alert(1)> Bcc: evil@example.test 小明")
+                .contains(" X-Injected: 1 尾").doesNotContain("\r").doesNotContain("\n").doesNotContain("\u2028");
         String html = sent.get("html").asString();
         assertThat(html).contains("&lt;img src=x onerror=alert(1)&gt;").doesNotContain("<img");
         String base = settings.getFrontendBaseUrl().replaceAll("/+$", "");

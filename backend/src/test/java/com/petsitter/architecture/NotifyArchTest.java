@@ -80,4 +80,17 @@ class NotifyArchTest {
         methods().that().areAnnotatedWith(TransactionalEventListener.class).or().areAnnotatedWith(Async.class)
                 .should(notCallEnqueue).allowEmptyShould(true).check(MAIN);
     }
+
+    @Test
+    @DisplayName("SD-NOTIFY §2.4.3 NotificationQueryForTest 只准測試資料端點（interfaces.controller..*TestData*Controller）與 *TestDataService 依賴")
+    void queryForTestOnlyFromTestData() {
+        noClasses().that().doNotBelongToAnyOf(com.petsitter.application.service.notify.NotificationQueryForTest.class)
+                .and().haveSimpleNameNotEndingWith("TestDataService")
+                .and(com.tngtech.archunit.base.DescribedPredicate.not(
+                        com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage("com.petsitter.interfaces.controller..")
+                                .and(com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching(".*TestData.*Controller"))))
+                .should().dependOnClassesThat().belongToAnyOf(com.petsitter.application.service.notify.NotificationQueryForTest.class)
+                .because("SD-NOTIFY §2.4.3：test-data 端點專用查詢，正式流程不得讀它")
+                .check(MAIN);
+    }
 }
