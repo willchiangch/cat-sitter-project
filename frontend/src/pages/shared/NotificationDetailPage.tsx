@@ -4,7 +4,6 @@ import Button from '../../components/ui/Button';
 import { PAGE_PADDING } from '../../components/layout/pageLayout';
 import { useRole } from '../../contexts/useRole';
 import {
-  NOTIFICATION_PAGE_SIZE,
   useMarkNotificationReadMutation,
   useNotificationItemsQuery
 } from '../../hooks/useNotifications';
@@ -20,6 +19,7 @@ import {
   subjectNameOf
 } from '../../components/notifications/notificationText';
 import { resolveNotificationLink } from '../../components/notifications/resolveNotificationLink';
+import { outOfRangePageTarget, totalPagesOf } from '../../components/notifications/pagination';
 
 interface DetailLocationState {
   /** 第一層頁碼，返回時保留（SD-NOTIFY §9.2「第二層」） */
@@ -150,7 +150,11 @@ export const NotificationDetailPage: React.FC<{
   };
 
   const data = query.data;
-  const totalPages = data ? Math.ceil(data.totalElements / NOTIFICATION_PAGE_SIZE) : 0;
+  const totalPages = data ? totalPagesOf(data.totalElements) : 1;
+  // 換頁後通知被清理（NC2）或 404 重抓後總數變少 → 頁碼超出最後一頁時退回最後一頁
+  const redirectPage = data ? outOfRangePageTarget(page, data.totalElements) : null;
+  // render 期間依新資料調整 state（React「依前次 render 調整 state」模式，不經 effect 多一輪 render）
+  if (redirectPage !== null) setPage(redirectPage);
 
   return (
     <div style={{ padding: PAGE_PADDING }} className="stack" data-testid="notification-detail-page">
@@ -189,7 +193,7 @@ export const NotificationDetailPage: React.FC<{
         </p>
       )}
 
-      {query.isPending ? (
+      {query.isPending || redirectPage !== null ? (
         <div
           data-testid="notification-detail-loading"
           role="status"
@@ -256,7 +260,7 @@ export const NotificationDetailPage: React.FC<{
                 上一頁
               </Button>
               <span className="muted" style={{ whiteSpace: 'nowrap' }}>
-                {page + 1} / {Math.max(totalPages, page + 1)}
+                {Math.min(page + 1, totalPages)} / {totalPages}
               </span>
               <Button
                 variant="secondary"

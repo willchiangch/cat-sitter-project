@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { NotificationGroupsResponse } from '../../api/notificationApi';
 import { NotificationGroupsPage } from './NotificationGroupsPage';
 
@@ -39,11 +39,17 @@ const success = (data: NotificationGroupsResponse) => {
 let container: HTMLDivElement;
 let root: Root;
 
-const render = () =>
+const SearchProbe = () => {
+  const loc = useLocation();
+  return <span data-testid="probe-search">{loc.search}</span>;
+};
+
+const render = (path = '/sitter/notifications') =>
   act(() => {
     root.render(
-      <MemoryRouter initialEntries={['/sitter/notifications']}>
+      <MemoryRouter initialEntries={[path]}>
         <NotificationGroupsPage />
+        <SearchProbe />
       </MemoryRouter>
     );
   });
@@ -101,6 +107,29 @@ describe('NotificationGroupsPage', () => {
   it('無平台、無群組 → 目前沒有通知', () => {
     success({ content: [], page: 0, size: 20, totalElements: 0 });
     render();
+    expect(q('notification-groups-empty')?.textContent).toBe('目前沒有通知');
+  });
+
+  it('?page= 超出最後一頁 → replace 導回最後一頁，分頁不出現 page > total', () => {
+    const group = (id: string) => ({
+      subjectUserId: id,
+      subjectDisplayName: id,
+      subjectClosed: false,
+      unreadCount: 0,
+      latest: latest(id)
+    });
+    // mock 不分頁：任何頁碼都回同一份資料，總數 25 → 共 2 頁
+    success({ content: [group('g1')], page: 5, size: 20, totalElements: 25 });
+    render('/sitter/notifications?page=5');
+    expect(q('probe-search')?.textContent).toBe('?page=1');
+    expect(container.textContent).toContain('2 / 2');
+    expect(container.textContent).not.toMatch(/6 \/ /);
+  });
+
+  it('?page= 超出且已無任何群組 → 導回第 0 頁顯示空狀態', () => {
+    success({ content: [], page: 3, size: 20, totalElements: 0 });
+    render('/sitter/notifications?page=3');
+    expect(q('probe-search')?.textContent).toBe('');
     expect(q('notification-groups-empty')?.textContent).toBe('目前沒有通知');
   });
 });

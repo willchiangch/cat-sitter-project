@@ -1,10 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Button from '../../components/ui/Button';
 import { PAGE_PADDING } from '../../components/layout/pageLayout';
 import { useRole } from '../../contexts/useRole';
 import {
-  NOTIFICATION_PAGE_SIZE,
   useMarkAllNotificationsReadMutation,
   useNotificationGroupsQuery
 } from '../../hooks/useNotifications';
@@ -19,6 +18,7 @@ import {
   notificationErrorText,
   subjectNameOf
 } from '../../components/notifications/notificationText';
+import { outOfRangePageTarget, totalPagesOf } from '../../components/notifications/pagination';
 
 const parsePage = (raw: string | null): number => {
   const n = Number(raw);
@@ -109,11 +109,17 @@ export const NotificationGroupsPage: React.FC = () => {
   const base = notificationsHomeOf(currentRole);
   const roleName = roleDisplayName(currentRole);
 
-  const goPage = (next: number) =>
-    setSearchParams(next > 0 ? { page: String(next) } : {}, { replace: false });
+  const goPage = (next: number, replace = false) =>
+    setSearchParams(next > 0 ? { page: String(next) } : {}, { replace });
 
   const data = query.data;
-  const totalPages = data ? Math.ceil(data.totalElements / NOTIFICATION_PAGE_SIZE) : 0;
+  const totalPages = data ? totalPagesOf(data.totalElements) : 1;
+  // `?page=` 超出最後一頁 → 以 replace 改導最後一頁（不留歷史）；改導前顯示載入骨架，不出現「6 / 1」
+  const redirectPage = data ? outOfRangePageTarget(page, data.totalElements) : null;
+  useEffect(() => {
+    if (redirectPage === null) return;
+    setSearchParams(redirectPage > 0 ? { page: String(redirectPage) } : {}, { replace: true });
+  }, [redirectPage, setSearchParams]);
   const isEmpty = !!data && page === 0 && !data.platform && data.content.length === 0;
 
   return (
@@ -145,7 +151,7 @@ export const NotificationGroupsPage: React.FC = () => {
         </p>
       )}
 
-      {query.isPending ? (
+      {query.isPending || redirectPage !== null ? (
         <div
           data-testid="notification-groups-loading"
           role="status"
@@ -225,7 +231,7 @@ export const NotificationGroupsPage: React.FC = () => {
                 上一頁
               </Button>
               <span className="muted" style={{ whiteSpace: 'nowrap' }}>
-                {page + 1} / {totalPages}
+                {Math.min(page + 1, totalPages)} / {totalPages}
               </span>
               <Button
                 variant="secondary"
