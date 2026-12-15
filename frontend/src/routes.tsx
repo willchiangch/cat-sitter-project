@@ -1,7 +1,16 @@
-import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  Routes,
+  Route,
+  Navigate,
+  useParams,
+  useSearchParams,
+  createRoutesFromElements,
+  type RouteObject
+} from 'react-router-dom';
 import App from './App';
 import RequireAuth from './components/auth/RequireAuth';
 import RequireRole from './components/auth/RequireRole';
+import RoleRouteGuard from './components/auth/RoleRouteGuard';
 import PublicPageShell from './components/layout/PublicPageShell';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
@@ -41,7 +50,11 @@ import AdminKycDetail from './pages/admin/AdminKycDetail';
 import SitterProfileSettings from './pages/sitter/SitterProfileSettings';
 import AdminForbiddenKeywords from './pages/admin/AdminForbiddenKeywords';
 import AdminSubscriptionPage from './pages/admin/AdminSubscriptionPage';
-import { NotificationsPage } from './pages/shared/NotificationsPage';
+import { NotificationGroupsPage } from './pages/shared/NotificationGroupsPage';
+import { NotificationDetailPage } from './pages/shared/NotificationDetailPage';
+import { useRole } from './contexts/useRole';
+import { isValidSubjectKey } from './api/notificationApi';
+import { notificationsHomeOf } from './components/notifications/notificationRoutes';
 import { PreferencesPage } from './pages/shared/PreferencesPage';
 import AccountSettings from './pages/shared/AccountSettings';
 
@@ -132,23 +145,51 @@ function LegacySitterProfileRedirect() {
   return <Navigate to={`/booking/${encodeURIComponent(sitterId!)}`} replace />;
 }
 
-function AppRoutes() {
+/** 舊通知中心路由 `/notifications` → `/{目前角色}/notifications`；ADMIN → `/demo`（SD-NOTIFY §9.1） */
+function LegacyNotificationsRedirect() {
+  const { currentRole } = useRole();
+  return <Navigate to={notificationsHomeOf(currentRole)} replace />;
+}
+
+/** 第二層 `:subjectKey` 非 UUID 且非 `platform` → 直接導回第一層（SD-NOTIFY §9.1） */
+function NotificationDetailRoute() {
+  const { subjectKey } = useParams<{ subjectKey: string }>();
+  const { currentRole } = useRole();
+  if (!isValidSubjectKey(subjectKey)) {
+    return <Navigate to={notificationsHomeOf(currentRole)} replace />;
+  }
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/sitter/:sitterId/profile" element={<LegacySitterProfileRedirect />} />
+    <NotificationDetailPage
+      key={subjectKey}
+      subjectKey={subjectKey}
+      knownRoutes={getKnownRoutes()}
+    />
+  );
+}
 
-      {/* 公開預約頁：匿名 / 任一角色可瀏覽，送出才要求登入且為飼主（PRD-005 AC-1.1、EX-1；SD-ORDER §9.1） */}
-      <Route element={<PublicPageShell />}>
-        <Route path="/booking" element={<BookingRoute />} />
-        <Route path="/booking/:sitterId" element={<BookingRoute />} />
-      </Route>
+/*
+ * 全站路由表。另以 createRoutesFromElements 轉成 RouteObject，供通知連結以 matchRoutes 比對已知路由
+ * （SD-NOTIFY §9.2 (3)、SD-FRONTEND-SPEC §2.5 / SD-NOTIFY §13.2 F-5）。
+ * RoleRouteGuard（BR-25，SD-NOTIFY §9.4）包在 RequireAuth 內、各 RequireRole 外，依 pathname 只判定
+ * `/owner/*`、`/sitter/*`；公開別名 `/sitter/:sitterId/profile` 在 RequireAuth 外，不經過守衛（CQ-8）。
+ */
+const appRouteElements = (
+  <>
+    <Route path="/login" element={<LoginPage />} />
+    <Route path="/register" element={<RegisterPage />} />
+    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+    <Route path="/reset-password" element={<ResetPasswordPage />} />
+    <Route path="/sitter/:sitterId/profile" element={<LegacySitterProfileRedirect />} />
 
-      <Route element={<RequireAuth />}>
-        <Route element={<App />}>
+    {/* 公開預約頁：匿名 / 任一角色可瀏覽，送出才要求登入且為飼主（PRD-005 AC-1.1、EX-1；SD-ORDER §9.1） */}
+    <Route element={<PublicPageShell />}>
+      <Route path="/booking" element={<BookingRoute />} />
+      <Route path="/booking/:sitterId" element={<BookingRoute />} />
+    </Route>
+
+    <Route element={<RequireAuth />}>
+      <Route element={<App />}>
+        <Route element={<RoleRouteGuard />}>
           <Route path="/" element={<Navigate to="/demo" replace />} />
           <Route path="/demo" element={<DemoHome />} />
 
@@ -179,6 +220,8 @@ function AppRoutes() {
             <Route path="/sitter/visits" element={<SitterVisitsDashboard />} />
             <Route path="/sitter/orders/:orderId/visits/:visitId" element={<VisitPanelRoute />} />
             <Route path="/visit-reports/manage/:visitId" element={<LegacyVisitLinkPage />} />
+            <Route path="/sitter/notifications" element={<NotificationGroupsPage />} />
+            <Route path="/sitter/notifications/:subjectKey" element={<NotificationDetailRoute />} />
           </Route>
 
           <Route element={<RequireRole roles={['client']} />}>
@@ -193,6 +236,8 @@ function AppRoutes() {
             <Route path="/care-notes/view/:sitterId/:ownerId" element={<CareNoteViewRoute />} />
             <Route path="/owner/visits" element={<OwnerVisitsToday />} />
             <Route path="/visit-reports/view/:visitId" element={<LegacyVisitLinkPage />} />
+            <Route path="/owner/notifications" element={<NotificationGroupsPage />} />
+            <Route path="/owner/notifications/:subjectKey" element={<NotificationDetailRoute />} />
           </Route>
 
           {/* 變更精靈與協商頁飼主 / 保母共用（SD-ORDER §9.1）；訂單詳情改為各角色各自路由 */}
@@ -202,6 +247,8 @@ function AppRoutes() {
               path="/orders/:orderId/modifications/:modificationId"
               element={<ModificationDetailRoute />}
             />
+            {/* 通知偏好：OWNER / SITTER（ADMIN 由 RequireRole 導回，SD-NOTIFY §9.1） */}
+            <Route path="/preferences" element={<PreferencesPage />} />
           </Route>
 
           {/* 照護日誌檢視：飼主與可讀範圍 ADMIN（F13，SD-FULFILL §9.1） */}
@@ -226,13 +273,22 @@ function AppRoutes() {
             <Route path="/admin/subscription" element={<AdminSubscriptionPage />} />
           </Route>
 
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/preferences" element={<PreferencesPage />} />
+          <Route path="/notifications" element={<LegacyNotificationsRedirect />} />
           <Route path="/account-settings" element={<AccountSettings />} />
         </Route>
       </Route>
-    </Routes>
-  );
+    </Route>
+  </>
+);
+
+let knownRoutes: RouteObject[] | null = null;
+function getKnownRoutes(): RouteObject[] {
+  knownRoutes ??= createRoutesFromElements(appRouteElements);
+  return knownRoutes;
+}
+
+function AppRoutes() {
+  return <Routes>{appRouteElements}</Routes>;
 }
 
 export default AppRoutes;
