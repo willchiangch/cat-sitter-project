@@ -1203,7 +1203,7 @@ erDiagram
 
 | 文件 | 修訂內容 |
 |------|---------|
-| `docs/sd/00-SD-PLAN.md` | §0 SD-NOTIFY 狀態（本次已改為 Draft）；核准後改 Approved，SD-014 改 Superseded；移除「SD-NOTIFY 待接手的過渡契約」註記 |
+| `docs/sd/00-SD-PLAN.md` | §0 SD-NOTIFY 狀態（本次已改為 Draft）；核准後改 Approved，SD-014 改 Superseded；移除「SD-NOTIFY 待接手的過渡契約」註記（已完成 2026-12-15） |
 | `docs/sd/SD-ERD.md` | 本次已同步（§1 關聯圖、§2.9；§2.3 TRUST / SUPPLY contract 新版號）；核准後移除「Draft」註記 |
 | SD-TRUST、SD-SUPPLY 版號 | **已完成 2026-12-12**（核准後修訂，狀態維持 Approved，CQ-4）：SD-TRUST §5.1 版號說明與規則、§5.1.1 位置 (2)、§5.3、T-D1、`KycMigrationIntegrationTest`、決策 21、CQ-8、CQ-9、§14；SD-SUPPLY §5.1、§5.2、§8.3 發布說明、`SupplyMigrationIntegrationTest`、R-9。程式：pending 檔 git mv、檔頭版號、`SupplyMigrationIntegrationTest` 路徑、`Profile.java` 註解、`db/ops/kyc_standings_resync.sql` 註解 |
 | `docs/sd/SD-014-notification-center.md` | 本 SD 核准後狀態改 `Superseded`（由使用者） |
