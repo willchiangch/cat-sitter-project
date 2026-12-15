@@ -172,7 +172,7 @@ erDiagram
 - **FORBIDDEN_KEYWORD**（`forbidden_keywords`，既有，schema 不變，改歸 SD-SUPPLY）：`keyword`（VARCHAR(50) UNIQUE）、`created_by`、`created_at`；正規化重複判斷在應用層
 - **FORBIDDEN_KEYWORD_AUDIT**（`forbidden_keyword_audits`，新，append-only）：`action`（`FORBIDDEN_KEYWORD_ADDED` / `FORBIDDEN_KEYWORD_DELETED`）、`keyword_id`（不設 FK，刪詞後保留）、`keyword`、`operator_user_id`（FK users）、`created_at`
 
-### 2.9 通知（SD-NOTIFY，**Draft 2026-12-12，待核准**；DDL 以 `SD-NOTIFY.md` §5 為準）
+### 2.9 通知（SD-NOTIFY，Approved 2026-12-12；DDL 以 `SD-NOTIFY.md` §5 為準）
 - **NOTIFICATION**（`notifications`，既有，即 outbox，baseline §3.6）：每位收件者一則，只由 `NotificationService.enqueue()` 寫入
   - `user_id`（收件者，FK users）、`role_target`（收件角色 `OWNER` / `SITTER`；contract 後加 CHECK，舊值 `ALL` / `CLIENT` 由遷移回填為 `OWNER`）、`subject_user_id`（**新**，對象使用者，FK users，NULL = 平台通知；PRD-014 BR-12 / BR-13）
   - `type`（類型代碼，contract 後 NOT NULL）、`category`（`ORDER_AFFAIR` / `ACCOUNT_AUTH` / `SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` / `REFERRAL`）、`mandatory`、`related_order_id`（可空，不設 FK；有值時 `subject_user_id` 必填）、`title`、`content`、`link_url`（站內路徑，contract 後 NOT NULL）
@@ -188,5 +188,6 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | §2.9 移除 Draft 註記（SD-NOTIFY 已於 2026-12-12 核准） | SD-NOTIFY §13.9 |
 | 2026-12-12 | §2.3 SD-TRUST / SD-SUPPLY contract 版號改為 `V20261212_40` / `V20261212_30`（依 SD-NOTIFY CQ-4，使用者 2026-12-12 決定）；依 SD-NOTIFY（Draft）同步：§1 關聯圖加 `NOTIFICATION`、`NOTIFICATION_TEMPLATE`、`NOTIFICATION_PREFERENCE`；新增 §2.9（`notifications` 新欄 `subject_user_id`、搶單租約、`SKIPPED_ACCOUNT_CLOSED`；新表 `notification_templates`；偏好只剩 Email）。SD-NOTIFY 核准前為草案 | SD-NOTIFY 撰寫（PRD-014 Approved 2026-12-12） |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§1 關聯圖加 KYC 與公開檔案實體；§2.3 移除 `SITTER.kyc_status`（舊值含 `PENDING`）、`tags` / `service_areas` JSONB 敘述，註明 `profiles.kyc_status`、`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，`profiles` 公開檔案過渡欄位與舊表待 SD-SUPPLY 收縮遷移刪除；新增 §2.7 `kyc_standings`、`kyc_records` 新欄位、`kyc_audit_logs`；新增 §2.8 `sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`、`forbidden_keyword_audits` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-ERD 列、SD-SUPPLY R-6） |
