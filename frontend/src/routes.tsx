@@ -282,6 +282,7 @@ const appRouteElements = (
 );
 
 let knownRoutes: RouteObject[] | null = null;
+// eslint-disable-next-line react-refresh/only-export-components -- 測試需以實際路由表驗證通知連結比對
 export function getKnownRoutes(): RouteObject[] {
   knownRoutes ??= createRoutesFromElements(appRouteElements);
   return knownRoutes;
