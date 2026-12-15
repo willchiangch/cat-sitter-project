@@ -897,7 +897,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `KT3` | `POST /api/internal/test-data/accounts/{userId}/close`（SD-IDENTITY 擁有，過渡實作） |
 | `KC1` | `POST /api/internal/cron/kyc/file-retention?sitterId=`（`processed`、`skipped`、`failed`） |
 | `KC2` | `POST /api/internal/cron/storage/kyc-orphans?sitterId=`（`processed`） |
-| `N1` | 不變：`GET /api/notifications?role=SITTER` 或 `OWNER`（GLOBAL §4.4；`content[].title` / `content` / `linkUrl` / `type`） |
+| `N1` | SD-NOTIFY 發布後舊 `GET /api/notifications?role=` 已移除：資料斷言用 NT1 `GET /api/internal/test-data/notifications?recipientUserId=&recipientRole=`；收件者本人用 NA3 `GET /api/notifications/groups/platform/items`（KYC 通知無對象）、飼主停權通知用 NA2 `GET /api/notifications/groups/{保母 userId}/items`；欄位 `linkUrl` 改 `linkPath`（SD-NOTIFY §6.3、§6.6；與 TS-017 §0 `N1` 一致） |
 | 稽核 `action` | 提交 `KYC_SUBMITTED`、核准 `KYC_APPROVED`、退件 `KYC_REJECTED`、停權 `SITTER_SUSPENDED`、解除停權 `SITTER_UNSUSPENDED`、刪除 `KYC_FILES_DELETED` |
 | `deletionCause` | 被取代逾期 `SUPERSEDED_EXPIRED`；帳號註銷 `ACCOUNT_CLOSED` |
 | 通知 `type` | 核准 `KYC_APPROVED`；退件 `KYC_REJECTED`；停權（保母）`SITTER_SUSPENDED`；停權（飼主）`SITTER_SUSPENDED_OWNER`；解除 `SITTER_UNSUSPENDED`；KYC 頁連結 `linkPath=/sitter/kyc` |
@@ -991,6 +991,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 引用更新（狀態維持 Approved）：§10.3 `N1` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）的舊平鋪列表改為 SD-NOTIFY NT1 / NA2 / NA3，對齊 TS-017 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-12 | 核准後措辭修訂（狀態維持 Approved）：§5.3 補 contract 檔放置規則（第一次發布前放 `db/pending/V20261212_40__trust_kyc_contract.sql.next`，第二次發布移回 `db/migration`），比照 SD-SUPPLY §5.2 | SD-NOTIFY 第 2 輪審查跨 SD Y2（`docs/reviews/_sd-cross-check.md`） |
 | 2026-12-12 | 核准後修訂（狀態維持 Approved）：依 SD-NOTIFY CQ-4 使用者 2026-12-12 決定改號。contract `V20261207_30` → `V20261212_40`、SD-SUPPLY contract `V20261207_21` → `V20261212_30`；第二次發布改為與 SD-NOTIFY contract `V20261212_20` 同批，順序 `_20` → `_30` → `_40`；同步 §5.1 版號說明與規則、§5.1.1 位置 (2)、§5.3 標題與版號說明（補三支 contract 無欄位相依）、T-D1、`KycMigrationIntegrationTest`、決策 21、CQ-8、CQ-9 | SD-NOTIFY expand `V20261212_10` 先上線，原 contract 版號會小於已套用最大版號（Flyway `outOfOrder=false`） |
 | 2026-12-11 | 實作回饋（狀態維持 Approved）：§10.2 通知偏好列明列可關閉類別 4 類，`ACCOUNT_AUTH` 不在可關閉範圍 | 正式站 E2E `sitter-setup` 400（TS-017 §6） |

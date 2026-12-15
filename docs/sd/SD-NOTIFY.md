@@ -951,14 +951,16 @@ erDiagram
 
 | 路由 | 角色 | API | 狀態（載入 / 空 / 錯誤 / 無權限） | 主要 testid |
 |------|------|-----|--------------------------------|------------|
-| `/sitter/notifications`、`/owner/notifications`（第一層） | 該前綴角色（`RequireRole` + 全域守衛 §9.4） | NA1、NA4、NA6 | 載入：骨架 `notification-groups-loading`；空（無平台、無群組）：「目前沒有通知」`notification-groups-empty`；錯誤：「載入失敗，請稍後再試」+ 重試 `notification-groups-error`、`notification-groups-btn-retry`；403 `ROLE_MISMATCH`（理論上不發生）：「請切換至{角色}身分」 | `notification-group-platform`、`notification-group-{subjectUserId}`、`notification-group-{key}-name`、`notification-group-{key}-unread`、`notification-group-{key}-latest-title`、`notification-group-{key}-latest-time`、`notification-groups-btn-read-all`、`notification-groups-btn-prev`、`notification-groups-btn-next`（`{key}` = `platform` 或 subjectUserId） |
-| `/sitter/notifications/:subjectKey`、`/owner/notifications/:subjectKey`（第二層；`subjectKey` = UUID 或 `platform`） | 同上 | NA2 / NA3、NA5 | 載入：`notification-detail-loading`；空：「此對象目前沒有通知」`notification-detail-empty`；錯誤：同上 `notification-detail-error`；`subjectKey` 非 UUID 且非 `platform` → 直接導回第一層 | `notification-detail-btn-back`、`notification-detail-title`、`notification-item-{id}`、`notification-item-{id}-title`、`notification-item-{id}-content`、`notification-item-{id}-time`、`notification-item-{id}-unread-dot`、`notification-detail-btn-prev`、`notification-detail-btn-next` |
-| `/preferences`（沿用路徑，入口在「我的」） | OWNER / SITTER（ADMIN → `RequireRole` 導回） | NA7、NA8 | 載入：`preferences-loading`；錯誤：`preferences-error`；送出失敗：開關回復原值並顯示 `preferences-save-error`「設定未儲存，請稍後再試」 | `preferences-toggle-order-affair-email`、`preferences-toggle-account-auth-email`（`disabled`）、`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」、`preferences-order-affair-mandatory-note`「關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email」（AC-3.4 字面） |
+| `/sitter/notifications`、`/owner/notifications`（第一層） | 該前綴角色（`RequireRole` + 全域守衛 §9.4） | NA1、NA4、NA6 | 載入：骨架 `notification-groups-loading`；空（無平台、無群組）：「目前沒有通知」`notification-groups-empty`；錯誤：「載入失敗，請稍後再試」+ 重試 `notification-groups-error`、`notification-groups-btn-retry`；403 `ROLE_MISMATCH`（理論上不發生）：「請切換至{角色}身分」；「全部已讀」失敗：`notification-groups-read-all-error` | 頁面容器 `notification-groups-page`、`notification-group-platform`、`notification-group-{subjectUserId}`、`notification-group-{key}-name`、`notification-group-{key}-unread`、`notification-group-{key}-latest-title`、`notification-group-{key}-latest-time`、`notification-groups-btn-read-all`、`notification-groups-btn-prev`、`notification-groups-btn-next`（`{key}` = `platform` 或 subjectUserId） |
+| `/sitter/notifications/:subjectKey`、`/owner/notifications/:subjectKey`（第二層；`subjectKey` = UUID 或 `platform`） | 同上 | NA2 / NA3、NA5 | 載入：`notification-detail-loading`；空：「此對象目前沒有通知」`notification-detail-empty`；錯誤：同上 `notification-detail-error` + 重試 `notification-detail-btn-retry`；點單則 NA5 失敗：`notification-detail-action-error`（404 →「此通知已不存在」並重抓列表；403 `ROLE_MISMATCH` →「請切換至{角色}身分」；其他 →「操作失敗，請稍後再試」）；`subjectKey` 非 UUID 且非 `platform` → 直接導回第一層 | 頁面容器 `notification-detail-page`、`notification-detail-btn-back`、`notification-detail-title`、`notification-item-{id}`、`notification-item-{id}-title`、`notification-item-{id}-content`、`notification-item-{id}-time`、`notification-item-{id}-unread-dot`、`notification-detail-btn-prev`、`notification-detail-btn-next` |
+| `/preferences`（沿用路徑；入口暫放 `/demo` 的 `btn-go-preferences`，「我的」頁待 SD-FRONTEND-SPEC §3 BottomNav 定義後移入） | OWNER / SITTER（ADMIN → `RequireRole` 導回） | NA7、NA8 | 載入：`preferences-loading`；錯誤：`preferences-error` + 重試 `preferences-btn-retry`；送出失敗：開關回復原值並顯示 `preferences-save-error`「設定未儲存，請稍後再試」 | 頁面容器 `preferences-page`、`preferences-toggle-order-affair-email`、`preferences-toggle-account-auth-email`（`disabled`）、`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」、`preferences-order-affair-mandatory-note`「關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email」（AC-3.4 字面） |
 | `/notifications`（舊路由） | 任一登入角色 | — | 導向 `/{目前角色}/notifications`；ADMIN → `/demo` | — |
-| 全站 | — | NA4 | 底部導覽「通知」徽章；角色切換入口圓點 | `nav-bottom-notifications`、`nav-bottom-notifications-badge`、`btn-role-toggle-unread-dot` |
+| 全站 | — | NA4 | 底部導覽「通知」徽章；角色切換入口圓點；守衛切換失敗訊息（§9.4） | `nav-bottom-notifications`、`nav-bottom-notifications-badge`、`btn-role-toggle-unread-dot`、`role-switch-error` |
+| `/demo`（暫代「我的」的入口，2026-12-15 使用者決定） | OWNER / SITTER（帳號設定含 ADMIN） | — | — | `btn-go-notifications`（依角色連 `/sitter/notifications` 或 `/owner/notifications`）、`btn-go-preferences`（→ `/preferences`，OWNER / SITTER）、`btn-go-account-settings`（→ `/account-settings`，所有角色） |
 
 - 移除 `AppHeader` 鈴鐺與下拉（`{role}-header-bell*`）、舊 `NotificationsPage` 的平鋪列表與 `{role}-notifications-*` testid（G-1）。
-- testid 命名：PRD-014 AC 已指定 `notification-group-*`、`notification-detail-btn-back`、`nav-bottom-notifications`，兩種角色共用同一頁元件，不加角色前綴；依 SD-FRONTEND-SPEC §4 登記為「跨角色共用頁 / 全域元件」例外（§13 F-3）。
+- testid 命名：PRD-014 AC 已指定 `notification-group-*`、`notification-detail-btn-back`、`nav-bottom-notifications`，兩種角色共用同一頁元件，不加角色前綴；依 SD-FRONTEND-SPEC §4 登記為「跨角色共用頁 / 全域元件」例外（§13 F-3，已登記）。
+- 偏好 / 帳號設定入口暫放 `/demo`（使用者 2026-12-15 決定）：SD-FRONTEND-SPEC §3 BottomNav 只實作「通知」一項（CQ-6），「我的」頁未定義前，`btn-go-preferences`、`btn-go-account-settings` 留在 `/demo`；「我的」定義後移入並保留同名 testid。
 
 ### 9.2 第一層 / 第二層畫面規則
 
@@ -966,9 +968,9 @@ erDiagram
 |------|------|
 | 群組列 | 名稱（`subjectClosed` → 「已註銷使用者」；無名稱 → 「未命名使用者」，CQ-10）、未讀數（0 不顯示）、最新一則標題、最新時間 `formatDateTime`（Asia/Taipei `YYYY-MM-DD HH:mm`）。平台群組固定標題「平台通知」，只在第 1 頁置頂 |
 | 排序 / 分頁 | 依 NA1 回應順序；每頁 20；上一頁 / 下一頁按鈕 |
-| 全部已讀 | 第一層頁首按鈕；成功後重抓 NA1、NA4；只影響目前角色 |
+| 全部已讀 | 第一層頁首按鈕；成功後重抓 NA1、NA4；只影響目前角色；**未讀 0 時不停用**（照常可按，NA6 回 `{ "updated": 0 }`，使用者 2026-12-15 決定），只在送出中停用並顯示「處理中…」；失敗顯示 `notification-groups-read-all-error` |
 | 第二層 | 頁首：返回鈕（回第一層並保留原頁碼）+ 對象名稱；每則：標題、內容（保留換行，純文字渲染，不用 `dangerouslySetInnerHTML`）、時間、未讀圓點；進入不呼叫 NA5 |
-| 點擊單則 | 呼叫 NA5 → 成功後依序：(1) 舊路徑相容轉換（`/client/orders` → `/owner/orders` 等，保留現行 `resolveNotificationLink`）；(2) `getSafeRedirectTarget(linkPath, '/{role}/notifications')`（SD-FRONTEND-SPEC §2.5）；(3) **以 React Router `matchRoutes` 比對 `routes.tsx` 的已知路由**，不匹配 → fallback（`/%09/evil.example` 等通過 (2) 但不是站內頁的值在此被擋，審查 I4）。fallback = 導 `/{role}/notifications`（BR-17、EX-19）；NA5 回 404 → 顯示「此通知已不存在」並重抓列表；NA5 其他錯誤 → 顯示錯誤、不導向 |
+| 點擊單則 | 呼叫 NA5 → 成功後依序：(1) 舊路徑相容轉換（`/client/orders` → `/owner/orders` 等，保留現行 `resolveNotificationLink`）；(2) `getSafeRedirectTarget(linkPath, '/{role}/notifications')`（SD-FRONTEND-SPEC §2.5）；(3) **以 React Router `matchRoutes` 比對 `routes.tsx` 的已知路由**，不匹配 → fallback（`/%09/evil.example` 等通過 (2) 但不是站內頁的值在此被擋，審查 I4）。fallback = 導 `/{role}/notifications`（BR-17、EX-19）；NA5 回 404 → `notification-detail-action-error`「此通知已不存在」並重抓列表；NA5 其他錯誤 → 同一 testid 顯示錯誤、不導向。**點已讀通知仍呼叫 NA5**（前端不依 `isRead` 略過；NA5 對已讀通知冪等、回原 `readAt`（§6.3），使用者 2026-12-15 決定） |
 | 快取失效 | NA5 / NA6 成功、角色切換後：invalidate `['notifications', role, ...]` 與 `['notifications', 'unread-count', role]` |
 
 ### 9.3 徽章與輪詢
@@ -976,17 +978,18 @@ erDiagram
 | 項目 | 規則 |
 |------|------|
 | `nav-bottom-notifications-badge` | `unreadCount` 0 → 不渲染；1–99 → 數字；≥ 100 → 「99+」（BR-15） |
-| `btn-role-toggle-unread-dot` | `otherRoleHasUnread = true` 時顯示圓點（不顯示數字）；現況角色切換入口為 `/demo` 的 `btn-role-toggle`，BottomNav「我的」內的切換入口定義後同樣掛（CQ-6） |
-| 輪詢 | NA4：`staleTime` 30 秒、`refetchInterval` 60 秒、`refetchOnWindowFocus`、背景不輪詢（沿用現況 `useNotifications`）；不使用 WebSocket / SSE（Cloud Run `min-instances: 0`，§11 決策 11） |
+| `btn-role-toggle-unread-dot` | `otherRoleHasUnread = true` 時顯示圓點（不顯示數字）；掛在「切到另一角色」的那顆按鈕上（使用者 2026-12-15 決定）：目前保母 → 掛在 `btn-role-toggle`（切換為飼主），目前飼主 → 掛在 `btn-role-switch-sitter`（切換為保母）；ADMIN 不顯示。現況兩顆按鈕都在 `/demo`，BottomNav「我的」內的切換入口定義後同樣掛（CQ-6） |
+| 輪詢 | NA4：`staleTime` 30 秒、`refetchInterval` 60 秒、`refetchOnWindowFocus`、背景不輪詢（沿用現況 `useNotifications`）；**`retry: false`**（使用者 2026-12-15 決定）：失敗不走全域重試（1 + 2 + 4 秒），避免 §9.4 守衛卡在 `role-switch-guard-loading` 約 7 秒，徽章與圓點靠下一輪 60 秒輪詢補回；不使用 WebSocket / SSE（Cloud Run `min-instances: 0`，§11 決策 11） |
 | ADMIN | 不渲染通知項、不呼叫 NA4（避免 403） |
+| NA4 舊格式容錯 | 回應缺 `unreadCount` / `otherRoleHasUnread` / `otherRoleAvailable`（例：舊後端或舊 mock 回 `{ data: 0 }`）時，`unreadCount` 視為 0、兩個布林視為 false（使用者 2026-12-15 決定）：徽章不顯示、圓點不顯示、守衛不提示（交給 `RequireRole`） |
 
 ### 9.4 BR-25 全站路由守衛（規格；實作歸 SD-FRONTEND-SPEC，AC-2.5 對應實作引用）
 
 | 項目 | 規則 |
 |------|------|
-| 位置 | `RoleRouteGuard`，包在 `RequireAuth` 內、`RequireRole` 外，只套用 `/owner/*` 與 `/sitter/*` 兩組角色前綴路由。公開別名 `/sitter/:sitterId/profile`（轉址 `/booking/:sitterId`，在 `RequireAuth` 外）不套用（CQ-8） |
-| 判定 | 路由角色：`/owner/` → OWNER、`/sitter/` → SITTER。路由角色 = 目前角色 → 直接放行。目前角色為 ADMIN → 不提示，交給 `RequireRole`。不同時讀 NA4 `otherRoleAvailable`（React Query 快取；載入中顯示 `role-switch-guard-loading`，不渲染目標頁）：false 或 NA4 失敗 → 不提示，交給 `RequireRole`（現況導 `/demo`）；true → 顯示對話框 |
-| 對話框 | `role-switch-prompt`；文字 `role-switch-prompt-message`「此頁面屬於{飼主 / 保母}身分，是否切換？」；`role-switch-prompt-btn-confirm` → 呼叫既有角色切換（`RoleContext.setRole` → manual 模式 `POST /api/auth/switch-role`）成功後以原 URL `replace` 導向；切換失敗 → 顯示錯誤並視同取消；`role-switch-prompt-btn-cancel` → 不切換、`replace` 導向 `/{目前角色}/notifications` |
+| 位置 | `RoleRouteGuard`（實作與掛載見 SD-FRONTEND-SPEC §2.12：`RequireAuth` > `App` > `RoleRouteGuard` > 各 `RequireRole`），包在 `RequireAuth` 內、`RequireRole` 外，依 pathname 只套用 `/owner/*` 與 `/sitter/*` 兩組角色前綴路由。公開別名 `/sitter/:sitterId/profile`（轉址 `/booking/:sitterId`，在 `RequireAuth` 外）不套用（CQ-8） |
+| 判定 | 路由角色：`/owner/` → OWNER、`/sitter/` → SITTER。路由角色 = 目前角色 → 直接放行。目前角色為 ADMIN → 不提示，交給 `RequireRole`。不同時讀 NA4 `otherRoleAvailable`（React Query 快取；載入中顯示 `role-switch-guard-loading`，不渲染目標頁）：false 或 NA4 失敗 → 不提示，交給 `RequireRole`（現況導 `/demo`）；NA4 不重試（§9.3），失敗即放行；NA4 回舊格式視為 false（§9.3）；true → 顯示對話框 |
+| 對話框 | `role-switch-prompt`；文字 `role-switch-prompt-message`「此頁面屬於{飼主 / 保母}身分，是否切換？」；`role-switch-prompt-btn-confirm` → 呼叫既有角色切換（`RoleContext.setRole` → manual 模式 `POST /api/auth/switch-role`）成功後以原 URL `replace` 導向；切換失敗 → 視同取消，導向 `/{目前角色}/notifications` 並在頁面上方顯示 `role-switch-error`；`role-switch-prompt-btn-cancel` → 不切換、`replace` 導向 `/{目前角色}/notifications` |
 | 不做 | 不判定來源（Email / 書籤 / 分享 / 手動輸入一律相同）；不自動切換（baseline §1.1）；不觸發動態建立 profile（只在 `otherRoleAvailable = true` 時提示）；不呼叫 NA5（不標已讀，BR-14） |
 | 無前綴路由 | `/orders/{orderId}/modifications/...`、`/orders/{orderId}/visits/{visitId}/care-log` 等不判定、不提示（AC-2.5 情境 4；CQ-11） |
 | 測試 | Vitest `roleRouteGuard.test.tsx`（判定表：同角色、異角色有 profile、異角色無 profile、ADMIN、無前綴、NA4 失敗、確認、取消）；TS-014 E2E |
@@ -1115,7 +1118,7 @@ erDiagram
 
 | # | 修訂內容 | 依據 |
 |---|---------|------|
-| G-1 | **刪除 §4.4 過渡契約**（含 4 項待辦），改為一行引用：「通知列表、未讀數、已讀、偏好：見 SD-NOTIFY §6」。待辦 (1) 類型代碼清單 → 本 SD §7.1 / §7.3；(2) 回應格式 → §6.1；(3) `linkUrl` 空字串 → 改 `linkPath` 缺欄；(4) 舊呼叫點 → §13.6 | PRD-014 §9.2；SD-PLAN §0 註記 |
+| G-1 | **已完成 2026-12-15**：**刪除 §4.4 過渡契約**（含 4 項待辦），改為一行引用：「通知列表、未讀數、已讀、偏好：見 SD-NOTIFY §6」。待辦 (1) 類型代碼清單 → 本 SD §7.1 / §7.3；(2) 回應格式 → §6.1；(3) `linkUrl` 空字串 → 改 `linkPath` 缺欄；(4) 舊呼叫點 → §13.6 | PRD-014 §9.2；SD-PLAN §0 註記 |
 | G-2 | §6.1 新增 Flyway 版號通則：「contract 版號必須大於第一次發布已套用的最大版號；repo 不開 `out-of-order`」（目前只在 SD-TRUST / SD-SUPPLY） | §5.0 |
 | G-3 | （建議）`CurrentActor.currentRole()` 移到共用套件，供 SD-NOTIFY 等非訂單模組使用 | §2.4.2 |
 | G-4 | §3.6 `OutboundHttpArchTest` 列冊：若 Resend 呼叫拆出新類別，同步列冊 | §8.1 |
@@ -1126,11 +1129,11 @@ erDiagram
 
 | # | 修訂內容 | 依據 |
 |---|---------|------|
-| F-1 | §3 待辦 `BottomNav`：定義保母 / 飼主各 5 項、路由、`nav-bottom-{item}`；「通知」項依本 SD §9.3（CQ-6） | PRD-014 AC-2.6 |
-| F-2 | **新增全域規則「角色前綴路由守衛」**（BR-25 為規則出處，規格見本 SD §9.4）：適用範圍、判定、對話框文案與 testid、取消導向、不觸發動態建立 profile、公開別名排除（CQ-8）。本 SD AC-2.5 對應實作引用該節 | PRD-014 BR-25、§9.2 |
-| F-3 | §4 testid 規範登記例外：`nav-bottom-*`（全域）、`notification-*`、`preferences-*`（跨角色共用頁）、`role-switch-prompt-*`、`role-switch-guard-loading`（全域）、`btn-role-toggle-unread-dot` | §9.1；審查 S8 |
-| F-4 | §3 目錄：移除 `AppHeader` 鈴鐺描述；新增 `NotificationGroupsPage`、`NotificationDetailPage`、`RoleRouteGuard` | G-1 |
-| F-5 | §2.5 新增規則：由 API 回應決定、可能指向任意站內路徑的導頁（目前只有通知點擊）在 `getSafeRedirectTarget` 之後，必須再以 `matchRoutes` 比對 `routes.tsx` 的已知路由，不匹配 → fallback（通知為 `/{role}/notifications`） | BR-17；審查 I4（X7） |
+| F-1 | **已完成 2026-12-15**（依 CQ-6 退路：只實作「通知」一項，其餘 4 項待定，SD-FRONTEND-SPEC §3）：§3 待辦 `BottomNav`：定義保母 / 飼主各 5 項、路由、`nav-bottom-{item}`；「通知」項依本 SD §9.3（CQ-6） | PRD-014 AC-2.6 |
+| F-2 | **已完成 2026-12-15**（SD-FRONTEND-SPEC §2.12）：**新增全域規則「角色前綴路由守衛」**（BR-25 為規則出處，規格見本 SD §9.4）：適用範圍、判定、對話框文案與 testid、取消導向、不觸發動態建立 profile、公開別名排除（CQ-8）。本 SD AC-2.5 對應實作引用該節 | PRD-014 BR-25、§9.2 |
+| F-3 | **已完成 2026-12-15**（另登記 `role-switch-error`）：§4 testid 規範登記例外：`nav-bottom-*`（全域）、`notification-*`、`preferences-*`（跨角色共用頁）、`role-switch-prompt-*`、`role-switch-guard-loading`（全域）、`btn-role-toggle-unread-dot` | §9.1；審查 S8 |
+| F-4 | **已完成 2026-12-15**：§3 目錄：移除 `AppHeader` 鈴鐺描述；新增 `NotificationGroupsPage`、`NotificationDetailPage`、`RoleRouteGuard` | G-1 |
+| F-5 | **已完成 2026-12-15**（SD-FRONTEND-SPEC §2.5）：§2.5 新增規則：由 API 回應決定、可能指向任意站內路徑的導頁（目前只有通知點擊）在 `getSafeRedirectTarget` 之後，必須再以 `matchRoutes` 比對 `routes.tsx` 的已知路由，不匹配 → fallback（通知為 `/{role}/notifications`） | BR-17；審查 I4（X7） |
 
 ### 13.3 SD-ORDER
 
@@ -1214,6 +1217,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），只改 §9 與 §13：§9.1 補 testid（頁面容器 `notification-groups-page`、`notification-detail-page`、`preferences-page`；`notification-groups-read-all-error`、`notification-detail-action-error`、`notification-detail-btn-retry`、`preferences-btn-retry`、`role-switch-error`、`btn-go-account-settings`），`/preferences` 入口改為 `/demo` 的 `btn-go-preferences`，`btn-go-notifications` 依角色連 `/{role}/notifications`；寫入使用者已同意的 6 項前端決定：(1) `btn-role-toggle-unread-dot` 掛在切到另一角色的按鈕（保母 → `btn-role-toggle`、飼主 → `btn-role-switch-sitter`，§9.3）；(2) NA4 `retry: false`、靠 60 秒輪詢補回（§9.3、§9.4）；(3)「全部已讀」未讀 0 時不停用（§9.2）；(4) 點已讀通知仍呼叫 NA5（§9.2）；(5) 偏好 / 帳號設定入口暫放 `/demo`（§9.1）；(6) NA4 回舊格式視為 0 / false（§9.3、§9.4）；§9.4 守衛切換失敗導向與 `role-switch-error`；§13.1 G-1、§13.2 F-1 ~ F-5 標註已完成 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-15 | 實作細節回寫（狀態不變）：建構檢查例外改 `InvalidNotificationException`（避開全域 `IllegalArgumentException` → 400）；NA1 查詢次數改寫為實際句數；§8.2 補 `email.connect-timeout`、`app.email.mode`、`app.email.resend-endpoint`、`NotifySettings`；NT2 補 `linkPath` / `subjectUserId` 400 與 flush；§10.2 註明 `splitSqlScript` 存取方式 | /dev SD-NOTIFY 後端實作 |
 | 2026-12-12 | 使用者核准，狀態 → Approved；CQ-7 的 14 則擬定文案（§7.3）一併由使用者確認 | 使用者 2026-12-12 核准 |
 | 2026-12-12 | 建立（Draft）：依 Approved PRD-014（24 條 AC）設計 outbox 投遞欄位與對象使用者、`notification_templates`（59 列種子）、偏好只剩 Email 與 BR-26 轉換、expand `V20261212_10` / contract `V20261212_20`、NA1–NA8、NC1–NC2、NT1–NT3、`enqueue` 新契約、NC1 搶單 / 退避 / 節流 / 轉義、前端兩層通知中心與 BR-25 守衛規格；接手 SD-GLOBAL-SPEC §4.4 與 SD-TRUST CQ-2；CQ-1~11 待使用者決定 | PRD-014 核准（使用者 2026-12-12） |

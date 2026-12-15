@@ -108,6 +108,7 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 - 由網址參數（`/login?redirect=`、`/register?redirect=`）或 API 回應決定的導頁目標，一律經 `src/utils/safeRedirect.ts` 的 `getSafeRedirectTarget(raw, fallback)`：須以 `/` 開頭、**第二字元不是 `/` 也不是 `\`**、不含控制字元（U+0000–U+001F、U+007F）與空白，且 `new URL(target, location.origin).origin === location.origin`；任一不符 → 回 `fallback`（該角色首頁）。輸入值以 `URLSearchParams.get` 取得（已解碼一次，`%2F%2Fevil.example` 會變成 `//evil.example` 而被擋），之後不再自行 `decodeURIComponent`。
 - 取代現況 `LoginPage.tsx` / `RegisterPage.tsx` 的 `/^\/(?!\/)/`（`/\evil.example` 會通過，瀏覽器把 `\` 視為 `/`，NFR-003 G-9）；全站不得另寫導頁判斷。
 - 測試：Vitest `safeRedirect.test.ts` 與 E2E 以 `//evil.example`、`/\evil.example`、`https://evil.example`、`javascript:alert(1)`、`/%09/evil.example`、`%2F%2Fevil.example` 為 `redirect`，登入後 URL 的 origin 仍為站內；合法的 `/sitter/orders?tab=x` 照常導回。
+- **API 回應決定的任意站內導頁須再比對已知路由（2026-12-15，SD-NOTIFY §9.2、§13.2 F-5，BR-17）**：目標由 API 回應決定、可能指向任意站內路徑的導頁（目前只有通知點擊，`components/notifications/resolveNotificationLink.ts`），在 `getSafeRedirectTarget` 之後必須再以 React Router `matchRoutes` 比對 `routes.tsx` 的已知路由，最後一個命中節點須帶 `path`（只命中 pathless layout route 不算），不匹配 → fallback（通知為 `/{role}/notifications`）。`/%09/evil.example` 這類通過 `getSafeRedirectTarget` 但不是站內頁的值在此被擋。已知路由來源：`routes.tsx` 把路由表抽成常數 `appRouteElements`，`AppRoutes` 以 `<Routes>{appRouteElements}</Routes>` 渲染，另以 `createRoutesFromElements(appRouteElements)` 轉成 `RouteObject[]`（`getKnownRoutes()` 延遲建立並快取），由頁面傳入 `resolveNotificationLink`，避免該模組反向 import `routes.tsx` 造成循環依賴。測試：Vitest `resolveNotificationLink.test.ts`。
 
 ### 2.6 前端頁面資安標頭與 CSP（Firebase Hosting，2026-11-22，NFR-003 SEC-WEB-2、CQ-21 ~ 23）
 - **由 `firebase.json` 的 `hosting.headers` 下發**（Spring 只管 API 回應，SD-GLOBAL-SPEC §3.5）。套用前端所有路徑（首頁、SPA 深層路徑、`/assets/*.js`、`/sw.js`、manifest）：
@@ -159,6 +160,23 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 - **本文件只放共通碼的共通行為**：例 401 `UNAUTHENTICATED`（§2.1 換發 / 導向登入）、429 `RATE_LIMITED`（依 `Retry-After`）、`ORDER_BUSY` / `IDEMPOTENCY_IN_PROGRESS` 的自動重試規則（SD-ORDER §9.2）、輸入上限錯誤（§2.9）。同一共通碼在不同頁面的文案差異（例 `NOT_FOUND`「找不到此保母」/「找不到保母資料」）仍由各模組 SD §9 定。
 - 本文件不維護全站錯誤碼對照表；PRD 提及「SD-FRONTEND-SPEC 錯誤碼對照表」者，一律改讀對應模組 SD §9。
 
+### 2.12 角色前綴路由守衛（2026-12-15，PRD-014 BR-25；規格出處 SD-NOTIFY §9.4、§13.2 F-2）
+
+雙角色帳號以目前角色開啟另一角色前綴的網址（Email 深連結、書籤、分享、手動輸入一律相同）時，先詢問是否切換，不直接被 `RequireRole` 導走。
+
+| 項目 | 規則 |
+|------|------|
+| 實作 | `components/auth/RoleRouteGuard.tsx`（畫面與切換動作）+ `components/auth/roleRouteGuardLogic.ts`（純函式 `needsRoleCheck`、`decideRoleRoute`，供 Vitest 共用）；路由角色判定 `components/notifications/notificationRoutes.ts` 的 `roleOfPrefixedPath` |
+| 掛載位置 | `routes.tsx` 中 `RequireAuth` > `App` > `RoleRouteGuard`（pathless layout route）> 各 `RequireRole`；即所有登入後路由都經過守衛、所有 `RequireRole` 都在守衛之內 |
+| 適用範圍 | 依 pathname 只判定 `/owner/*`（路由角色 OWNER，前端角色 `client`）與 `/sitter/*`（SITTER）。無角色前綴的路由（`/orders/...`、`/pets`、`/preferences`、`/demo`、`/care-notes/...`、`/visit-reports/...` 等）不判定、不提示（AC-2.5 情境 4、SD-NOTIFY CQ-11）。公開別名 `/sitter/:sitterId/profile` 與 `/booking/*` 在 `RequireAuth` 外，不經過守衛（SD-NOTIFY CQ-8） |
+| 判定 | 路由角色 = 目前角色 → 放行；目前角色 ADMIN → 放行（不提示、不呼叫 NA4，交給 `RequireRole`）；否則讀 NA4 `otherRoleAvailable`（與底部導覽徽章同一個 React Query key，去重）：載入中 → 顯示 `role-switch-guard-loading`「載入中…」，不渲染目標頁；NA4 失敗或 `false` → 放行，交給 `RequireRole`（現況導 `/demo`）；`true` → 顯示對話框 |
+| NA4 不重試 | `useUnreadCountQuery` 設 `retry: false`，NA4 失敗時守衛立即放行，不因全域 5xx 重試（1 + 2 + 4 秒）卡在載入中約 7 秒；徽章靠下一輪 60 秒輪詢補回（SD-NOTIFY §9.3） |
+| 對話框 | `role-switch-prompt`（`role="dialog"`）；文字 `role-switch-prompt-message`「此頁面屬於{飼主 / 保母}身分，是否切換？」；`role-switch-prompt-btn-confirm`「切換」→ `RoleContext.setRole`（manual 模式 `POST /api/auth/switch-role`，與 `/demo` 角色切換同一套）成功後以原 URL（含 search、hash）`replace` 導向；切換中兩鈕停用、確認鈕顯示「切換中…」 |
+| 切換失敗 | 視同取消：`replace` 導向 `/{目前角色}/notifications`，以 location state 帶錯誤訊息，守衛在頁面上方顯示 `role-switch-error`（`RoleSwitchError` 的訊息，其他錯誤為「切換身分失敗，請稍後再試」） |
+| 取消 | `role-switch-prompt-btn-cancel`「取消」→ 不切換、`replace` 導向 `/{目前角色}/notifications` |
+| 不做 | 不判定來源；不自動切換（baseline §1.1）；不觸發動態建立 profile（只在 `otherRoleAvailable = true` 時提示）；不呼叫 NA5（不標已讀，BR-14） |
+| 測試 | Vitest `components/auth/roleRouteGuard.test.tsx`（判定表：同角色、異角色有 profile、異角色無 profile、ADMIN、無前綴、NA4 載入中 / 失敗、確認、取消、切換失敗）；E2E 見 TS-014 |
+
 ## 3. 目錄與元件架構
 
 ```text
@@ -168,7 +186,9 @@ frontend/
 │   ├── api/
 │   │   └── axiosClient.ts       # 實作 401 Queue 與 Refresh 邏輯
 │   ├── components/
-│   │   ├── layout/              # AppShell, AppHeader, BottomNav（尚未實作，見下方待辦）
+│   │   ├── auth/                # RequireAuth, RequireRole, RoleRouteGuard + roleRouteGuardLogic（BR-25 守衛，§2.12）
+│   │   ├── layout/              # AppShell（footer 槽放 BottomNav）, AppHeader（無通知鈴鐺）, BottomNav, PublicPageShell
+│   │   ├── notifications/       # NotificationBadge, notificationRoutes, resolveNotificationLink（§2.5）
 │   │   ├── modals/              # BottomSheet (共用骨架), PetFormModal 等
 │   │   └── ui/                  # Button, Card, StatusBadge (Design System 元件)
 │   ├── contexts/
@@ -177,11 +197,21 @@ frontend/
 │   ├── pages/
 │   │   ├── sitter/              # 保母專屬畫面
 │   │   ├── client/              # 飼主專屬畫面
-│   │   └── shared/              # 共用畫面 (PetProfile, Booking Wizard)
-│   └── hooks/                   # React Query custom hooks (如 useOrders, usePets)
+│   │   └── shared/              # 共用畫面 (PetProfile, Booking Wizard, NotificationGroupsPage, NotificationDetailPage, PreferencesPage)
+│   ├── hooks/                   # React Query custom hooks (如 useOrders, usePets, useNotifications)
+│   └── routes.tsx               # 路由表常數 appRouteElements；另以 createRoutesFromElements 產生已知路由供 matchRoutes（§2.5）
 ```
 
-**待辦：全站底部導覽 `BottomNav`（2026-11-22 使用者決定，SD-FULFILL CQ-12）**：BR §2.1 / §2.2 定義保母五項（行程、訂單、收款、通知、我的）、飼主五項（行程、訂單、保母、通知、我的）底部導覽，現況只有 `AppShell` 預留 80px 空間。SD-FULFILL 本次只在現有導覽加「行程」入口（保母 `/sitter/visits`、飼主 `/owner/visits`）；全站 `BottomNav` 的項目、路由對應與全域 testid（例 `nav-bottom-{item}`，需在 §4 登記為全域元件例外）於本文件另行定義後再實作。
+- **通知鈴鐺已移除（2026-12-15，SD-NOTIFY §9.1）**：`AppHeader` 不再有鈴鐺與下拉（舊 `{role}-header-bell*`），舊平鋪 `NotificationsPage` 與 `{role}-notifications-*` testid 一併移除；通知入口改為底部導覽「通知」與通知中心兩層頁（`NotificationGroupsPage` 第一層、`NotificationDetailPage` 第二層，路由 `/sitter/notifications[/:subjectKey]`、`/owner/notifications[/:subjectKey]`，規格見 SD-NOTIFY §9）。
+
+**全站底部導覽 `BottomNav`（2026-11-22 使用者決定，SD-FULFILL CQ-12；2026-12-15 依 SD-NOTIFY CQ-6 部分實作）**：BR §2.1 / §2.2 定義保母五項（行程、訂單、收款、通知、我的）、飼主五項（行程、訂單、保母、通知、我的）。
+
+| 項目 | 現況（`components/layout/BottomNav.tsx`） |
+|------|-----------------------------------------|
+| 掛載 | `App.tsx` 把 `BottomNav` 放進 `AppShell` 的 `footer` 槽，掛在所有登入後頁面（殼底部固定，不隨內容捲動）；`PublicPageShell`（`/booking/*`）只在有 session 時掛 |
+| 項目 | **只有「通知」一項**（SD-NOTIFY CQ-6 退路）：`nav-bottom-notifications`，`NavLink` 連 `/{目前角色}/notifications`（`client` → `/owner/notifications`），作用中時文字為 `--color-primary`；徽章 `nav-bottom-notifications-badge` 為目前角色未讀數（NA4，0 不渲染、≥ 100 顯示「99+」，SD-NOTIFY §9.3） |
+| ADMIN | 不渲染整條導覽、不呼叫 NA4 |
+| 其餘 4 項 | **待定**：行程、訂單、收款 / 保母、我的的路由對應與 testid（`nav-bottom-{item}`）尚未定義，定義後再實作。「我的」頁未定義前，通知偏好與帳號設定入口暫放 `/demo`（`btn-go-preferences`、`btn-go-account-settings`）、角色切換入口暫為 `/demo` 的 `btn-role-switch-sitter` / `btn-role-toggle`（SD-NOTIFY §9.1、§9.3） |
 
 ---
 
@@ -199,6 +229,16 @@ frontend/
 | 列表卡片 | `data-testid="sitter-order-card-{orderId}"` | 列表中的個別訂單卡片 (動態 ID) |
 | 共用模態框 | `data-testid="modal-plan-selection-overlay"` | 點擊外部關閉方案選擇 Modal |
 | 全域元件 | `data-testid="btn-role-toggle"` | 右上角角色切換按鈕 |
+
+**不加角色前綴的登記例外（2026-12-15，SD-NOTIFY §9.1、§13.2 F-3）**：兩種角色共用同一元件或屬全站元件者不加 `[role]-` 前綴，PRD-014 AC 已指定的名稱照用。
+
+| 類別 | testid | 出處 |
+|------|--------|------|
+| 全域元件：底部導覽 | `nav-bottom-*`（現有 `nav-bottom-notifications`、`nav-bottom-notifications-badge`） | §3 BottomNav、SD-NOTIFY §9.3 |
+| 跨角色共用頁：通知中心 | `notification-*`（`notification-groups-*`、`notification-group-{key}-*`、`notification-detail-*`、`notification-item-{id}-*`） | SD-NOTIFY §9.1 |
+| 跨角色共用頁：通知偏好 | `preferences-*` | SD-NOTIFY §9.1 |
+| 全域元件：角色前綴路由守衛 | `role-switch-prompt`、`role-switch-prompt-*`、`role-switch-guard-loading`、`role-switch-error` | §2.12 |
+| 全域元件：角色切換入口未讀圓點 | `btn-role-toggle-unread-dot` | SD-NOTIFY §9.3 |
 
 **開發紀律**：在開發或修改 Component UI 的同時，必須同步檢視並維護對應的 `e2e/` 腳本，避免因 UI 重構導致測試大面積損壞。
 
@@ -309,6 +349,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.2 F-1 ~ F-5：§2.5 新增「API 回應決定的導頁須再以 `matchRoutes` 比對已知路由」與 `routes.tsx` 抽常數 `appRouteElements` + `createRoutesFromElements`（F-5）；新增 §2.12 角色前綴路由守衛（`RoleRouteGuard` + `roleRouteGuardLogic`，掛在 `RequireAuth` > `App` 下、所有 `RequireRole` 之外，只判定 `/owner/*`、`/sitter/*`；NA4 `retry: false`）（F-2）；§3 目錄新增 `components/auth`、`components/notifications`、通知與偏好頁、`routes.tsx`，註明 `AppHeader` 鈴鐺移除（F-4）；§3 BottomNav 由待辦改為現況表：依 SD-NOTIFY CQ-6 只放「通知」一項，其餘 4 項待定，偏好 / 帳號設定 / 角色切換入口暫放 `/demo`（F-1）；§4 登記不加角色前綴的 testid 例外（F-3） | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§6.4 KYC `REJECTED` 標籤改「未通過」（對齊 PRD-017 BR-14、SD-TRUST §9.2） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.7 保母頭像一律輸出 JPEG 品質 0.9、長邊 ≤ 1024 px、透明區白底（不適用「維持原格式」）；新增 §2.10 Text Clamp 共用規則（`ClampedText`、預設 5 行、`{testid}-toggle`「顯示更多」/「隱藏內容」、量測方式、恰好 5 行不顯示切換、Vitest stub 與 E2E 分工）；新增 §2.11 錯誤碼文案歸屬（模組錯誤碼文案由各模組 SD §9 定義，本文件只放共通碼）；§6.4 保母認證狀態來源欄改 `kyc_standings.kyc_status` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5、SD-TRUST §14 SD-FRONTEND-SPEC 列；PRD-018 §9.1 X-7） |
 | 2026-12-06 | 文件對齊實作（狀態不變）：§2.4 K7（訂單卡已無頭像，改量徽章單行）、L2（行程列移到保母訂單詳情、帳務月份列）、N18（訂單列表分頁改為評估中 / 進行中 / 歷史）的迴歸描述更新，對應 `ui-layout-contrast.spec.ts`（bd3bbf0） | E2E 重寫回饋 |

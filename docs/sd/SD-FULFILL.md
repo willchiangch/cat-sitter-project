@@ -934,7 +934,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 - 範本參數：`orderId`、`visitId`（或 `visits[]` 的 `serviceDate` + `name`）、`careLogDeadlineAt`。通知不含媒體網址。
 - 測試帳號收件者：SD-NOTIFY C11 對 `@e2e-journey.test` 收件者不寄信，Email 投遞狀態標 `SUPPRESSED_TEST`（SD-ORDER 定義）。站內通知照常寫入。因此 E2E 對本 SD 四種通知只斷言站內通知內容，以及「依偏好應寄者 = `SUPPRESSED_TEST`、偏好關閉者 = 無投遞」；實際寄送與 Resend 行為由整合測試（非測試網域收件者）與 SD-NOTIFY 測試覆蓋。
 - 開始 / 結束行程、檢核項、暫存、上傳、刪除、逾期一律不通知（PRD-008 BR-18、PRD-022 BR-17）。
-- 前端通知列表依類型代碼顯示上述四種標籤與深連結，需要 `GET /api/notifications` 回傳 `type`：過渡契約見 SD-GLOBAL-SPEC §4.4（使用者 2026-11-22 決定；SD-NOTIFY 撰寫時接手）。
+- 前端通知列表依類型代碼顯示上述四種標籤與深連結（使用者 2026-11-22 決定）：通知 API 與 `type` 欄位見 SD-NOTIFY §6（原 SD-GLOBAL-SPEC §4.4 過渡契約已於 2026-12-15 刪除）。
 
 ### 7.3 失敗處理
 
@@ -1258,6 +1258,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 引用更新（狀態維持 Approved）：§7.2 通知列表 `type` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）改引用 SD-NOTIFY §6 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-06 | 核准後小修（狀態維持 Approved）：§10.2 inspect `fulfill.visits[].serviceDate` 明定為 `YYYY-MM-DD` 字串（`FulfillTestInspectionQuery` 以 `to_char` 輸出），修正 Jackson 3 把 `java.sql.Date` 序列化成 ISO 時間戳的錯誤 | deploy run 47603389459 J2-05 失敗；使用者 2026-12-06 決定修正 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§6.3 F2 回應新增 `defaultName`（系統預設名稱，已自訂名稱時仍回傳），服務面板命名輸入框 placeholder 改用此欄（TS-008 V-79：已自訂時 placeholder 仍須為「貓咪到府 第 2 次」，原 F2 無此資料） | 使用者 2026-12-05 同意（V-79 SD 缺口） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§10.1 排程 `orderId` 指向非測試帳號訂單改為 404 | 使用者 2026-12-05 同意 |
