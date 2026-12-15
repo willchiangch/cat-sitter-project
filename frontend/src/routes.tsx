@@ -282,7 +282,7 @@ const appRouteElements = (
 );
 
 let knownRoutes: RouteObject[] | null = null;
-function getKnownRoutes(): RouteObject[] {
+export function getKnownRoutes(): RouteObject[] {
   knownRoutes ??= createRoutesFromElements(appRouteElements);
   return knownRoutes;
 }

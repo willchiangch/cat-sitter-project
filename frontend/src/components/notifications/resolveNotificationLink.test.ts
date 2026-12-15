@@ -67,3 +67,25 @@ describe('resolveNotificationLink', () => {
     expect(resolve('/visits/report?orderId=o2')).toBe('/owner/orders/o2');
   });
 });
+
+/**
+ * 以 routes.tsx 的實際路由表驗證（實作審查 #5）：路由表若加入 catch-all（`*`）或漏掉通知目標頁，這裡會紅。
+ */
+describe('resolveNotificationLink（實際路由表）', () => {
+  it('不在路由表的站內路徑仍回 fallback（路由表無 catch-all 吞掉未知路徑）', async () => {
+    const { getKnownRoutes } = await import('../../routes');
+    const real = getKnownRoutes();
+    expect(resolveNotificationLink('/not-a-page', FALLBACK, real)).toBe(FALLBACK);
+    expect(resolveNotificationLink('/sitter/orders/o1/unknown', FALLBACK, real)).toBe(FALLBACK);
+  });
+
+  it.each([
+    '/sitter/orders/o1',
+    '/owner/orders/o1',
+    '/sitter/notifications',
+    '/owner/notifications'
+  ])('通知常用目標 %s 在實際路由表中可命中', async (path) => {
+    const { getKnownRoutes } = await import('../../routes');
+    expect(resolveNotificationLink(path, FALLBACK, getKnownRoutes())).toBe(path);
+  });
+});
