@@ -311,7 +311,7 @@ sequenceDiagram
 | 範圍檢查 | `recipientUserId`：`UserDisplayQuery.isTestAccount` 為 false（含帳號不存在）→ 404 `NOT_FOUND`。`orderId`：`getParticipants` 找不到 → 404；`ownerId` 與 `sitterId` **都**必須是測試帳號，否則 404（BR-22，修正 G-15）。兩者同帶 → 兩項檢查都要過，候選取交集。404 時不寫任何資料 |
 | 候選 | `email_status = 'PENDING' AND (email_next_attempt_at IS NULL OR email_next_attempt_at <= :now) AND (email_claimed_until IS NULL OR email_claimed_until < :now)`；帶 `orderId` → `related_order_id = :orderId`；帶 `recipientUserId` → `user_id = :uid`；**兩者皆未帶（Cloud Scheduler）** → 排除收件者為測試帳號、以及 `related_order_id` 指向任一方為測試帳號之訂單的列（以 `NOT EXISTS (SELECT 1 FROM users ...)`、`NOT EXISTS (SELECT 1 FROM orders o JOIN users ...)` 子查詢判斷，不 JOIN 進主查詢，避免列鎖延伸到 `users` / `orders`；排程候選唯讀例外，沿用 SD-ORDER CQ-22；審查 I3），讓 E2E 能在呼叫 NC1 之前斷言 `PENDING`。另排除本輪已處理過的 id（協調者記憶體集合，避免同一輪重搶，審查 I1）。排序 `email_next_attempt_at NULLS FIRST, created_at, id`（索引 `ix_notifications_email_dispatch`） |
 | 搶單 | `WITH c AS (SELECT n.id, n.email_claim_token AS old_token FROM notifications n WHERE 候選條件 ORDER BY ... LIMIT :chunk FOR UPDATE OF n SKIP LOCKED) UPDATE notifications t SET email_claim_token = :mine, email_claimed_until = :now + lease FROM c WHERE t.id = c.id RETURNING t.id, ..., (c.old_token IS NOT NULL) AS lease_expired`（CTE 帶出舊 token 以判斷租約過期，§3.2，審查 R3-S4）；`FOR UPDATE OF n` 只鎖通知列（不加 `OF` 時 PostgreSQL 會連 FROM 內其他表一起鎖，與 SD-ORDER 訂單鎖互斥，審查 I3）。每批 `chunk-size`（預設 10）列；`:now` 取注入 `Clock`；租約 `claim-lease`（預設 PT2M）> 一批最壞耗時（10 ×（請求逾時 10 秒 + 間隔 0.6 秒）= 106 秒）。崩潰或逾時留下的租約到期後自動可被下一輪搶走；Resend 端以同一 `Idempotency-Key` 擋重寄；過期租約視為一次逾時（§3.2，審查 R2-I2） |
-| 寄送前重驗（D8 → D6） | 先判註銷、再判測試網域（PRD §4.1 步驟 4 的順序）；兩者皆不呼叫 Resend、不加 attempts，計 `processed` |
+| 寄送前重驗（D8 → D6） | 先判註銷、再判測試網域（PRD §4.1 步驟 4 的順序）；兩者皆不呼叫 Resend、不加 attempts，計 `processed`。防禦性處理（2026-12-15 實作回寫，FK 與 NOT NULL 下實務上不會發生）：`AccountQuery.findSummaries` 查無該收件者帳號 → 視同已註銷，寫 `SKIPPED_ACCOUNT_CLOSED`；帳號 Email 為 null → 視同測試網域，寫 `SUPPRESSED_TEST`（`NotificationEmailDispatcher.processBatch`） |
 | 呼叫 | `EmailService.deliver(to, subject, html, idempotencyKey)` 回傳 `EmailDeliveryResult(status, retryAfter)`（現況只回 int，需擴充）；HTTP client 連線逾時 5 秒、請求逾時 10 秒（沿用現況） |
 | 結果分類 | 2xx → `SENT`、attempts + 1（D3）。429 / 408 → attempts + 1；attempts 等於 5 → `FAILED`（D5）；否則 `PENDING`，`next = 回應時刻 + min(Retry-After, 1 小時)`（整數秒或 HTTP-date；缺漏、無法解析或負值 → 改用指數退避；上限 1 小時使 5 次重試總跨度遠小於 Resend 冪等鍵保存期，CQ-13）（D4）。**收到 429 後本輪停止寄送**：寫回該列、釋放本批其餘租約、結束迴圈（Resend 限流為帳號層級，繼續只會耗掉其他列的 attempts，CQ-13、審查 I1）；408 不停止。409 屬「429 / 408 以外的 4xx」，依 PRD-014 D5 / BR-5、baseline CQ-52 直接 `FAILED`：attempts + 1、`email_last_error = HTTP 409`、記 WARN（含 notification id）（CQ-16，使用者 2026-12-12 決定；撤回第 1 輪「409 視為暫時錯誤」的寫法，審查 R2-I1）。附註（未線上查證，推測性）：Resend 對同一冪等鍵回 409 多半表示前一次請求已被受理（處理中）或內容不同，`FAILED` 不代表信一定沒寄出。其他 4xx → `FAILED`、attempts + 1（D5）。5xx、逾時、連線錯誤 → attempts + 1；等於 5 → `FAILED`；否則 `PENDING`、`next = 回應時刻 + 2^attempts 分鐘`（2、4、8、16 分鐘，沿用現況）（D4） |
 | `email_last_error` | 只記分類字串：`HTTP {code}`（含 `HTTP 409`）、`HTTP {code} retry-after={秒}`、`TIMEOUT`、`NETWORK`、`LEASE_EXPIRED`；不存回應 body（可能含收件者資訊）（審查 R2-S1） |
@@ -1141,49 +1141,49 @@ erDiagram
 
 | # | 修訂內容 | 依據 |
 |---|---------|------|
-| O-1 | §2.3.3 / §2.4.2 `NotificationCommand` 改為本 SD §2.4.1 新簽名（加 `subjectUserId`、`category` 必填、`NotificationParams`）；`mandatory` 清單補「ADMIN 調解作廢補款」 | §2.4.1；baseline CQ-73 |
-| O-2 | `OrderNotifier` 集中補 `subjectUserId`：收件 OWNER → `order.sitterId`，SITTER → `order.ownerId`；`category = ORDER_AFFAIR` | BR-12 |
-| O-3 | §7.2 參數調整：金額改 `NotificationParams.money`、時間 / 日期傳型別值（不再預先格式化字串）；`NEW_BOOKING_REQUEST` 必傳 `ownerName` 鍵，值可為 null（範本退回「飼主」，CQ-12；審查 R2-S2）；`PAYMENT_PROOF_SUBMITTED` / `PAYMENT_REJECTED` 新增 `proofLabel`（付款 / 補款 / 退款）；`MODIFICATION_WITHDRAWN` 改帶 `initiatorLabel`（取代 `initiatedBy`）；`PAYMENT_REMINDER` 帶 `dueAt`、`amount`；`PAYMENT_EXPIRED`、`MODIFICATION_ACCEPTED_SUPPLEMENT` 帶 `dueAt`（及 `amount`）；名稱類參數（`ownerName`）可為 null，由範本退回（CQ-12）；不再傳範本未引用的 `orderId`（審查 S10）。涉及呼叫點：`OrderNotifier`、`OrderCancelService`、`ModificationService`、`AdminOrderService` 等所有 `OrderNotifier` 呼叫者（X3） | §7.3 |
-| O-4 | **§7.2 N-28 `SUPPLEMENT_VOIDED_BY_ADMIN` 的 `mandatory` 改 ✓**（不可關閉）；程式 `AdminOrderService.java:320` 現傳 `false`，同批改為 `true`，否則 `enqueue` 範本比對拋例外、E29 調解作廢補款 500（X1） | PRD-014 BR-4、PRD CQ-14、baseline CQ-73 |
-| O-5 | §7.2「範本由 SD-NOTIFY 擬定」改為「見 SD-NOTIFY §7.3」；「Email 依偏好」措辭對齊 | BR-9 |
-| O-6 | §5.1.1a 改為引用 SD-NOTIFY §5；§8.1 C11 列改引用 SD-NOTIFY NC1（`?orderId=` 雙方皆測試帳號才處理，修正 G-15）；§8.3 D5 表 `notification-cleanup` 名稱與狀態依 N-D3 | §4.3、§8.3 |
-| O-7 | §8.4.1 SD-NOTIFY 列改為「已由 SD-NOTIFY 正式定義」；§10.4 `inspect.notifications` 欄位改 §2.4.3、`emailStatus` 值域改 §3.2；`sitter-setup` / `owner-setup` `emailPreferences` 改呼叫 `NotificationTestSupport`、400 欄位 `emailPreferences.{類別}`；cleanup 改呼叫 `NotificationTestSupport.purgeForUsers`（含 `subject_user_id`） | §6.6 |
-| O-8 | `InternalOrderCronController` 移除 C11 方法（改由 `InternalNotifyCronController`） | §6.1 |
+| O-1 | **已完成 2026-12-15**：§2.3.3 / §2.4.2 `NotificationCommand` 改為本 SD §2.4.1 新簽名（加 `subjectUserId`、`category` 必填、`NotificationParams`）；`mandatory` 清單補「ADMIN 調解作廢補款」 | §2.4.1；baseline CQ-73 |
+| O-2 | **已完成 2026-12-15**：`OrderNotifier` 集中補 `subjectUserId`：收件 OWNER → `order.sitterId`，SITTER → `order.ownerId`；`category = ORDER_AFFAIR` | BR-12 |
+| O-3 | **已完成 2026-12-15**：§7.2 參數調整：金額改 `NotificationParams.money`、時間 / 日期傳型別值（不再預先格式化字串）；`NEW_BOOKING_REQUEST` 必傳 `ownerName` 鍵，值可為 null（範本退回「飼主」，CQ-12；審查 R2-S2）；`PAYMENT_PROOF_SUBMITTED` / `PAYMENT_REJECTED` 新增 `proofLabel`（付款 / 補款 / 退款）；`MODIFICATION_WITHDRAWN` 改帶 `initiatorLabel`（取代 `initiatedBy`）；`PAYMENT_REMINDER` 帶 `dueAt`、`amount`；`PAYMENT_EXPIRED`、`MODIFICATION_ACCEPTED_SUPPLEMENT` 帶 `dueAt`（及 `amount`）；名稱類參數（`ownerName`）可為 null，由範本退回（CQ-12）；不再傳範本未引用的 `orderId`（審查 S10）。涉及呼叫點：`OrderNotifier`、`OrderCancelService`、`ModificationService`、`AdminOrderService` 等所有 `OrderNotifier` 呼叫者（X3） | §7.3 |
+| O-4 | **已完成 2026-12-15**：**§7.2 N-28 `SUPPLEMENT_VOIDED_BY_ADMIN` 的 `mandatory` 改 ✓**（不可關閉）；程式 `AdminOrderService.java:320` 現傳 `false`，同批改為 `true`，否則 `enqueue` 範本比對拋例外、E29 調解作廢補款 500（X1） | PRD-014 BR-4、PRD CQ-14、baseline CQ-73 |
+| O-5 | **已完成 2026-12-15**：§7.2「範本由 SD-NOTIFY 擬定」改為「見 SD-NOTIFY §7.3」；「Email 依偏好」措辭對齊 | BR-9 |
+| O-6 | **已完成 2026-12-15**：§5.1.1a 改為引用 SD-NOTIFY §5；§8.1 C11 列改引用 SD-NOTIFY NC1（`?orderId=` 雙方皆測試帳號才處理，修正 G-15）；§8.3 D5 表 `notification-cleanup` 名稱與狀態依 N-D3 | §4.3、§8.3 |
+| O-7 | **已完成 2026-12-15**：§8.4.1 SD-NOTIFY 列改為「已由 SD-NOTIFY 正式定義」；§10.4 `inspect.notifications` 欄位改 §2.4.3、`emailStatus` 值域改 §3.2；`sitter-setup` / `owner-setup` `emailPreferences` 改呼叫 `NotificationTestSupport`、400 欄位 `emailPreferences.{類別}`；cleanup 改呼叫 `NotificationTestSupport.purgeForUsers`（含 `subject_user_id`） | §6.6 |
+| O-8 | **已完成 2026-12-15**：`InternalOrderCronController` 移除 C11 方法（改由 `InternalNotifyCronController`） | §6.1 |
 
 ### 13.4 SD-FULFILL
 
 | # | 修訂內容 | 依據 |
 |---|---------|------|
-| U-1 | `FulfillNotifier` 補 `subjectUserId`（收件者的訂單另一方）與 `category`；`serviceDate` 傳 `LocalDate`、`careLogDeadlineAt` 傳 `OffsetDateTime`（不再預先格式化）；`visits` 由 `List<Map>` 改為 `List<NotificationParams>`；不再傳範本未引用的 `orderId` / `visitId`（審查 S10、X3）。**必須與 SD-NOTIFY 同一次發布（第一次發布）** | §2.4.1 |
-| U-2 | §7.2「偏好關閉者 = 無投遞」改為「投遞狀態 = 不寄送（偏好）`SKIPPED_PREFERENCE`」；「`SERVICE_RECORD` 偏好列去留交 SD-NOTIFY」改為「依 SD-NOTIFY §5.1.2（BR-26）」；§7.2 前端類型標籤段改引用 SD-NOTIFY §6.3 | PRD-014 §9.2 |
-| U-3 | §12 CQ-9 註記已由 SD-NOTIFY 決定 | — |
+| U-1 | **已完成 2026-12-15**：`FulfillNotifier` 補 `subjectUserId`（收件者的訂單另一方）與 `category`；`serviceDate` 傳 `LocalDate`、`careLogDeadlineAt` 傳 `OffsetDateTime`（不再預先格式化）；`visits` 由 `List<Map>` 改為 `List<NotificationParams>`；不再傳範本未引用的 `orderId` / `visitId`（審查 S10、X3）。**必須與 SD-NOTIFY 同一次發布（第一次發布）** | §2.4.1 |
+| U-2 | **已完成 2026-12-15**：§7.2「偏好關閉者 = 無投遞」改為「投遞狀態 = 不寄送（偏好）`SKIPPED_PREFERENCE`」；「`SERVICE_RECORD` 偏好列去留交 SD-NOTIFY」改為「依 SD-NOTIFY §5.1.2（BR-26）」；§7.2 前端類型標籤段改引用 SD-NOTIFY §6.3 | PRD-014 §9.2 |
+| U-3 | **已完成 2026-12-15**：§12 CQ-9 註記已由 SD-NOTIFY 決定 | — |
 
 ### 13.5 SD-TRUST
 
 | # | 修訂內容 | 依據 |
 |---|---------|------|
-| T-1 | §7.2 `SITTER_SUSPENDED_OWNER` 補 `subjectUserId = sitterId`（關聯訂單維持空）；`KycNotifier` 改用新 `NotificationCommand`。**必須與 SD-NOTIFY 同一次發布（第一次發布）**（X3） | PRD CQ-20、BR-12 |
-| T-2 | §7.2 範本定義改為「種子資料見 SD-NOTIFY §7.3 第 3 組」；§14 SD-NOTIFY 列與 CQ-2 改「已由 SD-NOTIFY 接手」（`category`、5 個範本、`findByIds`、NC1 `?recipientUserId=`） | SD-TRUST CQ-2 |
-| T-3 | §9.1 `/sitter/kyc` 列「非 SITTER 直接開啟：沿用 RequireRole 導回」補：雙角色帳號以 OWNER 開啟時先出現 BR-25 切換提示 | BR-25 |
-| T-4 | §10.2 / §14 測試資料、TS-017、TS-JOURNEY-05：`emailPreferences` 400 欄位名由 `field=body` 改 `emailPreferences.ACCOUNT_AUTH`；`NotificationEmailDispatchScopeIntegrationTest` 移交本 SD；CQ-2 改已決（同 T-2）。**必須與 SD-NOTIFY 同一次發布（第一次發布）**：test-data 錯誤欄位名隨後端改變，TS-017 斷言同批改（X4） | §6.6 |
+| T-1 | **已完成 2026-12-15**：§7.2 `SITTER_SUSPENDED_OWNER` 補 `subjectUserId = sitterId`（關聯訂單維持空）；`KycNotifier` 改用新 `NotificationCommand`。**必須與 SD-NOTIFY 同一次發布（第一次發布）**（X3） | PRD CQ-20、BR-12 |
+| T-2 | **已完成 2026-12-15**：§7.2 範本定義改為「種子資料見 SD-NOTIFY §7.3 第 3 組」；§14 SD-NOTIFY 列與 CQ-2 改「已由 SD-NOTIFY 接手」（`category`、5 個範本、`findByIds`、NC1 `?recipientUserId=`） | SD-TRUST CQ-2 |
+| T-3 | **已完成 2026-12-15**：§9.1 `/sitter/kyc` 列「非 SITTER 直接開啟：沿用 RequireRole 導回」補：雙角色帳號以 OWNER 開啟時先出現 BR-25 切換提示 | BR-25 |
+| T-4 | **已完成 2026-12-15**：§10.2 / §14 測試資料、TS-017、TS-JOURNEY-05：`emailPreferences` 400 欄位名由 `field=body` 改 `emailPreferences.ACCOUNT_AUTH`；`NotificationEmailDispatchScopeIntegrationTest` 移交本 SD；CQ-2 改已決（同 T-2）。**必須與 SD-NOTIFY 同一次發布（第一次發布）**：test-data 錯誤欄位名隨後端改變，TS-017 斷言同批改（X4） | §6.6 |
 | T-5 | **已完成 2026-12-12**（核准後措辭修訂，狀態維持 Approved）：§5.3 補「contract 檔在第一次發布前放 `db/pending/V20261212_40__trust_kyc_contract.sql.next`，第二次發布時移回 `db/migration`」（比照 SD-SUPPLY §5.2） | 跨 SD Y2 |
 
 ### 13.6 SD-SUPPLY 與未重建模組（過渡改寫）
 
 | # | 檔案 | 現況 | 處置 |
 |---|------|------|------|
-| S-1 | SD-SUPPLY（PRD-025 增補時） | 收款帳號通知未實作 | 採用 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`（或另定代碼並以新遷移改範本）、`ACCOUNT_AUTH`、`mandatory`、`subjectUserId = null`、`linkPath = /sitter/payment-settings`；參數只傳遮蔽字串 |
-| M-1 | `CareNoteService.java:93、258` | `sendNotification(ownerId, "記事本已更新")`，try-catch 吞例外 | 改 `enqueue(CARE_NOTE_UPDATED, OWNER, subject = sitterId, SERVICE_RECORD, link = /care-notes/view/{sitterId}/{ownerId})`，移除 try-catch（CQ-5） |
-| M-2 | `CareMediaService.java:78、123` | 同上（上傳 / 移除）；`deleteMedia` 現況順序為刪 DB 列 → 稽核 → **交易內刪 GCS** → 通知 | `CARE_MEDIA_UPLOADED` / `CARE_MEDIA_REMOVED`，同上。`deleteMedia` 改為：交易內（刪 DB 列、稽核、`enqueue`）→ **提交後**在交易外刪 GCS 物件（拆成協調者 + `@Transactional` 方法，比照 SD-ORDER E11 的交易外 I/O；GCS 刪除失敗記 **ERROR** 並帶 `objectKey`（GLOBAL §2.9 允許記物件鍵，不記簽名網址），留孤兒物件，不影響一致性；孤兒清除為 SD-CARE 待辦 C-1，審查 R2-S5）。理由：`enqueue` 不吞例外後，若 GCS 先刪、交易再回滾，會留下指向不存在物件的媒體列（審查 I8、X8）。`uploadMedia` 已有外層 catch 補刪 GCS，順序不變 |
-| M-3 | `TrustCircleService.java:79、101` | `createNotification(..., "REFERRAL", null, "SITTER")`，無連結 | `TRUST_CIRCLE_INVITED` / `TRUST_CIRCLE_ACCEPTED`，SITTER，subject = 對方保母，`link = /sitter/trust-circle` |
-| M-4 | `ReferralService.java:139、146` | `createNotification`，飼主那則 `role_target = "CLIENT"` | `REFERRAL_RECOMMENDED`（OWNER，subject = 推薦人保母，`link = /booking/{recommendedSitterId}`）、`REFERRAL_RECEIVED`（SITTER，subject = 推薦人保母，`link = /sitter/trust-circle`） |
-| M-5 | `NotificationListener.onMediaExpiryWarning`（`@Async` AFTER_COMMIT）、`MediaExpiryWarningEvent`、`MediaExpiryWarningBatchProcessor.java:27` | 交易後非同步寫通知，不走 outbox | 刪除 listener 與事件；`processWarning` 交易內直接 `enqueue(MEDIA_EXPIRY_WARNING, OWNER, subject = sitterId, SERVICE_RECORD, link = /owner/orders/{orderId})`（需 `MediaExpiryView` 帶 `sitterId`） |
-| M-6 | `NotificationService.createNotification` / `sendNotification`、`NotificationPreferenceDefaults`、`NotificationTemplates`（程式內範本） | 舊 API | 刪除（M-1 ~ M-5 完成後無呼叫者） |
-| M-7 | `EmailService.deliver` | 回傳 int、key 空白回 0 | 回傳 `EmailDeliveryResult`（含 `Retry-After`）；`app.email.mode`（§8.1） |
-| M-8 | `NotificationEmailDispatcher` | 無搶單、4xx 全失敗、HTML 未轉義、`orderId` 任一方測試即處理 | 依 §4.3 / §4.4 重寫 |
-| M-9 | `E2eJourneyDataCleanupService.java:101、123、124` | 直寫 `notifications` / `notification_preferences` | 改呼叫 `NotificationTestSupport.purgeForUsers`（`related_order_id` 那句保留在訂單段，另補 `subject_user_id`） |
-| M-10 | `E2eTestSetupService.java:276–282` | 直寫偏好、寫 `enable_in_app` / `is_deleted` | 改呼叫 `NotificationTestSupport.setEmailPreferences` |
-| M-11 | `LocalCronSimulator` | 未呼叫 C11 | 加入 NC1 |
+| S-1 | SD-SUPPLY（PRD-025 增補時） | 收款帳號通知未實作 | **已登記 2026-12-15**（SD-SUPPLY §7；實作待 PRD-025 增補）：採用 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`（或另定代碼並以新遷移改範本）、`ACCOUNT_AUTH`、`mandatory`、`subjectUserId = null`、`linkPath = /sitter/payment-settings`；參數只傳遮蔽字串 |
+| M-1 | `CareNoteService.java:93、258` | `sendNotification(ownerId, "記事本已更新")`，try-catch 吞例外 | **已完成 2026-12-15**（程式已照改）：改 `enqueue(CARE_NOTE_UPDATED, OWNER, subject = sitterId, SERVICE_RECORD, link = /care-notes/view/{sitterId}/{ownerId})`，移除 try-catch（CQ-5） |
+| M-2 | `CareMediaService.java:78、123` | 同上（上傳 / 移除）；`deleteMedia` 現況順序為刪 DB 列 → 稽核 → **交易內刪 GCS** → 通知 | **已完成 2026-12-15**（程式已照改）：`CARE_MEDIA_UPLOADED` / `CARE_MEDIA_REMOVED`，同上。`deleteMedia` 改為：交易內（刪 DB 列、稽核、`enqueue`）→ **提交後**在交易外刪 GCS 物件（拆成協調者 + `@Transactional` 方法，比照 SD-ORDER E11 的交易外 I/O；GCS 刪除失敗記 **ERROR** 並帶 `objectKey`（GLOBAL §2.9 允許記物件鍵，不記簽名網址），留孤兒物件，不影響一致性；孤兒清除為 SD-CARE 待辦 C-1，審查 R2-S5）。理由：`enqueue` 不吞例外後，若 GCS 先刪、交易再回滾，會留下指向不存在物件的媒體列（審查 I8、X8）。`uploadMedia` 已有外層 catch 補刪 GCS，順序不變 |
+| M-3 | `TrustCircleService.java:79、101` | `createNotification(..., "REFERRAL", null, "SITTER")`，無連結 | **已完成 2026-12-15**（程式已照改）：`TRUST_CIRCLE_INVITED` / `TRUST_CIRCLE_ACCEPTED`，SITTER，subject = 對方保母，`link = /sitter/trust-circle` |
+| M-4 | `ReferralService.java:139、146` | `createNotification`，飼主那則 `role_target = "CLIENT"` | **已完成 2026-12-15**（程式已照改）：`REFERRAL_RECOMMENDED`（OWNER，subject = 推薦人保母，`link = /booking/{recommendedSitterId}`）、`REFERRAL_RECEIVED`（SITTER，subject = 推薦人保母，`link = /sitter/trust-circle`） |
+| M-5 | `NotificationListener.onMediaExpiryWarning`（`@Async` AFTER_COMMIT）、`MediaExpiryWarningEvent`、`MediaExpiryWarningBatchProcessor.java:27` | 交易後非同步寫通知，不走 outbox | **已完成 2026-12-15**（程式已照改）：刪除 listener 與事件；`processWarning` 交易內直接 `enqueue(MEDIA_EXPIRY_WARNING, OWNER, subject = sitterId, SERVICE_RECORD, link = /owner/orders/{orderId})`（需 `MediaExpiryView` 帶 `sitterId`） |
+| M-6 | `NotificationService.createNotification` / `sendNotification`、`NotificationPreferenceDefaults`、`NotificationTemplates`（程式內範本） | 舊 API | **已完成 2026-12-15**（程式已照改）：刪除（M-1 ~ M-5 完成後無呼叫者） |
+| M-7 | `EmailService.deliver` | 回傳 int、key 空白回 0 | **已完成 2026-12-15**（程式已照改）：回傳 `EmailDeliveryResult`（含 `Retry-After`）；`app.email.mode`（§8.1） |
+| M-8 | `NotificationEmailDispatcher` | 無搶單、4xx 全失敗、HTML 未轉義、`orderId` 任一方測試即處理 | **已完成 2026-12-15**（程式已照改）：依 §4.3 / §4.4 重寫 |
+| M-9 | `E2eJourneyDataCleanupService.java:101、123、124` | 直寫 `notifications` / `notification_preferences` | **已完成 2026-12-15**（程式已照改）：改呼叫 `NotificationTestSupport.purgeForUsers`（`related_order_id` 那句保留在訂單段，另補 `subject_user_id`） |
+| M-10 | `E2eTestSetupService.java:276–282` | 直寫偏好、寫 `enable_in_app` / `is_deleted` | **已完成 2026-12-15**（程式已照改）：改呼叫 `NotificationTestSupport.setEmailPreferences` |
+| M-11 | `LocalCronSimulator` | 未呼叫 C11 | **已完成 2026-12-15**（程式已照改）：加入 NC1 |
 
 ### 13.7 SD-IDENTITY（未撰寫）待辦
 
@@ -1203,20 +1203,21 @@ erDiagram
 
 | 文件 | 修訂內容 |
 |------|---------|
-| `docs/sd/00-SD-PLAN.md` | §0 SD-NOTIFY 狀態（本次已改為 Draft）；核准後改 Approved，SD-014 改 Superseded；移除「SD-NOTIFY 待接手的過渡契約」註記（已完成 2026-12-15） |
+| `docs/sd/00-SD-PLAN.md` | 「移除過渡契約註記」**已完成 2026-12-15**（改為已接手註記）；§0 SD-NOTIFY 狀態（本次已改為 Draft）；核准後改 Approved，SD-014 改 Superseded；移除「SD-NOTIFY 待接手的過渡契約」註記（已完成 2026-12-15） |
 | `docs/sd/SD-ERD.md` | 本次已同步（§1 關聯圖、§2.9；§2.3 TRUST / SUPPLY contract 新版號）；核准後移除「Draft」註記 |
 | SD-TRUST、SD-SUPPLY 版號 | **已完成 2026-12-12**（核准後修訂，狀態維持 Approved，CQ-4）：SD-TRUST §5.1 版號說明與規則、§5.1.1 位置 (2)、§5.3、T-D1、`KycMigrationIntegrationTest`、決策 21、CQ-8、CQ-9、§14；SD-SUPPLY §5.1、§5.2、§8.3 發布說明、`SupplyMigrationIntegrationTest`、R-9。程式：pending 檔 git mv、檔頭版號、`SupplyMigrationIntegrationTest` 路徑、`Profile.java` 註解、`db/ops/kyc_standings_resync.sql` 註解 |
 | `docs/sd/SD-014-notification-center.md` | 本 SD 核准後狀態改 `Superseded`（由使用者） |
 | TS-014 | 依 PRD-014 與本 SD 重寫（§10.3、§10.4）；**本 SD 核准前或同時完成**，回頭核對 §9.1 testid 與 §10.3（審查 S12：本輪未處理，TS 由 ts-skill 另行撰寫，不在 SD 修訂範圍） |
-| TS-017、TS-JOURNEY-05 | `emailPreferences` 400 欄位名；KT1 `notifications[]` 欄位增加 |
+| TS-017、TS-JOURNEY-05 | **已完成**（TS-017 §0 已改 `field=emailPreferences.{類別}` 與 `N1`；TS-JOURNEY-05 無 `field=body` 斷言，2026-12-15 核對）：`emailPreferences` 400 欄位名；KT1 `notifications[]` 欄位增加 |
 | `docs/api/openapi.json` | 重新產生 |
-| README | 排程表（§8.4 N-D8） |
+| README | **已完成 2026-12-15**：排程表（§8.4 N-D8：NC2 註明恢復時改 `11 2 * * *` Asia/Taipei、補 NC1 列）；模組狀態表新增 SD-NOTIFY 列（已實作、未部署） |
 | PRD-001（Draft） | PRD-001 改寫時納入 BR-25 切換提示與 `otherRoleAvailable`（PRD-014 §9.2 已列） |
 
 ## 14. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 核准後同批文件回寫（狀態維持 Approved）：§4.3 寄送前重驗補防禦性處理（查無帳號 → `SKIPPED_ACCOUNT_CLOSED`、Email 為 null → `SUPPRESSED_TEST`，照 `NotificationEmailDispatcher.processBatch` 實況）；§13.3 O-1 ~ O-8、§13.4 U-1 ~ U-3、§13.5 T-1 ~ T-4、§13.6 M-1 ~ M-11 標註已完成、S-1 標註已登記（SD-SUPPLY §7），§13.9 00-SD-PLAN、TS-017 / TS-JOURNEY-05、README 列標註已完成 | 實作審查 `reports/code-review/SD-NOTIFY-impl-review.md` #2、#7 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），只改 §9 與 §13：§9.1 補 testid（頁面容器 `notification-groups-page`、`notification-detail-page`、`preferences-page`；`notification-groups-read-all-error`、`notification-detail-action-error`、`notification-detail-btn-retry`、`preferences-btn-retry`、`role-switch-error`、`btn-go-account-settings`），`/preferences` 入口改為 `/demo` 的 `btn-go-preferences`，`btn-go-notifications` 依角色連 `/{role}/notifications`；寫入使用者已同意的 6 項前端決定：(1) `btn-role-toggle-unread-dot` 掛在切到另一角色的按鈕（保母 → `btn-role-toggle`、飼主 → `btn-role-switch-sitter`，§9.3）；(2) NA4 `retry: false`、靠 60 秒輪詢補回（§9.3、§9.4）；(3)「全部已讀」未讀 0 時不停用（§9.2）；(4) 點已讀通知仍呼叫 NA5（§9.2）；(5) 偏好 / 帳號設定入口暫放 `/demo`（§9.1）；(6) NA4 回舊格式視為 0 / false（§9.3、§9.4）；§9.4 守衛切換失敗導向與 `role-switch-error`；§13.1 G-1、§13.2 F-1 ~ F-5 標註已完成 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-15 | 實作細節回寫（狀態不變）：建構檢查例外改 `InvalidNotificationException`（避開全域 `IllegalArgumentException` → 400）；NA1 查詢次數改寫為實際句數（使用者 2026-12-15 接受）；§8.2 補 `email.connect-timeout`、`app.email.mode`、`app.email.resend-endpoint`、`NotifySettings`；NT2 補 `linkPath` / `subjectUserId` 400 與 flush；§10.2 註明 `splitSqlScript` 存取方式 | /dev SD-NOTIFY 後端實作 |
 | 2026-12-12 | 使用者核准，狀態 → Approved；CQ-7 的 14 則擬定文案（§7.3）一併由使用者確認 | 使用者 2026-12-12 核准 |

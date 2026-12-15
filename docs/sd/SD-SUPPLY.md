@@ -598,6 +598,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | SP3 更換 | 不寫 | 無（舊物件刪除在協調者於交易 B 提交後同步執行，不用事件） | 無 | 舊物件刪除失敗 → WARN（只記 `objectKey`）→ SC1；交易 B 失敗 → 刪新物件，失敗 → SC1 |
 
 - 本模組沒有通知與寄信（PRD-018 EX-19）。
+- **收款帳號通知（PRD-025 增補時，SD-NOTIFY §13.6 S-1，2026-12-15 登記）**：目前未實作。PRD-025 增補本 SD 時採用 SD-NOTIFY 已種入的範本 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`（SD-NOTIFY §7.3；若另定代碼須以新遷移改範本）：收件 SITTER、`category = ACCOUNT_AUTH`、`mandatory = true`、`subjectUserId = null`、`linkPath = /sitter/payment-settings`；在收款帳號寫入交易內呼叫 `NotificationService.enqueue`（SD-NOTIFY §2.4.1），參數只傳遮蔽後字串，不傳完整帳號。
 - 稽核 Repository 繼承 `AppendOnlyRepository`（GLOBAL §4.3、NFR-003 SEC-AUDIT-3）；無 API 可改刪稽核；`AuditAppendOnlyArchTest` 納入本表。
 
 ## 8. 外部服務、設定與部署
@@ -888,6 +889,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 核准後修訂（狀態維持 Approved）：§7 登記收款帳號通知待辦（PRD-025 增補時採用 SD-NOTIFY 範本 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`、`ACCOUNT_AUTH`、`mandatory`、`subjectUserId = null`、`/sitter/payment-settings`、只傳遮蔽字串） | SD-NOTIFY §13.6 S-1 同批文件回寫（實作審查 #2） |
 | 2026-12-12 | 核准後修訂（狀態維持 Approved）：依 SD-NOTIFY CQ-4 使用者 2026-12-12 決定改號。本 SD contract `V20261207_21` → `V20261212_30`（`db/pending` 檔以 git mv 改名，檔頭版號引用同步）、SD-TRUST contract `V20261207_30` → `V20261212_40`；第二次發布順序 SD-NOTIFY `V20261212_20` → 本 SD `_30` → SD-TRUST `_40`；同步 §5.1 版號說明、§5.2 標題與通則、§8.3 發布說明、`SupplyMigrationIntegrationTest`、R-9 | SD-NOTIFY expand `V20261212_10` 先上線，原 contract 版號會小於已套用最大版號（Flyway `outOfOrder=false`） |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§9.1 敏感詞管理頁非 ADMIN 直接開啟沿用 RequireRole 導回；我的最愛卡片不含標籤（PRD-019 重審時再定） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 狀態改 Approved | 使用者核准 |
