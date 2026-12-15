@@ -1017,7 +1017,7 @@ erDiagram
 | `NotificationDispatchConcurrencyIntegrationTest` | 整合（兩條執行緒） | AC-1.6 情境 1；搶單期間第三個執行緒的 NA5 不被阻塞；另一交易持有訂單 `FOR NO KEY UPDATE` 時搶單不被阻塞且仍搶到該通知（`FOR UPDATE OF n`，審查 I3） |
 | `NotificationThrottleIntegrationTest` | 整合 | 3 列待寄，Fake 記錄呼叫時間，相鄰間隔 ≥ `min-interval`（BR-5 節流，PRD 指定以模擬計時的 IT 驗證，不列 AC） |
 | `NotificationEmailDispatchScopeIntegrationTest` | 整合 | AC-1.7（自 SD-TRUST 接手）；自動觸發跳過測試資料 |
-| `NotificationCenterIntegrationTest` | 整合 | AC-2.1、2.2、2.3、2.4（API）、2.6（API）、2.8 情境 1–2；NA1 查詢次數固定（Hibernate statistics 或 datasource-proxy 斷言 ≤ 5） |
+| `NotificationCenterIntegrationTest` | 整合 | AC-2.1、2.2、2.3、2.4（API）、2.6（API）、2.8 情境 1–2；NA1 查詢次數與群組數無關（3 群組與 25 群組句數相同；實際 6–7 句，使用者 2026-12-15 接受） |
 | `NotificationSecurityIntegrationTest` | 整合 | AC-2.7、3.7 的 401 / 403；權限矩陣：每支 NA × {OWNER、SITTER、ADMIN、匿名}；NA5 判定順序五步 |
 | `NotificationPreferenceIntegrationTest` | 整合 | AC-3.1、3.2、3.3、3.6、3.7 |
 | `NotificationRetentionIntegrationTest` | 整合 | AC-2.8 情境 3；EX-24（刪除後 NA5 → 404）；NC2 `?recipientUserId=` 只刪該測試帳號、非測試帳號 404 不刪任何資料（CQ-14）；`InternalCronSecurityTest` 擴充 NC1 / NC2 |
@@ -1218,7 +1218,7 @@ erDiagram
 | 日期 | 變更 | 原因 |
 |------|------|------|
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），只改 §9 與 §13：§9.1 補 testid（頁面容器 `notification-groups-page`、`notification-detail-page`、`preferences-page`；`notification-groups-read-all-error`、`notification-detail-action-error`、`notification-detail-btn-retry`、`preferences-btn-retry`、`role-switch-error`、`btn-go-account-settings`），`/preferences` 入口改為 `/demo` 的 `btn-go-preferences`，`btn-go-notifications` 依角色連 `/{role}/notifications`；寫入使用者已同意的 6 項前端決定：(1) `btn-role-toggle-unread-dot` 掛在切到另一角色的按鈕（保母 → `btn-role-toggle`、飼主 → `btn-role-switch-sitter`，§9.3）；(2) NA4 `retry: false`、靠 60 秒輪詢補回（§9.3、§9.4）；(3)「全部已讀」未讀 0 時不停用（§9.2）；(4) 點已讀通知仍呼叫 NA5（§9.2）；(5) 偏好 / 帳號設定入口暫放 `/demo`（§9.1）；(6) NA4 回舊格式視為 0 / false（§9.3、§9.4）；§9.4 守衛切換失敗導向與 `role-switch-error`；§13.1 G-1、§13.2 F-1 ~ F-5 標註已完成 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
-| 2026-12-15 | 實作細節回寫（狀態不變）：建構檢查例外改 `InvalidNotificationException`（避開全域 `IllegalArgumentException` → 400）；NA1 查詢次數改寫為實際句數；§8.2 補 `email.connect-timeout`、`app.email.mode`、`app.email.resend-endpoint`、`NotifySettings`；NT2 補 `linkPath` / `subjectUserId` 400 與 flush；§10.2 註明 `splitSqlScript` 存取方式 | /dev SD-NOTIFY 後端實作 |
+| 2026-12-15 | 實作細節回寫（狀態不變）：建構檢查例外改 `InvalidNotificationException`（避開全域 `IllegalArgumentException` → 400）；NA1 查詢次數改寫為實際句數（使用者 2026-12-15 接受）；§8.2 補 `email.connect-timeout`、`app.email.mode`、`app.email.resend-endpoint`、`NotifySettings`；NT2 補 `linkPath` / `subjectUserId` 400 與 flush；§10.2 註明 `splitSqlScript` 存取方式 | /dev SD-NOTIFY 後端實作 |
 | 2026-12-12 | 使用者核准，狀態 → Approved；CQ-7 的 14 則擬定文案（§7.3）一併由使用者確認 | 使用者 2026-12-12 核准 |
 | 2026-12-12 | 建立（Draft）：依 Approved PRD-014（24 條 AC）設計 outbox 投遞欄位與對象使用者、`notification_templates`（59 列種子）、偏好只剩 Email 與 BR-26 轉換、expand `V20261212_10` / contract `V20261212_20`、NA1–NA8、NC1–NC2、NT1–NT3、`enqueue` 新契約、NC1 搶單 / 退避 / 節流 / 轉義、前端兩層通知中心與 BR-25 守衛規格；接手 SD-GLOBAL-SPEC §4.4 與 SD-TRUST CQ-2；CQ-1~11 待使用者決定 | PRD-014 核准（使用者 2026-12-12） |
 | 2026-12-12 | 核准後修訂（審查 R4-S1 / R4-S2），狀態維持 Approved：§5.2 contract 第 0 段順序改為 `... R5 → R7 → R6`，§5.1.1 R6 註記改「R1、R7 之後」；§10.2 與 N-D2 寫明遷移 IT 以 `splitSqlScript` 拆句、在唯讀交易內以 `JdbcTemplate` 逐句執行預檢檔並斷言計數；預檢檔檔頭同步 | 審查第 4 輪（`docs/reviews/SD-NOTIFY.review.md`） |
