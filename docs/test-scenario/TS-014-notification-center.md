@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Draft |
+| 狀態 | Approved 2026-12-15 |
 | 對應 PRD | PRD-014（Approved 2026-12-12，AC 24 條：子模組 1 / 2 / 3 各 8 條）；前置資料與觸發事件另用到 PRD-005（O1 送單 → N-01）、PRD-006（報價 → N-02）、PRD-007（憑證駁回 → N-10）、PRD-027（婉拒 → N-04）、PRD-017（KYC 核准 → N-37、停權 → N-40）、PRD-001（角色切換）、PRD-000（帳號註銷，Draft，只用 KT3 造前提） |
 | 對應 SD | SD-NOTIFY（Approved 2026-12-12：NA1–NA8、NC1–NC2、NT1–NT3、§6.4 判定順序、§9.1 testid、§9.4 路由守衛、§10.3 E2E 範圍、§10.4 現有 E2E 盤點）；SD-ORDER E1、E2、E6、E7、E11、E15、`GET /orders/{orderId}/inspect`、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）；SD-TRUST K1、K4、K5、K7、KT3；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端，§2.1–§2.4）：角色隔離、依對象彙整、已讀、越權、判定順序、偏好判定、測試網域抑制、範圍參數、保留期限、路由守衛；模組（mock 後端，`assertNoUnmockedApi`，§2.5）：真後端造不出的資料（不安全連結、舊路徑、錯誤回應、徽章邊界）；Resend 實際回應（2xx / 429 / 408 / 5xx / 409 / 其他 4xx）、租約過期、並行搶單、遷移由後端整合測試覆蓋（§4） |
@@ -463,5 +463,6 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 狀態 Draft → Approved | 使用者核准 |
 | 2026-12-12 | **全文重寫**：依 Approved PRD-014（AC 24 條）與 Approved SD-NOTIFY 撰寫；旅程 `NF-` 21 列、`RG-` 8 列、`ND-` 9 列、`NP-` 11 列，mock `NL-` 10 列，共 59 步；新增 AC 追溯表（含 BR-25 四情境、AC-2.7 判定順序、AC-3.8 偏好轉換的覆蓋說明）、EX 對應、整合測試範圍（Resend 429 / 408 / 5xx / 409 / 其他 4xx、租約過期、並行搶單、節流、遷移皆僅 IT）、正式站安全守則（NC2 必帶 `?recipientUserId=`）、現有 E2E 改寫落點（SD-NOTIFY §10.4）；舊版情境一 ~ 六（404 隱藏存在性、`SUBSCRIPTION_MAINTENANCE` 預設關、站內偏好、無參數清理、`role=ALL`、平鋪連結）依 PRD-014 §9.1 G-1 ~ G-15 全數作廢，舊 bug 紀錄移入 §6。狀態 Draft | PRD-014、SD-NOTIFY 核准（使用者 2026-12-12） |
 | 2026-05-09 | 建立（舊版，依舊 SD-014） | — |

@@ -80,7 +80,7 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 |------|------|
 | SD-ORDER、SD-FULFILL | 已實作上線（PR #1） |
 | SD-TRUST（PRD-017 KYC）、SD-SUPPLY（PRD-018 公開檔案） | 已實作上線（PR #26–29，main `b67e9bf`），正式站 E2E 全過 |
-| SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 已重寫（Draft），待使用者核准**；未實作 |
+| SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 Approved 2026-12-15**；未實作 |
 | SD-IDENTITY、SD-CARE、SD-BILLING | 未開始（PRD-001/019/020/010 待重審） |
 
 ### 3.1 本分支 `docs/prd-014-notify`（尚未 push）
@@ -91,7 +91,7 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 
 ## 4. 下一步（依序）
 
-1. **使用者核准 TS-014** → 檔頭狀態改 Approved + 變更紀錄 → commit。
+1. TS-014 已核准（2026-12-15）。
 2. **`/dev SD-NOTIFY`**，同一批必須包含：
    - 遷移 `V20261212_10`（notify expand）放 `db/migration`；`_20` notify contract 放 `db/pending/*.next`。
    - SD-ORDER / FULFILL / TRUST / SUPPLY 所有 `enqueue` 呼叫點加 `subjectUserId`、`category`；N-28 `SUPPLEMENT_VOIDED_BY_ADMIN` 改不可關閉（含 `AdminOrderService.java` 約第 320 行）。
