@@ -67,14 +67,14 @@ class RequestParsingIntegrationTest extends SecurityIntegrationTestBase {
     @Test
     @DisplayName("SEC-INPUT-5 分頁 size 預設 20、上限 100：size=101 → 400 VALIDATION_FAILED（field=size、max=100）；size=100 → 200")
     void pageSize() throws Exception {
-        MvcResult r = mvc.perform(get("/api/notifications?size=101").header("Authorization", ownerToken())).andReturn();
+        MvcResult r = mvc.perform(get("/api/notifications/groups?size=101").header("Authorization", ownerToken())).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(400);
         JsonNode n = json.readTree(r.getResponse().getContentAsString());
         assertThat(n.get("payload").get("field").asString()).isEqualTo("size");
         assertThat(n.get("payload").get("max").asInt()).isEqualTo(100);
-        assertThat(mvc.perform(get("/api/notifications?size=100").header("Authorization", ownerToken()))
+        assertThat(mvc.perform(get("/api/notifications/groups?size=100").header("Authorization", ownerToken()))
                 .andReturn().getResponse().getStatus()).isEqualTo(200);
-        assertThat(mvc.perform(get("/api/notifications").header("Authorization", ownerToken()))
+        assertThat(mvc.perform(get("/api/notifications/groups").header("Authorization", ownerToken()))
                 .andReturn().getResponse().getStatus()).isEqualTo(200);
     }
 

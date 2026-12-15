@@ -11,30 +11,33 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** SD-ORDER §10.4 / SD-TRUST KT1 inspect 用（SD-NOTIFY 過渡）：依關聯訂單或通知 id 列出通知與 Email 投遞狀態。 */
+/**
+ * test-data 端點專用查詢（SD-NOTIFY §2.4.3；SD-ORDER §10.4 inspect、SD-TRUST KT1）。只准 test 端點與 test-data Service 依賴
+ * （{@code NotifyArchTest}）。{@code emailStatus} 值域見 §3.2。
+ */
 @Service
 @RequiredArgsConstructor
 public class NotificationQueryForTest {
+
+    private static final String COLUMNS = """
+            id AS "notificationId", type, category, user_id AS "recipientUserId", role_target AS "recipientRole",
+            subject_user_id AS "subjectUserId", mandatory, email_status AS "emailStatus", email_attempts AS "emailAttempts",
+            is_read AS "isRead", link_url AS "linkPath", created_at AS "createdAt\"""";
 
     private final NamedParameterJdbcTemplate jdbc;
 
     @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public List<Map<String, Object>> findByRelatedOrderId(UUID orderId) {
-        return jdbc.queryForList("""
-                SELECT type, user_id AS "recipientUserId", role_target AS "recipientRole", mandatory,
-                       email_status AS "emailStatus", created_at AS "createdAt"
-                FROM notifications WHERE related_order_id = :orderId ORDER BY created_at, id""", Map.of("orderId", orderId));
+        return jdbc.queryForList("SELECT " + COLUMNS + " FROM notifications WHERE related_order_id = :orderId ORDER BY created_at, id",
+                Map.of("orderId", orderId));
     }
 
-    /** SD-TRUST §6.4 KT1 {@code notifications[]}：{@code notificationIds} 聯集（SD-TRUST §2.4，SD-NOTIFY 過渡新增）。 */
     @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public List<Map<String, Object>> findByIds(Set<UUID> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        return jdbc.queryForList("""
-                SELECT id AS "notificationId", type, user_id AS "recipientUserId", role_target AS "recipientRole", mandatory,
-                       email_status AS "emailStatus", link_url AS "linkPath", title, content, created_at AS "createdAt"
-                FROM notifications WHERE id IN (:ids) ORDER BY created_at, id""", Map.of("ids", ids));
+        return jdbc.queryForList("SELECT " + COLUMNS + ", title, content FROM notifications WHERE id IN (:ids) ORDER BY created_at, id",
+                Map.of("ids", ids));
     }
 }

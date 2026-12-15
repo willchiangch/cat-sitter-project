@@ -21,6 +21,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -64,7 +65,7 @@ class CareNoteServiceTest {
     private SubscriptionRepository subscriptionRepository;
 
     @MockitoBean
-    private NotificationService notificationService;
+    private com.petsitter.application.service.notify.NotificationService notificationService;
 
     @MockitoBean
     private SystemConfigService systemConfigService;
@@ -180,7 +181,8 @@ class CareNoteServiceTest {
         assertThat(hasSaveLog).isTrue();
 
         // 驗證通知
-        verify(notificationService, atLeastOnce()).sendNotification(eq(ownerId), contains("記事本已更新"));
+        verify(notificationService, atLeastOnce()).enqueue(argThat(c -> "CARE_NOTE_UPDATED".equals(c.type()) && ownerId.equals(c.recipientUserId())
+                && "SERVICE_RECORD".equals(c.category())));
     }
 
     @Test
@@ -250,7 +252,8 @@ class CareNoteServiceTest {
                 .anyMatch(l -> "APPLY_TEMPLATE".equals(l.getAction()) && "SUCCESS".equals(l.getStatus()));
         assertThat(hasApplyLog).isTrue();
 
-        verify(notificationService, atLeastOnce()).sendNotification(eq(ownerId), contains("記事本已更新"));
+        verify(notificationService, atLeastOnce()).enqueue(argThat(c -> "CARE_NOTE_UPDATED".equals(c.type()) && ownerId.equals(c.recipientUserId())
+                && "SERVICE_RECORD".equals(c.category())));
     }
 
     @Test

@@ -156,12 +156,12 @@
 | 簽名 | `UUID enqueue(NotificationCommand cmd)`，回傳 notification id |
 | 傳播 | `MANDATORY`：無交易 → `IllegalTransactionStateException`（程式錯誤，500）。與觸發的轉移同一交易，轉移回滾則通知不存在（BR-1） |
 | 參數 `NotificationCommand`（record，全部欄位必填語意如下；取消舊 7 參數建構子與 `category` 預設值） | `recipientUserId` UUID 非空；`recipientRole` `OWNER` / `SITTER`；`subjectUserId` UUID 可空（BR-12：訂單類 = 訂單另一方；N-40 / N-42 = 該保母；KYC / 收款帳號 = 空）；`type` 非空，必須存在於 `notification_templates`；`category` 非空，五值之一；`mandatory` boolean；`relatedOrderId` UUID 可空；`linkPath` 非空站內路徑；`params` `NotificationParams`（可空 = 無參數） |
-| 建構時檢查（record compact constructor，違反 → `IllegalArgumentException` → 500） | `recipientRole` 只能 OWNER / SITTER；`relatedOrderId != null` 時 `subjectUserId` 必須非空；`subjectUserId != recipientUserId`；`linkPath` 必須符合字元白名單 `^/[A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,253}$`（以 `/` 開頭、第二字元不是 `/` 或 `\`、不含 `%`、控制字元、空白、引號、角括號與非 ASCII、長度 ≤ 255；所有觸發端連結的路徑參數皆為 UUID，因此不需要 URL 編碼，BR-7；BR-17 縱深防禦；審查 S6）。不支援 query string，日後需要時另訂 |
+| 建構時檢查（record compact constructor，違反 → `InvalidNotificationException`（`RuntimeException`，未處理例外）→ 500；不用 `IllegalArgumentException`，因為 `GlobalExceptionHandler` 把它對映成 400 `VALIDATION_FAILED`） | `recipientRole` 只能 OWNER / SITTER；`relatedOrderId != null` 時 `subjectUserId` 必須非空；`subjectUserId != recipientUserId`；`linkPath` 必須符合字元白名單 `^/[A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,253}$`（以 `/` 開頭、第二字元不是 `/` 或 `\`、不含 `%`、控制字元、空白、引號、角括號與非 ASCII、長度 ≤ 255；所有觸發端連結的路徑參數皆為 UUID，因此不需要 URL 編碼，BR-7；BR-17 縱深防禦；審查 S6）。不支援 query string，日後需要時另訂 |
 | 交易內步驟 | (1) 以主鍵讀 `notification_templates`（每次一個 PK 查詢，不快取，§11 決策 7）；無列 → `NotificationTemplateMissingException`。(2) `cmd.category` / `cmd.mandatory` 必須等於範本列的值，不符 → `NotificationTemplateMismatchException`（防止呼叫端把不可關閉事件標成可關閉，BR-4）。(3) 讀收件者帳號狀態：`AccountQuery.findSummaries({recipient})`；帳號不存在 → `IllegalStateException`；已註銷 → `email_status = SKIPPED_ACCOUNT_CLOSED`（D7，不論偏好與 `mandatory`）。(4) 未註銷：`mandatory` → `PENDING`（D1）；否則讀 `notification_preferences(user_id, category).enable_email`，無列 → `true`（預設全開，PRD CQ-6）→ `PENDING`（D1）或 `SKIPPED_PREFERENCE`（D2）。(5) 以 `NotificationTemplateRenderer` 渲染標題與內容（§7.2）；缺必要參數 → `NotificationRenderException`。(6) INSERT 一列：`created_at` = 注入 `Clock`；`email_attempts = 0`；`PENDING` 時 `email_next_attempt_at = created_at`；`is_read = false`。 |
 | 例外 | 上列三種本模組例外皆為 `RuntimeException`，不由任何 advice 轉成業務碼 → `GlobalExceptionHandler` 500 `INTERNAL_ERROR`（EX-14），觸發轉移整筆回滾。呼叫端**不得** try-catch 吞掉（`MANDATORY` 方法拋出例外會使交易標成 rollback-only，吞掉後 commit 會再拋 `UnexpectedRollbackException`）；現有 `CareNoteService`、`CareMediaService` 的 try-catch 需移除，`CareMediaService.deleteMedia` 另需調整 GCS 刪除時點（§13 M-2，審查 I8） |
 | 鎖 | 不取任何鎖；不讀寫其他通知列。查詢次數固定 3（範本、帳號、偏好；`mandatory` 或已註銷時 2）+ 1 INSERT |
 | 不做 | 不呼叫 Resend、不註冊 `AFTER_COMMIT` listener、不發 Spring 事件；測試網域判斷在 NC1（D6） |
-| `NotificationParams` | 不可變值物件，鍵為範本變數名；值型別只接受：`String`（原樣，使用者輸入亦可）、`NotificationParams.money(int)`（輸出 `$ 1,800`，SD-FRONTEND-SPEC §6.4.1）、`OffsetDateTime` / `Instant`（輸出 Asia/Taipei `YYYY-MM-DD HH:mm`）、`LocalDate`（`YYYY-MM-DD`）、`List<NotificationParams>`（範本區段迭代，例：殭屍關閉的行程清單）。其他型別（含裸 `Integer` / `Long` / `BigDecimal`）→ `IllegalArgumentException`，避免金額忘記格式化。值為 null 等於未提供；`String` 先依 GLOBAL §2.7 strip，strip 後為空也等於未提供（名稱、原因只有空白時走範本的退回寫法，審查 B1）。範本未引用的鍵只記 WARN（含 type 與鍵名，不含值），不拋例外；觸發端不再傳範本未引用的 `orderId` / `visitId`（審查 S10） |
+| `NotificationParams` | 不可變值物件，鍵為範本變數名；值型別只接受：`String`（原樣，使用者輸入亦可）、`NotificationParams.money(int)`（輸出 `$ 1,800`，SD-FRONTEND-SPEC §6.4.1）、`OffsetDateTime` / `Instant`（輸出 Asia/Taipei `YYYY-MM-DD HH:mm`）、`LocalDate`（`YYYY-MM-DD`）、`List<NotificationParams>`（範本區段迭代，例：殭屍關閉的行程清單）。其他型別（含裸 `Integer` / `Long` / `BigDecimal`）→ `InvalidNotificationException`（同上，500），避免金額忘記格式化。值為 null 等於未提供；`String` 先依 GLOBAL §2.7 strip，strip 後為空也等於未提供（名稱、原因只有空白時走範本的退回寫法，審查 B1）。範本未引用的鍵只記 WARN（含 type 與鍵名，不含值），不拋例外；觸發端不再傳範本未引用的 `orderId` / `visitId`（審查 S10） |
 
 #### 2.4.2 本 SD 呼叫的介面
 
@@ -559,7 +559,7 @@ erDiagram
 
 #### NA1 `GET /api/notifications/groups?page=0&size=20`
 
-查詢（`readOnly` 交易內，固定 5 次）：(1) 群組頁：`SELECT subject_user_id, count(*) FILTER (WHERE NOT is_read) AS unread, max(created_at) AS latest_at FROM notifications WHERE user_id = :u AND role_target = :r AND subject_user_id IS NOT NULL GROUP BY subject_user_id ORDER BY latest_at DESC, subject_user_id LIMIT :size OFFSET :page*size`；(2) 群組總數 `count(DISTINCT subject_user_id)`；(3) 本頁各群組最新一則 `DISTINCT ON (subject_user_id) ... ORDER BY subject_user_id, created_at DESC, id DESC`；(4) `page = 0` 時平台群組（`subject_user_id IS NULL`）的未讀數與最新一則；(5) 對象名稱與註銷狀態（`UserDisplayQuery` + `AccountQuery`，本頁 ≤ 100 人各一次查詢）。
+查詢（`readOnly` 交易內，固定次數、與群組數無關）：(1) 群組頁：`SELECT subject_user_id, count(*) FILTER (WHERE NOT is_read) AS unread, max(created_at) AS latest_at FROM notifications WHERE user_id = :u AND role_target = :r AND subject_user_id IS NOT NULL GROUP BY subject_user_id ORDER BY latest_at DESC, subject_user_id LIMIT :size OFFSET :page*size`；(2) 群組總數 `count(DISTINCT subject_user_id)`；(3) 本頁各群組最新一則 `DISTINCT ON (subject_user_id) ... ORDER BY subject_user_id, created_at DESC, id DESC`；(4) `page = 0` 時平台群組（`subject_user_id IS NULL`）的未讀數與最新一則；(5) 對象名稱與註銷狀態（`UserDisplayQuery` + `AccountQuery`，本頁 ≤ 100 人各一次呼叫）。實作細節：通知表 4 句 + 名稱 1 次呼叫 + 註銷 1 次呼叫；保母名稱的 `sitterDisplayNames` 內部為 2 句（公開名稱 + 帳號名稱），故 SITTER 角色看飼主群組為 6 句、OWNER 看保母群組為 7 句；`NotificationCenterIntegrationTest` 以 spy 斷言 3 個與 25 個群組時次數相同（無 N+1）。
 
 **Response 200**
 
@@ -699,7 +699,7 @@ erDiagram
 | 代號 | 契約 |
 |------|------|
 | NT1 | `GET /api/internal/test-data/notifications?recipientUserId={uuid}&recipientRole=OWNER或SITTER&type=&page=0&size=50`：收件者非測試帳號 → 404。回 `{ "content": [ { "notificationId", "type", "category", "recipientRole", "subjectUserId", "relatedOrderId", "mandatory", "title", "content", "linkPath", "isRead", "readAt", "emailStatus", "emailAttempts", "emailNextAttemptAt", "emailLastError", "createdAt" } ], "page", "size", "totalElements" }`，依 `created_at DESC, id DESC`；`size` 上限 100。取代 E2E 現用的 `GET /api/notifications?role=`（§10.4） |
-| NT2 | `POST /api/internal/test-data/notifications`：body `{ "recipientUserId", "recipientRole", "subjectUserId"（可空）, "type", "params"（字串 map）, "relatedOrderId"（可空）, "linkPath", "count"（1–150，預設 1）, "createdAt"（可空，ISO，指定建立時間）, "isRead"（預設 false）}`。收件者與對象必須是測試帳號（否則 404）、`type` 必須存在（否則 400 `field=type`）；在一個交易內呼叫 `enqueue` `count` 次（`category` / `mandatory` 取範本值），再依需要改寫 `created_at` / `is_read`。回 `{ "notificationIds": [] }`。供 TS-014 造少量群組、120 則未讀、跨日時間（AC-2.2、2.6、2.8）；25 個群組的分頁情境由整合測試覆蓋（審查 S13） |
+| NT2 | `POST /api/internal/test-data/notifications`：body `{ "recipientUserId", "recipientRole", "subjectUserId"（可空）, "type", "params"（字串 map）, "relatedOrderId"（可空）, "linkPath", "count"（1–150，預設 1）, "createdAt"（可空，ISO，指定建立時間）, "isRead"（預設 false）}`。收件者與對象必須是測試帳號（否則 404）、`type` 必須存在（否則 400 `field=type`）；在一個交易內呼叫 `enqueue` `count` 次（`category` / `mandatory` 取範本值），再依需要改寫 `created_at` / `is_read`（改寫前先 flush，`enqueue` 經 JPA save 的 INSERT 才會先落地）。`linkPath` 不符 §2.4.1 白名單 → 400 `field=linkPath`；對象 = 收件者、或有 `relatedOrderId` 但無對象 → 400 `field=subjectUserId`（先擋成 400，避免 `InvalidNotificationException` 變 500；實作細節）。回 HTTP 200 `{ "notificationIds": [] }`。供 TS-014 造少量群組、120 則未讀、跨日時間（AC-2.2、2.6、2.8）；25 個群組的分頁情境由整合測試覆蓋（審查 S13） |
 | NT3 | `POST /api/internal/test-data/notifications/{notificationId}/shift-time`：body `{ "minutes": int }`（負值 = 提前），平移 `created_at`；收件者非測試帳號 → 404。供 TS-014 驗 90 天清理（AC-2.8 情境 3）；之後呼叫 NC2 必帶 `?recipientUserId=`（CQ-14） |
 | 偏好造資料 | SD-ORDER §10.4 `sitter-setup` / `owner-setup` 的 `emailPreferences` 改呼叫 `NotificationTestSupport.setEmailPreferences(userId, map)`：可寫五類（含隱藏類別，測試需要）；`ACCOUNT_AUTH = false` 或未知類別 → 400 `VALIDATION_FAILED`，`field = emailPreferences.{類別}`（取代現況 DB 約束觸發的 `field=body`，PRD §9.2 由本 SD 定案）；整筆 rollback |
 | Cleanup | `NotificationTestSupport.purgeForUsers(userIds)`：同一交易 `DELETE FROM notifications WHERE user_id IN (:ids) OR subject_user_id IN (:ids)`、`DELETE FROM notification_preferences WHERE user_id IN (:ids)`；由 `E2eJourneyDataCleanupService` 在刪 `users` 之前呼叫（取代現況兩句 native SQL） |
@@ -911,11 +911,16 @@ erDiagram
 | `email.stop-on-429` | true（本輪停止寄送） | CQ-13、審查 I1 |
 | `email.claim-chunk` | 10 | §4.3 |
 | `email.claim-lease` | PT2M | §4.3 |
-| `email.request-timeout` | PT10S（連線 PT5S） | 現況沿用 |
+| `email.request-timeout` | PT10S | 現況沿用 |
+| `email.connect-timeout` | PT5S（`HttpClient` 建立時讀取，執行期改值不生效） | 現況沿用 |
 | `cron.time-budget` | PT50S | SD-ORDER §8.1 全站一致 |
 | `retention-days` | 90 | PRD BR-16 |
 | `cleanup.batch-size` | 1000 | 現況沿用 |
 | `app.frontend-base-url` | 既有；prod 由 `FRONTEND_BASE_URL` 注入（deploy.yml 已設） | BR-7 |
+| `app.email.mode` | `LOG`（`APP_EMAIL_MODE`）；`application-prod.yml` 固定 `RESEND` | §8.1、決策 15 |
+| `app.email.resend-endpoint` | `https://api.resend.com/emails`；整合測試指向本機 `FakeResendGateway`（JDK `HttpServer`，`OrderIntegrationTestBase` 以 `@DynamicPropertySource` 設定） | §10.1 |
+
+> 實作細節：`NotifySettings`（`@Component`）集中讀取上列參數並提供 setter，只供整合測試在執行期縮短預算 / 調整節流；正式程式不呼叫 setter。
 
 ### 8.3 排程
 
@@ -1013,7 +1018,7 @@ erDiagram
 | `NotificationSecurityIntegrationTest` | 整合 | AC-2.7、3.7 的 401 / 403；權限矩陣：每支 NA × {OWNER、SITTER、ADMIN、匿名}；NA5 判定順序五步 |
 | `NotificationPreferenceIntegrationTest` | 整合 | AC-3.1、3.2、3.3、3.6、3.7 |
 | `NotificationRetentionIntegrationTest` | 整合 | AC-2.8 情境 3；EX-24（刪除後 NA5 → 404）；NC2 `?recipientUserId=` 只刪該測試帳號、非測試帳號 404 不刪任何資料（CQ-14）；`InternalCronSecurityTest` 擴充 NC1 / NC2 |
-| `NotificationMigrationIntegrationTest` | 整合 | AC-3.8；R1–R9（含收件者為保母但 `role_target = ALL` 的列、`read_at` 雙向不一致、`link_url` 為 NULL、`role_target` 小寫或異常值，審查 I7；對象等於收件者（有 / 無關聯訂單各一）、有類型但 `email_status = NOT_APPLICABLE`，審查 R3-I1）；contract 第 0 段連跑兩次結果相同（可重跑）；預檢檔各計數與樣本數一致、執行後資料不變（READ ONLY）。預檢檔的執行方式：以 `ScriptUtils.splitSqlScript` 拆出語句，略過 `BEGIN` / `ROLLBACK`，在 `TransactionTemplate`（`readOnly = true`）內以 `JdbcTemplate.queryForList` 逐句執行並斷言 c0 與 c01~c14 的計數；不用 `ScriptUtils.executeSqlScript`（會丟棄 `SELECT` 結果集，拿不到計數，審查 R4-S2）；pending contract 以 `ScriptUtils` 執行（審查 I6）；expand 後以舊欄位模擬舊程式寫入（`ALL`、`CLIENT`、無 subject、`NOT_APPLICABLE`）→ contract 收斂；從空 DB 跑完全部遷移 |
+| `NotificationMigrationIntegrationTest` | 整合 | AC-3.8；R1–R9（含收件者為保母但 `role_target = ALL` 的列、`read_at` 雙向不一致、`link_url` 為 NULL、`role_target` 小寫或異常值，審查 I7；對象等於收件者（有 / 無關聯訂單各一）、有類型但 `email_status = NOT_APPLICABLE`，審查 R3-I1）；contract 第 0 段連跑兩次結果相同（可重跑）；預檢檔各計數與樣本數一致、執行後資料不變（READ ONLY）。預檢檔的執行方式：以 `ScriptUtils.splitSqlScript` 拆出語句（Spring Framework 7 起該方法為 package-private，測試以同套件存取口 `org.springframework.jdbc.datasource.init.ScriptSplitAccess` 轉呼叫，拆句規則不變），略過 `BEGIN` / `ROLLBACK`，在 `TransactionTemplate`（`readOnly = true`）內以 `JdbcTemplate.queryForList` 逐句執行並斷言 c0 與 c01~c14 的計數；不用 `ScriptUtils.executeSqlScript`（會丟棄 `SELECT` 結果集，拿不到計數，審查 R4-S2）；pending contract 以 `ScriptUtils` 執行（審查 I6）；expand 後以舊欄位模擬舊程式寫入（`ALL`、`CLIENT`、無 subject、`NOT_APPLICABLE`）→ contract 收斂；從空 DB 跑完全部遷移 |
 | `NotifyArchTest` | ArchUnit | `NotificationRepository`、`NotificationPreferenceRepository`、`NotificationTemplateRepository` 只准 `application/service/notify` 依賴；除 `NotificationService` 外無類別 INSERT `notifications`；`enqueue` 不得從 `@TransactionalEventListener` / `@Async` 方法呼叫 |
 | 刪除 / 改寫 | — | `NotificationListTypeIntegrationTest`（過渡契約，刪除）、`NotificationControllerTest`（依 NA 改寫）、`NotificationListenerLinkTest`（改為掃描所有 `enqueue` 呼叫點的 `linkPath` 樣板是否存在於 `routes.tsx`）、`InternalCronControllerTest`（NC2 回應格式）、`E2eJourneyCleanupIntegrationTest`（第 68 行以原生 SQL 插入通知）、`NotificationEmailDispatchScopeIntegrationTest`（第 52 行同上）：contract 後 `type` / `link_url` NOT NULL、`role_target` / `email_status` 無預設值，改用 `enqueue` 造資料或補齊欄位（審查 R2-S8） |
 | 前端 Vitest | 單元 | `NotificationBadge.test.tsx`、`roleRouteGuard.test.tsx`、`resolveNotificationLink.test.ts`（依序：舊路徑相容 → `getSafeRedirectTarget` → `matchRoutes` 比對已知路由；六個向量逐一回 fallback，審查 R2-S4）、`NotificationGroupsPage.test.tsx`（已註銷名稱、平台置頂） |
@@ -1209,6 +1214,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 實作細節回寫（狀態不變）：建構檢查例外改 `InvalidNotificationException`（避開全域 `IllegalArgumentException` → 400）；NA1 查詢次數改寫為實際句數；§8.2 補 `email.connect-timeout`、`app.email.mode`、`app.email.resend-endpoint`、`NotifySettings`；NT2 補 `linkPath` / `subjectUserId` 400 與 flush；§10.2 註明 `splitSqlScript` 存取方式 | /dev SD-NOTIFY 後端實作 |
 | 2026-12-12 | 使用者核准，狀態 → Approved；CQ-7 的 14 則擬定文案（§7.3）一併由使用者確認 | 使用者 2026-12-12 核准 |
 | 2026-12-12 | 建立（Draft）：依 Approved PRD-014（24 條 AC）設計 outbox 投遞欄位與對象使用者、`notification_templates`（59 列種子）、偏好只剩 Email 與 BR-26 轉換、expand `V20261212_10` / contract `V20261212_20`、NA1–NA8、NC1–NC2、NT1–NT3、`enqueue` 新契約、NC1 搶單 / 退避 / 節流 / 轉義、前端兩層通知中心與 BR-25 守衛規格；接手 SD-GLOBAL-SPEC §4.4 與 SD-TRUST CQ-2；CQ-1~11 待使用者決定 | PRD-014 核准（使用者 2026-12-12） |
 | 2026-12-12 | 核准後修訂（審查 R4-S1 / R4-S2），狀態維持 Approved：§5.2 contract 第 0 段順序改為 `... R5 → R7 → R6`，§5.1.1 R6 註記改「R1、R7 之後」；§10.2 與 N-D2 寫明遷移 IT 以 `splitSqlScript` 拆句、在唯讀交易內以 `JdbcTemplate` 逐句執行預檢檔並斷言計數；預檢檔檔頭同步 | 審查第 4 輪（`docs/reviews/SD-NOTIFY.review.md`） |

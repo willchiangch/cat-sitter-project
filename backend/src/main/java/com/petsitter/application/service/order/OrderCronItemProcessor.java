@@ -82,8 +82,8 @@ public class OrderCronItemProcessor {
                 REVIEW_EXPIRED_REASON, null);
         orderLogWriter.write(lo.get(), "ORDER_REVIEW_EXPIRED", Actor.SYSTEM,
                 Map.of("reviewExpiresAt", o.getReviewExpiresAt().toString(), "transitions", t));
-        notifier.owner(o, "REVIEW_EXPIRED_OWNER", false, Map.of());
-        notifier.sitter(o, "REVIEW_EXPIRED_SITTER", false, Map.of());
+        notifier.owner(o, "REVIEW_EXPIRED_OWNER", false, com.petsitter.application.service.notify.NotificationParams.empty());
+        notifier.sitter(o, "REVIEW_EXPIRED_SITTER", false, com.petsitter.application.service.notify.NotificationParams.empty());
         return true;
     }
 
@@ -102,7 +102,8 @@ public class OrderCronItemProcessor {
             return false;
         }
         p.get().setRemindedAt(now);
-        notifier.owner(o, "PAYMENT_REMINDER", true, Map.of("dueAt", taipei(p.get().getDueAt())));
+        notifier.owner(o, "PAYMENT_REMINDER", true,
+                com.petsitter.application.service.notify.NotificationParams.of("dueAt", p.get().getDueAt(), "amount", com.petsitter.application.service.notify.NotificationParams.money(p.get().getAmount())));
         return true;
     }
 
@@ -122,7 +123,7 @@ public class OrderCronItemProcessor {
         List<Map<String, Object>> t = cancellationApplier.apply(lo.get(), ActorRole.SYSTEM, CancelReasonCode.PAYMENT_EXPIRED, null, null);
         orderLogWriter.write(lo.get(), "PAYMENT_EXPIRED", Actor.SYSTEM,
                 Map.of("paymentId", p.get().getId().toString(), "dueAt", p.get().getDueAt().toString(), "transitions", t));
-        notifier.both(o, "PAYMENT_EXPIRED", true, Map.of());
+        notifier.both(o, "PAYMENT_EXPIRED", true, com.petsitter.application.service.notify.NotificationParams.of("dueAt", p.get().getDueAt()));
         return true;
     }
 
@@ -147,7 +148,7 @@ public class OrderCronItemProcessor {
         orderLogWriter.write(lo.get(), "PAYMENT_ESCALATED", Actor.SYSTEM, Map.of("paymentId", p.get().getId().toString(),
                 "adminTaskId", task.getId().toString(), "escalateAt", p.get().getEscalateAt().toString(),
                 "transitions", List.of(OrderLogWriter.transition("ADMIN_TASK", task.getId(), null, AdminTaskStatus.OPEN))));
-        notifier.both(o, "PAYMENT_ESCALATED", false, Map.of());
+        notifier.both(o, "PAYMENT_ESCALATED", false, com.petsitter.application.service.notify.NotificationParams.empty());
         return true;
     }
 
@@ -175,8 +176,8 @@ public class OrderCronItemProcessor {
         orderLogWriter.write(lo.get(), "MODIFICATION_EXPIRED", Actor.SYSTEM, Map.of("modificationId", mod.getId().toString(),
                 "fromStatus", from.name(), "expiresAt", mod.getExpiresAt().toString(),
                 "transitions", List.of(OrderLogWriter.transition("MODIFICATION", mod.getId(), from, ModificationStatus.EXPIRED))));
-        notifier.modification(o, "OWNER", mod.getId(), "MODIFICATION_EXPIRED", Map.of());
-        notifier.modification(o, "SITTER", mod.getId(), "MODIFICATION_EXPIRED", Map.of());
+        notifier.modification(o, "OWNER", mod.getId(), "MODIFICATION_EXPIRED", com.petsitter.application.service.notify.NotificationParams.empty());
+        notifier.modification(o, "SITTER", mod.getId(), "MODIFICATION_EXPIRED", com.petsitter.application.service.notify.NotificationParams.empty());
         return true;
     }
 
@@ -253,10 +254,11 @@ public class OrderCronItemProcessor {
         if (refundModId == null) {
             aggregateSupport.cancelIfNoEffectiveVisits(locked, mod);
         }
-        notifier.modification(o, "OWNER", mod.getId(), "SUPPLEMENT_EXPIRED", Map.of());
-        notifier.modification(o, "SITTER", mod.getId(), "SUPPLEMENT_EXPIRED", Map.of());
+        notifier.modification(o, "OWNER", mod.getId(), "SUPPLEMENT_EXPIRED", com.petsitter.application.service.notify.NotificationParams.empty());
+        notifier.modification(o, "SITTER", mod.getId(), "SUPPLEMENT_EXPIRED", com.petsitter.application.service.notify.NotificationParams.empty());
         if (refundModId != null) {
-            notifier.modification(o, "SITTER", refundModId, "SYSTEM_REFUND_REQUIRED", Map.of("amount", refundAmount));
+            notifier.modification(o, "SITTER", refundModId, "SYSTEM_REFUND_REQUIRED", 
+                    com.petsitter.application.service.notify.NotificationParams.of("amount", com.petsitter.application.service.notify.NotificationParams.money(refundAmount)));
         }
         return true;
     }
@@ -289,9 +291,5 @@ public class OrderCronItemProcessor {
     public boolean autoComplete(UUID orderId) {
         Optional<LockedOrder> lo = lockService.tryLockForCron(orderId);
         return lo.isPresent() && completionService.autoCompleteInTx(lo.get());
-    }
-
-    private static String taipei(OffsetDateTime t) {
-        return t.atZoneSameInstant(OrderClock.TAIPEI).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
     }
 }

@@ -9,6 +9,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,5 +56,24 @@ class InternalCronSecurityTest extends SecurityIntegrationTestBase {
     void digestComparison() {
         assertThat(InternalSecretFilter.sha256("a")).hasSize(32);
         assertThat(InternalSecretFilter.sha256("a".repeat(1000))).hasSize(32);
+    }
+
+    @Test
+    @DisplayName("PRD-014 AC-1.6 情境 2 NC1 / NC2 不帶或帶錯 X-Internal-Secret → 403 FORBIDDEN，通知投遞狀態與資料列不變")
+    void notifyCronRejectsWithoutSecret() throws Exception {
+        UUID n = UUID.randomUUID();
+        jdbc.update("INSERT INTO notifications (id, user_id, role_target, title, content, category, mandatory, type, link_url, is_read, "
+                + "email_status, email_attempts, email_next_attempt_at, created_at) VALUES (?, ?, 'OWNER', 't', 'c', 'ACCOUNT_AUTH', true, "
+                + "'X', '/owner/orders', false, 'PENDING', 0, now() - interval '1 minute', now() - interval '100 days')", n, owner);
+        for (String url : new String[]{"/api/internal/cron/notifications/email-dispatch", "/api/internal/cron/notifications/cleanup"}) {
+            assertThat(mvc.perform(post(url)).andReturn().getResponse().getStatus()).isEqualTo(403);
+            assertThat(mvc.perform(post(url).header(InternalSecretFilter.HEADER, "wrong")).andReturn().getResponse().getStatus()).isEqualTo(403);
+            assertThat(mvc.perform(post(url).header("Authorization", bearer(admin, "ADMIN"))).andReturn().getResponse().getStatus()).isEqualTo(403);
+        }
+        java.util.Map<String, Object> row = jdbc.queryForMap("SELECT email_status, email_attempts, email_claim_token FROM notifications WHERE id = ?", n);
+        assertThat(row.get("email_status")).isEqualTo("PENDING");
+        assertThat(((Number) row.get("email_attempts")).intValue()).isZero();
+        assertThat(row.get("email_claim_token")).isNull();
+        assertThat(RESEND.requests()).isEmpty();
     }
 }

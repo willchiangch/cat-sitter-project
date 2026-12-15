@@ -438,7 +438,7 @@ class OrderCronIntegrationTest extends OrderIntegrationTestBase {
         @Test
         @DisplayName("PRD-016 AC-3.8 寄信失敗不影響轉移：Resend 5xx → E17 仍 201、變更 REQUESTED 已提交、保母站內通知存在；Email 由 C11 退避重試，第 5 次後 FAILED，變更不受影響")
         void mailFailureDoesNotAffectTransition() throws Exception {
-            doReturn(503).when(emailService).deliver(anyString(), anyString(), anyString(), anyString());
+            doReturn(com.petsitter.application.service.EmailDeliveryResult.http(503)).when(emailService).deliver(anyString(), anyString(), anyString(), anyString());
             UUID orderId = confirmedOrder(today().plusDays(5), today().plusDays(6));
             UUID v1 = visitIds(orderId, "PENDING").get(0);
             JsonNode r = body(modify(orderId, ownerToken(), Map.of("type", "CHANGE", "reason", "改天",
@@ -507,23 +507,28 @@ class OrderCronIntegrationTest extends OrderIntegrationTestBase {
         void emailDispatch() throws Exception {
             UUID orderId = book(today().plusDays(3));
             UUID n = jdbc.queryForObject("SELECT id FROM notifications WHERE related_order_id = ? AND email_status = 'PENDING'", UUID.class, orderId);
-            doReturn(500).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n.toString()));
+            doReturn(com.petsitter.application.service.EmailDeliveryResult.http(500)).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n.toString()));
             JsonNode r = cron("notifications/email-dispatch");
             assertThat(r.get("failed").asInt()).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE id = ?", String.class, n)).isEqualTo("PENDING");
             assertThat(jdbc.queryForObject("SELECT email_attempts FROM notifications WHERE id = ?", Integer.class, n)).isEqualTo(1);
             advance(Duration.ofMinutes(3));
-            doReturn(202).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n.toString()));
+            doReturn(com.petsitter.application.service.EmailDeliveryResult.http(202)).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n.toString()));
             cron("notifications/email-dispatch");
             assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE id = ?", String.class, n)).isEqualTo("SENT");
             UUID other = book(today().plusDays(4));
             UUID n2 = jdbc.queryForObject("SELECT id FROM notifications WHERE related_order_id = ? AND email_status = 'PENDING'", UUID.class, other);
-            doReturn(422).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n2.toString()));
+            doReturn(com.petsitter.application.service.EmailDeliveryResult.http(422)).when(emailService).deliver(anyString(), anyString(), anyString(), eq(n2.toString()));
             cron("notifications/email-dispatch");
             assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE id = ?", String.class, n2)).isEqualTo("FAILED");
             jdbc.update("UPDATE users SET email = ? WHERE id = ?", "journey-s-" + UUID.randomUUID() + "@e2e-journey.test", sitter);
             UUID testOrder = book(today().plusDays(5));
             org.mockito.Mockito.clearInvocations(emailService);
+            // PRD-014 AC-1.7 情境 3（BR-22 / G-15）：只有一方是測試帳號 → 404、不處理任何資料
+            cronRaw("notifications/email-dispatch", "orderId=" + testOrder).andExpect(status().isNotFound());
+            assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE related_order_id = ?", String.class, testOrder))
+                    .isEqualTo("PENDING");
+            jdbc.update("UPDATE users SET email = ? WHERE id = ?", "journey-o-" + UUID.randomUUID() + "@e2e-journey.test", owner);
             body(cronRaw("notifications/email-dispatch", "orderId=" + testOrder).andExpect(status().isOk()));
             assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE related_order_id = ?", String.class, testOrder))
                     .isEqualTo("SUPPRESSED_TEST");

@@ -1,115 +1,344 @@
 package com.petsitter.application.service.notify;
 
+import com.petsitter.application.exception.NotificationException;
 import com.petsitter.application.exception.OrderException;
+import com.petsitter.application.port.AccountQuery;
+import com.petsitter.application.port.UserDisplayQuery;
+import com.petsitter.application.port.transitional.TransitionalUserDisplayQuery;
+import com.petsitter.application.service.EmailDeliveryResult;
 import com.petsitter.application.service.EmailService;
+import com.petsitter.application.service.order.OrderQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
- * C11 Email 投遞（outbox，baseline §3.6；SD-ORDER §2.3.3、§8.4.1）。歸 SD-NOTIFY（設計未撰寫），B 階段過渡實作：
- * 候選 = {@code email_status = PENDING} 且到了下次嘗試時間；收件者為 {@code @e2e-journey.test} → SUPPRESSED_TEST 不呼叫 Resend；
- * 成功 SENT；4xx FAILED；其他重試，最多 5 次指數退避（2^n 分鐘）後 FAILED。I/O 不在交易內，每筆結果以單句 UPDATE 寫回。
- * 可選 {@code orderId}（只處理該測試訂單的通知）；自動觸發時排除測試帳號訂單與測試收件者。
+ * NC1 Email 投遞（SD-NOTIFY §4.3，BR-5、BR-6、BR-22、BR-23、D3–D6 / D8）。協調者無交易：搶單（CTE {@code FOR UPDATE OF n SKIP LOCKED}
+ * + 租約欄位）與每列結果各是自動提交的短語句，Resend 呼叫期間不持有 DB 連線。結果以 {@code email_claim_token} 條件式 UPDATE 寫回
+ * （0 列 = skipped）。重試 5 次指數退避；429 / 408 依 {@code Retry-After}（上限 1 小時），收到 429 本輪停止；409 與其他 4xx 直接
+ * {@code FAILED}（CQ-16）。租約過期視為一次逾時（{@code LEASE_EXPIRED}，本輪不寄）。節流：同一執行者兩次呼叫間隔 ≥ {@code min-interval}。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class NotificationEmailDispatcher {
 
-    public static final int MAX_ATTEMPTS = 5;
-    private static final String TEST_SUFFIX = "@e2e-journey.test";
+    public static final String JOB = "notifications/email-dispatch";
+    private static final String TEST_SUFFIX = TransitionalUserDisplayQuery.TEST_EMAIL_SUFFIX;
 
-    private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate jdbc;
     private final EmailService emailService;
+    private final NotificationEmailRenderer emailRenderer;
+    private final AccountQuery accountQuery;
+    private final UserDisplayQuery userDisplayQuery;
+    private final OrderQueryService orderQueryService;
+    private final NotifySettings settings;
     private final Clock clock;
 
     public record DispatchResult(String job, int processed, int skipped, int failed, OffsetDateTime startedAt,
                                  OffsetDateTime finishedAt) {
     }
 
-    public DispatchResult dispatch(UUID orderId, Duration budget, int limit) {
-        return dispatch(orderId, null, budget, limit);
+    private record Claimed(UUID id, UUID userId, String title, String content, String linkPath, int attempts,
+                           boolean leaseExpired) {
     }
 
-    /**
-     * {@code recipientUserId}（SD-TRUST §7.2、SD-ORDER §11 C11，2026-12-10）：只處理該收件者的待寄通知；收件者不是
-     * {@code @e2e-journey.test} 帳號 → 404、不處理任何資料；與 {@code orderId} 同時帶 → 取交集。
-     */
-    public DispatchResult dispatch(UUID orderId, UUID recipientUserId, Duration budget, int limit) {
-        OffsetDateTime started = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
-        if (recipientUserId != null) {
-            Integer test = jdbc.queryForObject("SELECT count(*) FROM users WHERE id = ? AND email LIKE '%@e2e-journey.test'",
-                    Integer.class, recipientUserId);
-            if (test == null || test == 0) {
-                throw OrderException.notFound();
+    private static final class Run {
+        final UUID token = UUID.randomUUID();
+        final Set<UUID> handled = new HashSet<>();
+        final long deadline;
+        long lastCallNanos;
+        boolean hasCalled;
+        int processed;
+        int skipped;
+        int failed;
+        boolean stop;
+
+        Run(long deadline) {
+            this.deadline = deadline;
+        }
+    }
+
+    public DispatchResult dispatch(UUID orderId, UUID recipientUserId) {
+        checkScope(orderId, recipientUserId);
+        OffsetDateTime started = now();
+        Run run = new Run(System.nanoTime() + settings.getTimeBudget().toNanos());
+        try {
+            while (!run.stop) {
+                List<Claimed> batch = claim(run, orderId, recipientUserId);
+                if (batch.isEmpty()) {
+                    break;
+                }
+                processBatch(run, batch);
             }
+        } finally {
+            release(run.token);
+        }
+        return new DispatchResult(JOB, run.processed, run.skipped, run.failed, started, now());
+    }
+
+    /** 範圍檢查先於任何寫入；不符 → 404（BR-22、EX-17）。{@code orderId}：雙方皆須是測試帳號（G-15）。 */
+    private void checkScope(UUID orderId, UUID recipientUserId) {
+        if (recipientUserId != null && !userDisplayQuery.isTestAccount(recipientUserId)) {
+            throw NotificationException.notFound();
         }
         if (orderId != null) {
-            Integer test = jdbc.queryForObject("""
-                    SELECT count(*) FROM orders o JOIN users u ON u.id IN (o.owner_id, o.sitter_id)
-                    WHERE o.id = ? AND u.email LIKE '%@e2e-journey.test'""", Integer.class, orderId);
-            if (test == null || test == 0) {
-                throw OrderException.notFound();
+            OrderQueryService.OrderParticipants p;
+            try {
+                p = orderQueryService.getParticipants(orderId);
+            } catch (OrderException e) {
+                throw NotificationException.notFound();
+            }
+            if (!userDisplayQuery.isTestAccount(p.ownerId()) || !userDisplayQuery.isTestAccount(p.sitterId())) {
+                throw NotificationException.notFound();
             }
         }
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT n.id, n.title, n.content, n.email_attempts, u.email
-                FROM notifications n JOIN users u ON u.id = n.user_id
-                WHERE n.email_status = 'PENDING' AND (n.email_next_attempt_at IS NULL OR n.email_next_attempt_at <= ?)
-                  AND (CAST(? AS uuid) IS NULL OR n.related_order_id = CAST(? AS uuid))
-                  AND (CAST(? AS uuid) IS NULL OR n.user_id = CAST(? AS uuid))
-                  AND (CAST(? AS uuid) IS NOT NULL OR CAST(? AS uuid) IS NOT NULL
-                       OR (u.email NOT LIKE '%@e2e-journey.test' AND (n.related_order_id IS NULL OR NOT EXISTS (
-                        SELECT 1 FROM orders o JOIN users x ON x.id IN (o.owner_id, o.sitter_id)
-                        WHERE o.id = n.related_order_id AND x.email LIKE '%@e2e-journey.test'))))
-                ORDER BY n.created_at LIMIT ?
-                """, started, orderId, orderId, recipientUserId, recipientUserId, orderId, recipientUserId, limit);
-        long deadline = System.nanoTime() + budget.toNanos();
-        int processed = 0;
-        int failed = 0;
-        for (Map<String, Object> r : rows) {
-            if (System.nanoTime() > deadline) {
-                break;
-            }
-            UUID id = (UUID) r.get("id");
-            String email = (String) r.get("email");
-            int attempts = ((Number) r.get("email_attempts")).intValue();
-            if (email != null && email.endsWith(TEST_SUFFIX)) {
-                mark(id, "SUPPRESSED_TEST", attempts, null, null);
-                processed++;
-                continue;
-            }
-            int status = emailService.deliver(email, (String) r.get("title"), "<p>" + r.get("content") + "</p>", id.toString());
-            if (status == 0 || (status >= 200 && status < 300)) {
-                mark(id, "SENT", attempts + 1, null, null);
-                processed++;
-            } else if (status >= 400 && status < 500) {
-                mark(id, "FAILED", attempts + 1, null, "HTTP " + status);
-                failed++;
-            } else if (attempts + 1 >= MAX_ATTEMPTS) {
-                mark(id, "FAILED", attempts + 1, null, status < 0 ? "network" : "HTTP " + status);
-                failed++;
-            } else {
-                mark(id, "PENDING", attempts + 1, started.plusMinutes(1L << (attempts + 1)), status < 0 ? "network" : "HTTP " + status);
-                failed++;
-            }
-        }
-        return new DispatchResult("notifications/email-dispatch", processed, rows.size() - processed - failed, failed, started,
-                OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC));
     }
 
-    private void mark(UUID id, String status, int attempts, OffsetDateTime next, String error) {
-        jdbc.update("UPDATE notifications SET email_status = ?, email_attempts = ?, email_next_attempt_at = ?, email_last_error = ? "
-                + "WHERE id = ? AND email_status = 'PENDING'", status, attempts, next, error, id);
+    private List<Claimed> claim(Run run, UUID orderId, UUID recipientUserId) {
+        OffsetDateTime now = now();
+        MapSqlParameterSource ps = new MapSqlParameterSource()
+                .addValue("now", now)
+                .addValue("until", now.plus(settings.getClaimLease()))
+                .addValue("mine", run.token)
+                .addValue("chunk", settings.getClaimChunk());
+        StringBuilder where = new StringBuilder("""
+                n.email_status = 'PENDING'
+                  AND (n.email_next_attempt_at IS NULL OR n.email_next_attempt_at <= :now)
+                  AND (n.email_claimed_until IS NULL OR n.email_claimed_until < :now)""");
+        if (orderId != null) {
+            where.append(" AND n.related_order_id = :orderId");
+            ps.addValue("orderId", orderId);
+        }
+        if (recipientUserId != null) {
+            where.append(" AND n.user_id = :uid");
+            ps.addValue("uid", recipientUserId);
+        }
+        if (orderId == null && recipientUserId == null) {
+            // 排程觸發：排除測試資料（子查詢判斷，不 JOIN 進主查詢，列鎖只落在 notifications；審查 I3）
+            where.append("""
+                     AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND u.email LIKE :testPattern)
+                     AND (n.related_order_id IS NULL OR NOT EXISTS (
+                          SELECT 1 FROM orders o JOIN users x ON x.id = o.owner_id OR x.id = o.sitter_id
+                          WHERE o.id = n.related_order_id AND x.email LIKE :testPattern))""");
+            ps.addValue("testPattern", "%" + TEST_SUFFIX);
+        }
+        if (!run.handled.isEmpty()) {
+            where.append(" AND n.id NOT IN (:handled)");
+            ps.addValue("handled", run.handled);
+        }
+        String sql = "WITH c AS (SELECT n.id, n.email_claim_token AS old_token FROM notifications n WHERE " + where
+                + " ORDER BY n.email_next_attempt_at NULLS FIRST, n.created_at, n.id LIMIT :chunk FOR UPDATE OF n SKIP LOCKED) "
+                + "UPDATE notifications t SET email_claim_token = :mine, email_claimed_until = :until FROM c WHERE t.id = c.id "
+                + "RETURNING t.id, t.user_id, t.title, t.content, t.link_url, t.email_attempts, t.created_at, "
+                + "(c.old_token IS NOT NULL) AS lease_expired";
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, ps);
+        List<Claimed> out = new ArrayList<>();
+        rows.stream()
+                .sorted((a, b) -> ((java.sql.Timestamp) a.get("created_at")).compareTo((java.sql.Timestamp) b.get("created_at")))
+                .forEach(r -> {
+                    UUID id = (UUID) r.get("id");
+                    run.handled.add(id);
+                    out.add(new Claimed(id, (UUID) r.get("user_id"), (String) r.get("title"), (String) r.get("content"),
+                            (String) r.get("link_url"), ((Number) r.get("email_attempts")).intValue(),
+                            Boolean.TRUE.equals(r.get("lease_expired"))));
+                });
+        return out;
+    }
+
+    private void processBatch(Run run, List<Claimed> batch) {
+        List<Claimed> sendable = new ArrayList<>();
+        for (Claimed c : batch) {
+            if (c.leaseExpired()) {
+                // 租約過期 = 前一執行者崩潰或逾時：算一次逾時，本輪不寄（§3.2，審查 R2-I2）
+                log.warn("notification email lease expired: id={}", c.id());
+                writeRetryOrFail(run, c, c.attempts() + 1, now(), null, "LEASE_EXPIRED");
+            } else {
+                sendable.add(c);
+            }
+        }
+        if (sendable.isEmpty()) {
+            return;
+        }
+        Map<UUID, AccountQuery.AccountSummary> accounts = accountQuery.findSummaries(
+                sendable.stream().map(Claimed::userId).collect(Collectors.toSet()));
+        for (Claimed c : sendable) {
+            if (run.stop) {
+                return;
+            }
+            AccountQuery.AccountSummary a = accounts.get(c.userId());
+            if (a == null || a.closed()) {
+                writeTerminal(run, c, "SKIPPED_ACCOUNT_CLOSED", c.attempts(), true);
+                continue;
+            }
+            if (a.email() == null || a.email().endsWith(TEST_SUFFIX)) {
+                writeTerminal(run, c, "SUPPRESSED_TEST", c.attempts(), true);
+                continue;
+            }
+            if (!budgetAllowsCall(run)) {
+                run.stop = true;
+                return;
+            }
+            throttle(run);
+            NotificationEmailRenderer.Email email = emailRenderer.render(c.title(), c.content(), c.linkPath());
+            EmailDeliveryResult r = emailService.deliver(a.email(), email.subject(), email.html(), c.id().toString());
+            classify(run, c, r);
+        }
+    }
+
+    private void classify(Run run, Claimed c, EmailDeliveryResult r) {
+        int attempts = c.attempts() + 1;
+        OffsetDateTime responseAt = now();
+        if (r.failure() == EmailDeliveryResult.Failure.TIMEOUT) {
+            writeRetryOrFail(run, c, attempts, responseAt, null, "TIMEOUT");
+            return;
+        }
+        if (r.failure() == EmailDeliveryResult.Failure.NETWORK) {
+            writeRetryOrFail(run, c, attempts, responseAt, null, "NETWORK");
+            return;
+        }
+        int status = r.status();
+        if (status >= 200 && status < 300) {
+            writeTerminal(run, c, "SENT", attempts, true);
+            return;
+        }
+        if (status == 429 || status == 408) {
+            Duration retryAfter = parseRetryAfter(r.retryAfter(), responseAt);
+            String error = retryAfter == null ? "HTTP " + status : "HTTP " + status + " retry-after=" + retryAfter.toSeconds();
+            writeRetryOrFail(run, c, attempts, responseAt, retryAfter, error);
+            if (status == 429 && settings.isStopOn429()) {
+                // Resend 限流為帳號層級：本輪停止，其餘租約於 dispatch 結束時釋放（CQ-13、審查 I1）
+                run.stop = true;
+            }
+            return;
+        }
+        if (status >= 400 && status < 500) {
+            if (status == 409) {
+                log.warn("notification email got HTTP 409, marked FAILED: id={}", c.id());
+            }
+            writeFailed(run, c, attempts, "HTTP " + status);
+            return;
+        }
+        writeRetryOrFail(run, c, attempts, responseAt, null, "HTTP " + status);
+    }
+
+    /** 整數秒或 HTTP-date；缺漏、無法解析、負值 → null（改用指數退避）；上限 {@code retry-after-cap}（CQ-13）。 */
+    Duration parseRetryAfter(String header, OffsetDateTime responseAt) {
+        if (header == null || header.isBlank()) {
+            return null;
+        }
+        String h = header.strip();
+        Duration d;
+        try {
+            long seconds = Long.parseLong(h);
+            d = Duration.ofSeconds(seconds);
+        } catch (NumberFormatException e) {
+            try {
+                ZonedDateTime at = ZonedDateTime.parse(h, DateTimeFormatter.RFC_1123_DATE_TIME);
+                d = Duration.between(responseAt.toInstant(), at.toInstant());
+            } catch (RuntimeException ex) {
+                return null;
+            }
+        }
+        if (d.isNegative()) {
+            return null;
+        }
+        return d.compareTo(settings.getRetryAfterCap()) > 0 ? settings.getRetryAfterCap() : d;
+    }
+
+    private void writeRetryOrFail(Run run, Claimed c, int attempts, OffsetDateTime responseAt, Duration retryAfter, String error) {
+        if (attempts >= settings.getMaxAttempts()) {
+            writeFailed(run, c, attempts, error);
+            return;
+        }
+        Duration wait = retryAfter != null ? retryAfter : settings.getBackoffBase().multipliedBy(1L << attempts);
+        int n = jdbc.update("""
+                UPDATE notifications SET email_attempts = :attempts, email_next_attempt_at = :next, email_last_error = :error,
+                       email_claim_token = NULL, email_claimed_until = NULL
+                WHERE id = :id AND email_claim_token = :mine AND email_status = 'PENDING'""",
+                new MapSqlParameterSource().addValue("attempts", attempts).addValue("next", responseAt.plus(wait))
+                        .addValue("error", error).addValue("id", c.id()).addValue("mine", run.token));
+        count(run, c, n, false);
+    }
+
+    private void writeFailed(Run run, Claimed c, int attempts, String error) {
+        int n = jdbc.update("""
+                UPDATE notifications SET email_status = 'FAILED', email_attempts = :attempts, email_next_attempt_at = NULL,
+                       email_last_error = :error, email_claim_token = NULL, email_claimed_until = NULL
+                WHERE id = :id AND email_claim_token = :mine AND email_status = 'PENDING'""",
+                new MapSqlParameterSource().addValue("attempts", attempts).addValue("error", error).addValue("id", c.id())
+                        .addValue("mine", run.token));
+        count(run, c, n, false);
+    }
+
+    private void writeTerminal(Run run, Claimed c, String status, int attempts, boolean processed) {
+        int n = jdbc.update("""
+                UPDATE notifications SET email_status = :status, email_attempts = :attempts, email_next_attempt_at = NULL,
+                       email_claim_token = NULL, email_claimed_until = NULL
+                WHERE id = :id AND email_claim_token = :mine AND email_status = 'PENDING'""",
+                new MapSqlParameterSource().addValue("status", status).addValue("attempts", attempts).addValue("id", c.id())
+                        .addValue("mine", run.token));
+        count(run, c, n, processed);
+    }
+
+
+    private static void count(Run run, Claimed c, int updated, boolean processed) {
+        if (updated == 0) {
+            // 租約過期被他人接手、或列已被 NC2 刪除
+            log.warn("notification email result not written (claim lost): id={}", c.id());
+            run.skipped++;
+        } else if (processed) {
+            run.processed++;
+        } else {
+            run.failed++;
+        }
+    }
+
+    private boolean budgetAllowsCall(Run run) {
+        long needed = settings.getRequestTimeout().plus(settings.getMinInterval()).toNanos();
+        return run.deadline - System.nanoTime() >= needed;
+    }
+
+    private void throttle(Run run) {
+        long interval = settings.getMinInterval().toNanos();
+        if (run.hasCalled) {
+            long wait = run.lastCallNanos + interval - System.nanoTime();
+            if (wait > 0) {
+                try {
+                    Thread.sleep(Duration.ofNanos(wait));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+        run.lastCallNanos = System.nanoTime();
+        run.hasCalled = true;
+    }
+
+    /** 釋放本輪仍持有的租約（預算用完、429 停止或例外）。 */
+    private void release(UUID token) {
+        jdbc.update("""
+                UPDATE notifications SET email_claim_token = NULL, email_claimed_until = NULL
+                WHERE email_claim_token = :mine AND email_status = 'PENDING'""", Map.of("mine", token));
+    }
+
+    private OffsetDateTime now() {
+        return OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
     }
 }

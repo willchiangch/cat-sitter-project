@@ -42,6 +42,7 @@ public class E2eJourneyDataCleanupService {
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
     private final com.petsitter.application.service.trust.KycTestSupport kycTestSupport;
     private final com.petsitter.application.service.supply.PublicProfileTestSupport publicProfileTestSupport;
+    private final com.petsitter.application.service.notify.NotificationTestSupport notificationTestSupport;
 
     /**
      * SD-ORDER §10.4 三段：(1) 唯讀收集 GCS 物件鍵 → (2) 單一 DB 交易依 FK 順序硬刪除 → (3) commit 後在交易外逐一刪物件
@@ -120,8 +121,9 @@ public class E2eJourneyDataCleanupService {
         nativeDelete("DELETE FROM care_logs WHERE user_id IN (:ids)", userIds);
         // 舊冪等表（KYC、照護記事 / 媒體仍使用）無 FK
         nativeDelete("DELETE FROM idempotency_keys WHERE user_id IN (:ids)", userIds);
-        nativeDelete("DELETE FROM notifications WHERE user_id IN (:ids)", userIds);
-        nativeDelete("DELETE FROM notification_preferences WHERE user_id IN (:ids)", userIds);
+        // SD-NOTIFY §6.6 / §13.6 M-9：收件者或對象（subject_user_id FK users）為測試帳號的通知與偏好
+        entityManager.flush();
+        notificationTestSupport.purgeForUsers(idSet);
         // SD-TRUST §6.4 / SD-SUPPLY §10.2：KYC 與公開檔案 / 敏感詞（皆 FK 到 users），必須在刪 profiles / users 之前
         entityManager.flush();
         kycKeys.addAll(kycTestSupport.purgeForUsers(idSet));

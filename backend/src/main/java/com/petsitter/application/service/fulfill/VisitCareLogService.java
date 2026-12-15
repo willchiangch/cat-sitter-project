@@ -175,7 +175,7 @@ public class VisitCareLogService {
             payload.put("videoCount", media.size() - images);
             orderLogWriter.write(locked, "CARE_LOG_SUBMITTED", Actor.sitter(actor.userId()), payload);
             OrderQueryService.OrderContextView octx = orderQueryService.getOrderContexts(Set.of(orderId)).get(orderId);
-            notifier.careLogSubmitted(locked, new FulfillNotifier.NamedVisit(visitId, v.getServiceDate().toString(),
+            notifier.careLogSubmitted(locked, new FulfillNotifier.NamedVisit(visitId, v.getServiceDate(),
                     nameResolver.name(v, octx == null ? Map.of() : octx.planTitles())));
             VisitCareLogResponses.Submitted resp = new VisitCareLogResponses.Submitted(saved.getId(), VisitServiceReport.SUBMITTED, now);
             idempotencyService.complete(claim, 200, resp);

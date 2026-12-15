@@ -65,8 +65,11 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
         draft(orderB, vb, sitterToken(), "草稿").andExpect(status().isOk());
 
         // ---- 非測試帳號收到的訂單通知（related_order_id 無 FK）
-        jdbc.update("INSERT INTO notifications (id, user_id, title, content, category, related_order_id) VALUES (?, ?, 't', 'c', 'ORDER_AFFAIR', ?)",
-                UUID.randomUUID(), realAdmin, orderA);
+        // contract 後 type / link_url NOT NULL、role_target / email_status 無預設、有訂單須有對象：欄位補齊（SD-NOTIFY §10.2 審查 R2-S8）
+        jdbc.update("INSERT INTO notifications (id, user_id, role_target, subject_user_id, title, content, category, mandatory, type, link_url, "
+                + "related_order_id, is_read, email_status, email_attempts, created_at) "
+                + "VALUES (?, ?, 'OWNER', ?, 't', 'c', 'ORDER_AFFAIR', false, 'NEW_BOOKING_REQUEST', '/owner/orders', ?, false, 'SENT', 1, now())",
+                UUID.randomUUID(), realAdmin, sitter, orderA);
 
         // ---- 未重建模組（過渡 SQL 範圍）
         // SD-TRUST：KYC 紀錄 / 認證狀態 / 稽核（審核者為測試 ADMIN）與證件物件，另有一個 kyc/{sitterId}/ 前綴下的孤兒物件
@@ -143,9 +146,10 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
 
         mvc.perform(post("/api/internal/cron/test-data/cleanup-e2e-journeys").header("X-Internal-Secret", SECRET)).andExpect(status().isOk());
 
-        // 逐表零殘留：所有 public 表（Flyway 歷史除外），users 只剩保留的兩個帳號
+        // 逐表零殘留：所有 public 表（Flyway 歷史與 SD-NOTIFY 範本種子除外，兩者皆為遷移寫入的系統資料），users 只剩保留的兩個帳號
         Map<String, Integer> residue = new LinkedHashMap<>();
-        for (String t : jdbc.queryForList("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history' ORDER BY tablename",
+        for (String t : jdbc.queryForList("SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                        + "AND tablename NOT IN ('flyway_schema_history', 'notification_templates') ORDER BY tablename",
                 String.class)) {
             int n = count("SELECT count(*) FROM " + t);
             if (t.equals("users") ? n != 2 : n != 0) {

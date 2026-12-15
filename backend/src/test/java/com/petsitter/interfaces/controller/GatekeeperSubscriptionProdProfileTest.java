@@ -58,6 +58,8 @@ class GatekeeperSubscriptionProdProfileTest {
         registry.add("spring.flyway.user", postgres::getUsername);
         registry.add("spring.flyway.password", postgres::getPassword);
         registry.add("app.security.cors.allowed-origins", () -> "https://prod-test.web.app");
+        // SD-NOTIFY §8.1：prod 的 app.email.mode=RESEND 需要 key（測試假值，不會呼叫 Resend）
+        registry.add("app.email.resend-api-key", () -> "prod-profile-test-only-not-a-real-key");
         registry.add("app.security.jwt-secret",
                 () -> "v9y$B&E)H@McQfTjWnZr4u7x!A%C*F-JaNdRgUkXp2s5v8y/B?E(G+KbPeShVmYq");
     }

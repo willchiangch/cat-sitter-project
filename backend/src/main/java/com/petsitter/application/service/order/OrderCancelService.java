@@ -62,10 +62,8 @@ public class OrderCancelService {
             orderLogWriter.write(locked, "ORDER_REJECTED", Actor.sitter(actor.userId()),
                     Map.of("reason", reason, "transitions", transitions));
             String ownerName = userDisplayQuery.ownerDisplayNames(Set.of(o.getOwnerId())).get(o.getOwnerId());
-            notifier.owner(o, "BOOKING_DECLINED", false, Map.of("reason", reason));
-            Map<String, Object> self = new HashMap<>();
-            self.put("ownerName", ownerName);
-            notifier.sitter(o, "BOOKING_DECLINED_SELF", false, self);
+            notifier.owner(o, "BOOKING_DECLINED", false, com.petsitter.application.service.notify.NotificationParams.of("reason", reason));
+            notifier.sitter(o, "BOOKING_DECLINED_SELF", false, com.petsitter.application.service.notify.NotificationParams.of("ownerName", ownerName));
             return done(claim, o, "SITTER");
         });
     }
@@ -98,11 +96,9 @@ public class OrderCancelService {
             payload.put("reason", reason);
             payload.put("transitions", transitions);
             orderLogWriter.write(locked, "ORDER_WITHDRAWN", Actor.owner(actor.userId()), payload);
-            Map<String, Object> params = new HashMap<>();
-            params.put("firstServiceDate", o.getFirstServiceDate().toString());
-            params.put("reason", reason);
-            notifier.sitter(o, "BOOKING_WITHDRAWN", false, params);
-            notifier.owner(o, "BOOKING_WITHDRAWN_SELF", false, Map.of());
+            notifier.sitter(o, "BOOKING_WITHDRAWN", false,
+                    com.petsitter.application.service.notify.NotificationParams.of("firstServiceDate", o.getFirstServiceDate(), "reason", reason));
+            notifier.owner(o, "BOOKING_WITHDRAWN_SELF", false, com.petsitter.application.service.notify.NotificationParams.empty());
             return done(claim, o, "OWNER");
         });
     }
@@ -125,8 +121,8 @@ public class OrderCancelService {
                     CancelReasonCode.SITTER_CANCELLED, reason, actor.userId());
             orderLogWriter.write(locked, "ORDER_CANCELLED_BY_SITTER", Actor.sitter(actor.userId()),
                     Map.of("reason", reason, "paymentId", initial.getId().toString(), "transitions", transitions));
-            notifier.owner(o, "SITTER_CANCELLED", false, Map.of("reason", reason));
-            notifier.sitter(o, "SITTER_CANCELLED_SELF", false, Map.of());
+            notifier.owner(o, "SITTER_CANCELLED", false, com.petsitter.application.service.notify.NotificationParams.of("reason", reason));
+            notifier.sitter(o, "SITTER_CANCELLED_SELF", false, com.petsitter.application.service.notify.NotificationParams.empty());
             return done(claim, o, "SITTER");
         });
     }

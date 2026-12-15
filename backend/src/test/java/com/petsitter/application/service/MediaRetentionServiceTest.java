@@ -1,6 +1,5 @@
 package com.petsitter.application.service;
 
-import com.petsitter.domain.event.MediaExpiryWarningEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,7 +52,7 @@ class MediaRetentionServiceTest {
     private MediaStorageService mediaStorageService;
 
     @MockitoBean
-    private NotificationService notificationService;
+    private com.petsitter.application.service.notify.NotificationService notificationService;
 
     private OrderFixtures fx;
     private UUID owner;
@@ -106,6 +105,10 @@ class MediaRetentionServiceTest {
 
         assertThat(mediaRetentionService.sendExpiryWarnings()).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT media_expiry_warned FROM orders WHERE id = ?", Boolean.class, ids[0])).isTrue();
+        // SD-NOTIFY §13.6 M-5：交易內 enqueue 過渡範本 MEDIA_EXPIRY_WARNING（對象 = 保母、連結 = 飼主訂單詳情）
+        org.mockito.Mockito.verify(notificationService).enqueue(org.mockito.ArgumentMatchers.argThat(c ->
+                "MEDIA_EXPIRY_WARNING".equals(c.type()) && owner.equals(c.recipientUserId()) && sitter.equals(c.subjectUserId())
+                        && ("/owner/orders/" + ids[0]).equals(c.linkPath())));
 
         // 媒體都已清除 → 不再提醒
         jdbcTemplate.update("UPDATE service_report_media SET is_purged = true, purged_at = now() WHERE id = ?", ids[1]);

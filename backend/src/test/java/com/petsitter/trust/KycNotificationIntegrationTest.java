@@ -25,7 +25,7 @@ class KycNotificationIntegrationTest extends SpyIntegrationTestBase {
         UUID s = newSitter(null);
         UUID r = submitOk(s);
         approve(r).andExpect(status().isOk());
-        doReturn(500).when(emailService).deliver(any(), any(), any(), any());
+        doReturn(com.petsitter.application.service.EmailDeliveryResult.http(500)).when(emailService).deliver(any(), any(), any(), any());
         dispatch();
         Map<String, Object> n = jdbc.queryForMap("SELECT * FROM notifications WHERE user_id = ? AND type = 'KYC_APPROVED'", s);
         assertThat(n.get("email_status")).isEqualTo("PENDING");

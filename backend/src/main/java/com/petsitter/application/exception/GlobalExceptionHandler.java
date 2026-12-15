@@ -292,9 +292,10 @@ public class GlobalExceptionHandler {
         return ApiErrors.of(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", defaultMessage);
     }
 
+    /** SD-NOTIFY §6.4：模組 advice（NotificationExceptionHandler）之外丟出時的後備對映（例：內部端點共用服務）。 */
     @ExceptionHandler(NotificationException.class)
     public ResponseEntity<ErrorResponse> handleNotification(NotificationException ex) {
-        return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage());
+        return ApiErrors.of(ex.getCode(), ex.getPayload());
     }
 
     /** SD-SUPPLY §6.4：模組 advice（SupplyExceptionHandler）之外丟出時的後備對映。 */

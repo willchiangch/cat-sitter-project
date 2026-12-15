@@ -1,7 +1,7 @@
 package com.petsitter.trust;
 
 import com.petsitter.application.service.EmailService;
-import com.petsitter.application.service.NotificationService;
+import com.petsitter.application.service.notify.NotificationService;
 import com.petsitter.application.service.supply.ForbiddenKeywordAuditWriter;
 import com.petsitter.application.service.trust.KycAuditWriter;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
