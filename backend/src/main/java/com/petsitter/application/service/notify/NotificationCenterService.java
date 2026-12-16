@@ -6,6 +6,7 @@ import com.petsitter.application.dto.notify.NotificationResponses;
 import com.petsitter.application.exception.NotificationException;
 import com.petsitter.application.port.AccountQuery;
 import com.petsitter.application.port.AccountRoleQuery;
+import com.petsitter.application.port.PublicProfileQuery;
 import com.petsitter.application.port.UserDisplayQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -39,7 +40,12 @@ public class NotificationCenterService {
     private final UserDisplayQuery userDisplayQuery;
     private final AccountQuery accountQuery;
     private final AccountRoleQuery accountRoleQuery;
+    private final PublicProfileQuery publicProfileQuery;
     private final Clock clock;
+
+    /** 名稱查不到時的退回文案（使用者 2026-12-16 決定；保母不退回帳號本名）。 */
+    static final String OWNER_FALLBACK = "飼主";
+    static final String SITTER_FALLBACK = "保母";
 
     private record GroupRow(UUID subject, long unread) {
     }
@@ -57,15 +63,19 @@ public class NotificationCenterService {
                 SELECT count(DISTINCT subject_user_id) FROM notifications
                 WHERE user_id = :u AND role_target = :r AND subject_user_id IS NOT NULL""", ps, Long.class);
         Map<UUID, NotificationResponses.Latest> latest = new HashMap<>();
+        Map<UUID, String> subjectRoles = new HashMap<>();
         Set<UUID> subjects = new LinkedHashSet<>();
         rows.forEach(r -> subjects.add(r.subject()));
         if (!subjects.isEmpty()) {
             jdbc.query("""
-                    SELECT DISTINCT ON (subject_user_id) subject_user_id, id, title, created_at FROM notifications
+                    SELECT DISTINCT ON (subject_user_id) subject_user_id, id, title, type, created_at FROM notifications
                     WHERE user_id = :u AND role_target = :r AND subject_user_id IN (:subjects)
                     ORDER BY subject_user_id, created_at DESC, id DESC""", base(userId, role).addValue("subjects", subjects),
                     rs -> {
-                        latest.put(rs.getObject("subject_user_id", UUID.class), latestOf(rs));
+                        UUID s = rs.getObject("subject_user_id", UUID.class);
+                        latest.put(s, latestOf(rs));
+                        // 群組的對象角色依最新一則通知的情境（同一對象跨情境時以最新為準）
+                        subjectRoles.put(s, NotificationSubjectRole.of(role, rs.getString("type")));
                     });
         }
         NotificationResponses.Platform platform = null;
@@ -77,7 +87,7 @@ public class NotificationCenterService {
                     (rs, i) -> new NotificationResponses.Platform(rs.getLong("unread"), latestOf(rs)));
             platform = p.isEmpty() ? null : p.get(0);
         }
-        Names names = names(role, subjects);
+        Names names = names(subjectRoles);
         List<NotificationResponses.Group> content = new ArrayList<>();
         for (GroupRow r : rows) {
             boolean closed = names.closed().contains(r.subject());
@@ -95,7 +105,10 @@ public class NotificationCenterService {
         if (p.total() == 0) {
             subject = new NotificationResponses.Subject(subjectUserId, null, null);
         } else {
-            Names names = names(role, Set.of(subjectUserId));
+            String type = jdbc.queryForObject("""
+                    SELECT type FROM notifications WHERE user_id = :u AND role_target = :r AND subject_user_id = :s
+                    ORDER BY created_at DESC, id DESC LIMIT 1""", base(userId, role).addValue("s", subjectUserId), String.class);
+            Names names = names(Map.of(subjectUserId, NotificationSubjectRole.of(role, type)));
             boolean closed = names.closed().contains(subjectUserId);
             subject = new NotificationResponses.Subject(subjectUserId, closed ? null : names.names().get(subjectUserId), closed);
         }
@@ -183,22 +196,34 @@ public class NotificationCenterService {
         return new Page(items, total == null ? 0 : total);
     }
 
-    /** SITTER 模式的對象為飼主 → {@code ownerDisplayNames}；OWNER 模式為保母 → {@code sitterDisplayNames}（DN-1 退回）。 */
-    private Names names(String role, Set<UUID> subjects) {
-        if (subjects.isEmpty()) {
+    /**
+     * 對象名稱（使用者 2026-12-16 決定）：依該通知情境中的對象角色批次查詢。飼主 → {@code ownerDisplayNames}（帳號名稱），
+     * 查無 → 「飼主」；保母 → {@code PublicProfileQuery.findDisplayNames}（只取公開名稱，不經 DN-1 退回帳號本名），查無 → 「保母」。
+     * 每種角色至多一次呼叫，註銷狀態一次呼叫；與群組數無關。
+     */
+    private Names names(Map<UUID, String> subjectRoles) {
+        if (subjectRoles.isEmpty()) {
             return new Names(Map.of(), Set.of());
         }
-        Map<UUID, String> raw = "SITTER".equals(role) ? userDisplayQuery.ownerDisplayNames(subjects)
-                : userDisplayQuery.sitterDisplayNames(subjects);
+        Set<UUID> owners = new LinkedHashSet<>();
+        Set<UUID> sitters = new LinkedHashSet<>();
+        subjectRoles.forEach((id, r) -> ("SITTER".equals(r) ? sitters : owners).add(id));
+        Map<UUID, String> raw = new HashMap<>();
+        if (!owners.isEmpty()) {
+            raw.putAll(userDisplayQuery.ownerDisplayNames(owners));
+        }
+        Map<UUID, String> sitterNames = sitters.isEmpty() ? Map.of() : publicProfileQuery.findDisplayNames(sitters);
         Map<UUID, String> names = new HashMap<>();
-        raw.forEach((k, v) -> {
-            String s = TextRules.stripToNull(v);
-            if (s != null) {
-                names.put(k, s);
-            }
-        });
+        for (UUID id : owners) {
+            String s = TextRules.stripToNull(raw.get(id));
+            names.put(id, s != null ? s : OWNER_FALLBACK);
+        }
+        for (UUID id : sitters) {
+            String s = TextRules.stripToNull(sitterNames.get(id));
+            names.put(id, s != null ? s : SITTER_FALLBACK);
+        }
         Set<UUID> closed = new java.util.HashSet<>();
-        accountQuery.findSummaries(subjects).forEach((k, v) -> {
+        accountQuery.findSummaries(subjectRoles.keySet()).forEach((k, v) -> {
             if (v.closed()) {
                 closed.add(k);
             }

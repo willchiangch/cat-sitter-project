@@ -168,7 +168,7 @@
 | 實作 SD | 介面 / 方法 | 參數 | 回傳 | 傳播 | 用途 |
 |--------|------------|------|------|------|------|
 | SD-IDENTITY（既有，過渡 `TransitionalAccountQuery`） | `AccountQuery.findSummaries` | `Set<UUID>`（≤ 200） | `Map<UUID, AccountSummary>`（`email`、`fullName`、`closed`） | `SUPPORTS` | `enqueue` D7；NC1 D6 / D8；NA1 / NA2 `subjectClosed` |
-| SD-IDENTITY（既有，過渡 `TransitionalUserDisplayQuery`） | `UserDisplayQuery.ownerDisplayNames` / `sitterDisplayNames` | `Set<UUID>`（≤ 100，一頁群組） | `Map<UUID, String>`（保母為 DN-1 完整退回） | `SUPPORTS` | NA1 / NA2 對象名稱：SITTER 模式取 `ownerDisplayNames`、OWNER 模式取 `sitterDisplayNames` |
+| SD-IDENTITY（既有，過渡 `TransitionalUserDisplayQuery`） | `UserDisplayQuery.ownerDisplayNames` / `sitterDisplayNames` | `Set<UUID>`（≤ 100，一頁群組） | `Map<UUID, String>` | `SUPPORTS` | NA1 / NA2 對象名稱：只用 `ownerDisplayNames`（對象為飼主時）。對象為保母時**不**用 `sitterDisplayNames`（其 DN-1 退回會帶出 `users.full_name` 本名），改用 SD-SUPPLY `PublicProfileQuery.findDisplayNames`（只回公開名稱）。對象角色由 `NotificationSubjectRole.of(收件角色, type)` 判定：OWNER 收件 → 保母；SITTER 收件 → `TRUST_CIRCLE_INVITED` / `TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` 為保母、其餘為飼主（使用者 2026-12-16 決定） |
 | SD-IDENTITY（既有） | `UserDisplayQuery.isTestAccount` | `UUID` | `boolean` | `SUPPORTS` | NC1 `?recipientUserId=` 範圍檢查 |
 | SD-IDENTITY（**新**，本 SD 發布時過渡實作 `TransitionalAccountRoleQuery`：`SELECT type FROM profiles WHERE user_id = ?`，`CLIENT` → `OWNER`） | `AccountRoleQuery.profileRoles` | `UUID userId` | `Set<String>`（`OWNER` / `SITTER` 子集；ADMIN 帳號為空集合） | `SUPPORTS` | NA4 `otherRoleHasUnread`、`otherRoleAvailable` |
 | SD-ORDER（既有） | `OrderQueryService.getParticipants` | `UUID orderId` | `OrderParticipants`（`ownerId`、`sitterId`、`status`） | `SUPPORTS` | NC1 `?orderId=` 範圍檢查；訂單不存在 → 404 |
@@ -559,7 +559,7 @@ erDiagram
 
 #### NA1 `GET /api/notifications/groups?page=0&size=20`
 
-查詢（`readOnly` 交易內，固定次數、與群組數無關）：(1) 群組頁：`SELECT subject_user_id, count(*) FILTER (WHERE NOT is_read) AS unread, max(created_at) AS latest_at FROM notifications WHERE user_id = :u AND role_target = :r AND subject_user_id IS NOT NULL GROUP BY subject_user_id ORDER BY latest_at DESC, subject_user_id LIMIT :size OFFSET :page*size`；(2) 群組總數 `count(DISTINCT subject_user_id)`；(3) 本頁各群組最新一則 `DISTINCT ON (subject_user_id) ... ORDER BY subject_user_id, created_at DESC, id DESC`；(4) `page = 0` 時平台群組（`subject_user_id IS NULL`）的未讀數與最新一則；(5) 對象名稱與註銷狀態（`UserDisplayQuery` + `AccountQuery`，本頁 ≤ 100 人各一次呼叫）。實作細節：通知表 4 句 + 名稱 1 次呼叫 + 註銷 1 次呼叫；保母名稱的 `sitterDisplayNames` 內部為 2 句（公開名稱 + 帳號名稱），故 SITTER 角色看飼主群組為 6 句、OWNER 看保母群組為 7 句；`NotificationCenterIntegrationTest` 以 spy 斷言 3 個與 25 個群組時次數相同（無 N+1）。
+查詢（`readOnly` 交易內，固定次數、與群組數無關）：(1) 群組頁：`SELECT subject_user_id, count(*) FILTER (WHERE NOT is_read) AS unread, max(created_at) AS latest_at FROM notifications WHERE user_id = :u AND role_target = :r AND subject_user_id IS NOT NULL GROUP BY subject_user_id ORDER BY latest_at DESC, subject_user_id LIMIT :size OFFSET :page*size`；(2) 群組總數 `count(DISTINCT subject_user_id)`；(3) 本頁各群組最新一則 `DISTINCT ON (subject_user_id) ... ORDER BY subject_user_id, created_at DESC, id DESC`；(4) `page = 0` 時平台群組（`subject_user_id IS NULL`）的未讀數與最新一則；(5) 對象名稱與註銷狀態：依 (3) 取得的最新一則 `type` 以 `NotificationSubjectRole` 判定每個對象的角色，飼主對象批次呼叫 `UserDisplayQuery.ownerDisplayNames` 一次、保母對象批次呼叫 `PublicProfileQuery.findDisplayNames` 一次（該類對象為空時不呼叫），註銷狀態 `AccountQuery.findSummaries` 一次。同一對象群組內混有不同情境（例：雙角色帳號既是訂單飼主、又邀請收件保母加入信任圈）時，以**群組最新一則通知**的情境為準。實作細節：通知表 4 句 + 每種對象角色各 1 次名稱呼叫 + 註銷 1 次呼叫；`NotificationCenterIntegrationTest` 以 spy 斷言 3 個與 25 個群組時次數相同（SITTER 模式飼主群組：4 / `ownerDisplayNames` 1 / `AccountQuery` 1 / `findDisplayNames` 0；OWNER 模式保母群組：4 / 0 / 1 / 1，無 N+1）。NA2 另以 1 句取該對象最新一則 `type` 判定角色，名稱規則同 NA1。
 
 **Response 200**
 
@@ -585,7 +585,7 @@ erDiagram
 ```
 
 - `platform`：只在 `page = 0` 且目前角色有平台通知時輸出，不計入 `content` 的 20 筆與 `totalElements`（BR-16）。
-- `subjectClosed = true` 時不輸出 `subjectDisplayName`，前端顯示「已註銷使用者」（BR-24）。名稱查無（未註銷但名稱為空）時同樣不輸出 `subjectDisplayName`，前端顯示「未命名使用者」（CQ-10 已決）。
+- `subjectClosed = true` 時不輸出 `subjectDisplayName`，前端顯示「已註銷使用者」（BR-24）。名稱查無（未註銷但飼主帳號名稱為空、保母無公開名稱或隱藏）時退回「飼主」/「保母」（使用者 2026-12-16 決定，取代 CQ-10 在群組名稱的「未命名使用者」；保母一律不退回本名）。後端因此對未註銷對象一定輸出 `subjectDisplayName`，前端「未命名使用者」分支只剩防禦用途。
 - 排序：`latest_at` 由新到舊，平手以 `subjectUserId` 遞增。
 
 #### NA2 `GET /api/notifications/groups/{subjectUserId}/items?page=0&size=20`、NA3 `GET /api/notifications/groups/platform/items?page=0&size=20`
@@ -770,7 +770,7 @@ erDiagram
 | N-47 | `ORDER_MEDIATED`（雙方）**過渡** | ORDER_AFFAIR | | 另一方 | SD-ORDER E29 已實作；PRD-020 核准後確認文案 |
 | （無編號，過渡） | `CARE_NOTE_UPDATED`、`CARE_MEDIA_UPLOADED`、`CARE_MEDIA_REMOVED`（OWNER）；`TRUST_CIRCLE_INVITED`、`TRUST_CIRCLE_ACCEPTED`（SITTER） | SERVICE_RECORD / REFERRAL | | 保母 / 對方保母 | 舊 `CareNoteService`、`CareMediaService`、`TrustCircleService` 改走 `enqueue`（CQ-5）；現況照護記事 / 媒體誤寫為 `ACCOUNT_AUTH`「系統通知」（G-5） |
 
-- 審查 S9 **不處理（理由，供下一輪追蹤）**：過渡事件 `TRUST_CIRCLE_*`、`REFERRAL_RECEIVED` 在 SITTER 模式的對象是保母，第一層群組名稱依模式規則走 `ownerDisplayNames`（只回帳號名稱、不經 SD-SUPPLY DN-1 公開名稱）。只影響 PRD-010 未核准的過渡事件，名稱仍可辨識；PRD-010 併入時改為依對象 profile 選擇查詢。
+- 審查 S9 **已處理（使用者 2026-12-16 決定）**：過渡事件 `TRUST_CIRCLE_*`、`REFERRAL_RECEIVED` 在 SITTER 模式的對象是保母，NA1 / NA2 名稱改依 `NotificationSubjectRole` 走公開名稱（§6.3），不再露出本名。**未處理**：這些過渡事件的範本內文 / 標題參數仍由 `TrustCircleService`、`ReferralService` 帶入 `users.full_name`，`SITTER_SUSPENDED_OWNER` 的名稱取自 `sitterDisplayNames`（DN-1 退回本名），NA2 單則內容仍可能含本名，待 PRD-010 併入或另案處理。
 
 ### 7.2 範本渲染規則（`NotificationTemplateRenderer`）
 
@@ -966,7 +966,7 @@ erDiagram
 
 | 項目 | 規則 |
 |------|------|
-| 群組列 | 名稱（`subjectClosed` → 「已註銷使用者」；無名稱 → 「未命名使用者」，CQ-10）、未讀數（0 不顯示）、最新一則標題、最新時間 `formatDateTime`（Asia/Taipei `YYYY-MM-DD HH:mm`）。平台群組固定標題「平台通知」，只在第 1 頁置頂 |
+| 群組列 | 名稱（`subjectClosed` → 「已註銷使用者」；無名稱 → 「未命名使用者」，CQ-10；2026-12-16 起後端對未註銷對象一律回名稱（退「飼主」/「保母」），此分支僅防禦）、未讀數（0 不顯示）、最新一則標題、最新時間 `formatDateTime`（Asia/Taipei `YYYY-MM-DD HH:mm`）。平台群組固定標題「平台通知」，只在第 1 頁置頂 |
 | 排序 / 分頁 | 依 NA1 回應順序；每頁 20；上一頁 / 下一頁按鈕 |
 | 全部已讀 | 第一層頁首按鈕；成功後重抓 NA1、NA4；只影響目前角色；**未讀 0 時不停用**（照常可按，NA6 回 `{ "updated": 0 }`，使用者 2026-12-15 決定），只在送出中停用並顯示「處理中…」；失敗顯示 `notification-groups-read-all-error` |
 | 第二層 | 頁首：返回鈕（回第一層並保留原頁碼）+ 對象名稱；每則：標題、內容（保留換行，純文字渲染，不用 `dangerouslySetInnerHTML`）、時間、未讀圓點；進入不呼叫 NA5 |
@@ -1217,6 +1217,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-16 | 通知中心對象名稱改依對象實際角色（狀態不變）：§2.4 `UserDisplayQuery` 列、§6.3 NA1 查詢 (5) 與名稱規則、NA2 名稱、§7.1 審查 S9 改為已處理。新增 `NotificationSubjectRole`（收件角色 + `type` 判定對象角色）；保母對象改用 `PublicProfileQuery.findDisplayNames`（不退回本名），查無退「保母」、飼主查無退「飼主」，取代 CQ-10 在群組名稱的「未命名使用者」；雙角色以群組最新一則通知情境為準；名稱查詢依角色各批次 1 次，無 N+1 | 使用者 2026-12-16 決定（/code-review 指出 SITTER 模式一律 `ownerDisplayNames` 會露出保母本名） |
 | 2026-12-15 | 核准後同批文件回寫（狀態維持 Approved）：§4.3 寄送前重驗補防禦性處理（查無帳號 → `SKIPPED_ACCOUNT_CLOSED`、Email 為 null → `SUPPRESSED_TEST`，照 `NotificationEmailDispatcher.processBatch` 實況）；§13.3 O-1 ~ O-8、§13.4 U-1 ~ U-3、§13.5 T-1 ~ T-4、§13.6 M-1 ~ M-11 標註已完成、S-1 標註已登記（SD-SUPPLY §7），§13.9 00-SD-PLAN、TS-017 / TS-JOURNEY-05、README 列標註已完成 | 實作審查 `reports/code-review/SD-NOTIFY-impl-review.md` #2、#7 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），只改 §9 與 §13：§9.1 補 testid（頁面容器 `notification-groups-page`、`notification-detail-page`、`preferences-page`；`notification-groups-read-all-error`、`notification-detail-action-error`、`notification-detail-btn-retry`、`preferences-btn-retry`、`role-switch-error`、`btn-go-account-settings`），`/preferences` 入口改為 `/demo` 的 `btn-go-preferences`，`btn-go-notifications` 依角色連 `/{role}/notifications`；寫入使用者已同意的 6 項前端決定：(1) `btn-role-toggle-unread-dot` 掛在切到另一角色的按鈕（保母 → `btn-role-toggle`、飼主 → `btn-role-switch-sitter`，§9.3）；(2) NA4 `retry: false`、靠 60 秒輪詢補回（§9.3、§9.4）；(3)「全部已讀」未讀 0 時不停用（§9.2）；(4) 點已讀通知仍呼叫 NA5（§9.2）；(5) 偏好 / 帳號設定入口暫放 `/demo`（§9.1）；(6) NA4 回舊格式視為 0 / false（§9.3、§9.4）；§9.4 守衛切換失敗導向與 `role-switch-error`；§13.1 G-1、§13.2 F-1 ~ F-5 標註已完成 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-15 | code review 修正回寫（狀態不變）：§4.3 同輪不重搶改為 `(created_at, id)` 游標（取代記憶體 id 集合 `NOT IN`）、搶單排序改 `created_at, id`；時間預算改為每批搶單前也檢查 | /code-review high |

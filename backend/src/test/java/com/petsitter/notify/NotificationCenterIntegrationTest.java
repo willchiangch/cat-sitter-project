@@ -265,7 +265,7 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §6.3 NA1 查詢次數固定（OWNER 模式，保母名稱 sitterDisplayNames 走公開名稱 + 帳號名稱）：3 個群組與 25 個群組句數相同")
+    @DisplayName("SD-NOTIFY §6.3 NA1 查詢次數固定（OWNER 模式，保母對象只查公開名稱）：3 個群組與 25 個群組句數相同")
     void groupsQueryCountIsConstantOwnerMode() throws Exception {
         for (int i = 0; i < 2; i++) {
             UUID s = fx.user("os" + i + "-" + UUID.randomUUID() + "@test.com", "SITTER");
@@ -281,9 +281,76 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
         int[] large = countQueries(uOwner());
         JsonNode g = get("/api/notifications/groups?size=100", uOwner());
         assertThat(g.get("totalElements").asInt()).isEqualTo(25);
-        // 通知表 4 句、sitterDisplayNames 1 次（其內公開名稱查詢 1 次）、註銷 1 次
-        assertThat(small).containsExactly(4, 1, 1, 1);
+        // 通知表 4 句、保母對象只查公開名稱 1 次（不經 UserDisplayQuery，避免退回本名）、註銷 1 次
+        assertThat(small).containsExactly(4, 0, 1, 1);
         assertThat(large).isEqualTo(small);
+    }
+
+    private UUID sitterNamed(String fullName, String publicName) {
+        UUID s = newSitter("VERIFIED");
+        jdbc.update("UPDATE users SET full_name = ? WHERE id = ?", fullName, s);
+        jdbc.update("""
+                INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, ?, ?)
+                ON CONFLICT (sitter_id) DO UPDATE SET display_name = EXCLUDED.display_name, visibility = EXCLUDED.visibility""",
+                UUID.randomUUID(), s, publicName, publicName == null ? "HIDDEN" : "PUBLIC");
+        return s;
+    }
+
+    @Test
+    @DisplayName("SD-NOTIFY §6.3 名稱依對象角色（使用者 2026-12-16 決定）：保母 A（公開名稱「小花姐姐」、本名「王美花」）邀請保母 B 加入信任圈 → B 的 /sitter 群組與第二層名稱為公開名稱，群組回應不含本名")
+    void sitterSubjectUsesPublicName() throws Exception {
+        UUID a2 = sitterNamed("王美花", "小花姐姐");
+        UUID b2 = newSitter("VERIFIED");
+        mvc.perform(post("/api/sitter/trust-circle/requests/{t}", b2).header("Authorization", bearer(a2, "SITTER")))
+                .andExpect(status().is2xxSuccessful());
+        String raw = mvc.perform(getAs("/api/notifications/groups", bearer(b2, "SITTER"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode g = json.readTree(raw);
+        assertThat(g.get("content")).hasSize(1);
+        assertThat(g.get("content").get(0).get("subjectUserId").asString()).isEqualTo(a2.toString());
+        assertThat(g.get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("小花姐姐");
+        assertThat(raw).doesNotContain("王美花");
+        JsonNode it = get("/api/notifications/groups/{s}/items", bearer(b2, "SITTER"), a2);
+        assertThat(it.get("subject").get("subjectDisplayName").asString()).isEqualTo("小花姐姐");
+    }
+
+    @Test
+    @DisplayName("SD-NOTIFY §6.3 名稱退回（使用者 2026-12-16 決定）：保母無公開名稱 → 「保母」（不退回本名，SITTER / OWNER 模式皆同）；飼主無帳號名稱 → 「飼主」")
+    void fallbacksNeverExposeRealName() throws Exception {
+        UUID noPublic = sitterNamed("王美花", null);
+        UUID b2 = newSitter("VERIFIED");
+        mvc.perform(post("/api/sitter/trust-circle/requests/{t}", b2).header("Authorization", bearer(noPublic, "SITTER")))
+                .andExpect(status().is2xxSuccessful());
+        String raw = mvc.perform(getAs("/api/notifications/groups", bearer(b2, "SITTER"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(raw).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("保母");
+        assertThat(raw).doesNotContain("王美花");
+        // OWNER 模式：對象保母無公開名稱 → 「保母」
+        inApp(owner, "OWNER", noPublic, "x", now(), false);
+        String ownerRaw = mvc.perform(getAs("/api/notifications/groups", ownerToken())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(ownerRaw).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("保母");
+        assertThat(ownerRaw).doesNotContain("王美花");
+        // 飼主無名稱 → 「飼主」
+        jdbc.update("UPDATE users SET full_name = NULL WHERE id = ?", a);
+        JsonNode s1 = get("/api/notifications/groups", uSitter()).get("content").get(0);
+        assertThat(s1.get("subjectUserId").asString()).isEqualTo(a.toString());
+        assertThat(s1.get("subjectDisplayName").asString()).isEqualTo("飼主");
+    }
+
+    @Test
+    @DisplayName("SD-NOTIFY §6.3 雙角色對象依通知情境：同一對象先有訂單通知（飼主情境）、後有信任圈邀請（保母情境）→ 依最新一則顯示公開名稱；之後再來訂單通知 → 顯示飼主帳號名稱")
+    void dualRoleSubjectFollowsLatestContext() throws Exception {
+        UUID d = sitterNamed("陳雙角", "雙角保母");
+        fx.profile(d, "CLIENT", "UNVERIFIED");
+        inApp(u, "SITTER", d, "新預約申請", now().minusHours(2), false);
+        UUID invite = inApp(u, "SITTER", d, "信任圈邀請", now().minusHours(1), false);
+        jdbc.update("UPDATE notifications SET type = 'TRUST_CIRCLE_INVITED', category = 'REFERRAL' WHERE id = ?", invite);
+        assertThat(get("/api/notifications/groups", uSitter()).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("雙角保母");
+        assertThat(get("/api/notifications/groups/{s}/items", uSitter(), d).get("subject").get("subjectDisplayName").asString())
+                .isEqualTo("雙角保母");
+        inApp(u, "SITTER", d, "新預約申請", now(), false);
+        assertThat(get("/api/notifications/groups", uSitter()).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("陳雙角");
     }
 
     /** 回傳 [通知表語句數、UserDisplayQuery 呼叫數、AccountQuery 呼叫數、PublicProfileQuery.findDisplayNames 呼叫數]。 */
