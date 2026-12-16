@@ -246,7 +246,7 @@
 | ND-04 | AC-1.7-情境 2（範圍不符 → 404）；EX-17 | 系統 | NC1 `?recipientUserId={隨機 UUID}`；NC1 `?orderId={隨機 UUID}`；NC1 `?recipientUserId=abc` | — | 404 `NOT_FOUND`、404 `NOT_FOUND`、400 `VALIDATION_FAILED`；NT1(`T`) `nT2` 仍 `PENDING`（404 不處理任何資料） | API JSON |
 | ND-05 | AC-1.6-情境 2；EX-16 | 系統 | NC1 `?recipientUserId={T}` 不帶 secret、帶錯 secret；NC2 `?recipientUserId={T}` 不帶 secret、帶錯 secret | — | 四次皆 403 `FORBIDDEN`；前後 NT1(`T`) 全部列（含 `nT2` `PENDING`、`emailAttempts`）逐欄相同、`totalElements` 相同 | API JSON |
 | ND-06 | AC-1.2-情境 1；BR-3；D2 | O-dec、S-off | `BOOK(O-dec, S-off, D+3)` 得 `ord-off`；`DISPATCH(S-off)` | — | NT1(`S-off`, SITTER, `NEW_BOOKING_REQUEST`) 恰 1 則、`isRead=false`、`emailStatus=SKIPPED_PREFERENCE`；NC1 200、`processed=0`，該則仍 `SKIPPED_PREFERENCE`、`emailAttempts=0`（「Resend 0 次」的直接證據只能在 §4） | API JSON |
-| ND-07 | AC-1.2-情境 4；BR-3；N-04 | S-off、O-dec | S-off 以 E7 婉拒 `ord-off`（新 `Idempotency-Key`，不填原因） | — | E7 200；NT1(`O-dec`, OWNER, `BOOKING_DECLINED`) 恰 1 則：`mandatory=false`、`emailStatus=SKIPPED_PREFERENCE`、`subjectUserId=S-off`；NT1(`S-off`, SITTER, `BOOKING_DECLINED_SELF`) 恰 1 則、`emailStatus=SKIPPED_PREFERENCE` | API JSON |
+| ND-07 | AC-1.2-情境 4；BR-3；N-04 | S-off、O-dec | S-off 以 E7 婉拒 `ord-off`（新 `Idempotency-Key`，原因填「檔期已滿」；SD-ORDER E7 `reason` 必填 1–200 字） | — | E7 200；NT1(`O-dec`, OWNER, `BOOKING_DECLINED`) 恰 1 則：`mandatory=false`、`emailStatus=SKIPPED_PREFERENCE`、`subjectUserId=S-off`；NT1(`S-off`, SITTER, `BOOKING_DECLINED_SELF`) 恰 1 則、`emailStatus=SKIPPED_PREFERENCE` | API JSON |
 | ND-08 | AC-1.3（站內面：使用者輸入以純文字呈現，SD-NOTIFY §9.2）；BR-7 | S-off | 登入開 `/sitter/notifications/{O-dec}` | `notification-item-{ND-07 BOOKING_DECLINED_SELF id}-title` 的 `textContent` = 「您已婉拒 」+ `xss-name` +「 的預約」（字面）；該 item 內 `img` 元素數量 0；整個步驟無 `dialog` 事件 | NA2 該則 `title` 同上字面 | 截圖 + API JSON |
 | ND-09 | AC-1.8-情境 2；BR-24；D8 | 系統 | `SEED(Z, SITTER, Z-o, ORDER_ACTIVATED, /sitter/orders)` 得 `nZ`；KT3 註銷 `Z`；`DISPATCH(Z)` | — | `nZ` 起始 `PENDING`；KT3 204；NC1 200、`processed=1`；NT1(`Z`) `nZ` `emailStatus=SKIPPED_ACCOUNT_CLOSED`、`emailAttempts=0`（D8 先於 D6，不是 `SUPPRESSED_TEST`）、站內列仍存在（註銷後仍為測試帳號，§5.1 #5 已確認） | API JSON |
 
@@ -463,6 +463,7 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-16 | ND-07 婉拒改填原因「檔期已滿」（原寫「不填原因」與 SD-ORDER E7 `reason` 必填衝突）。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | NL-05 API 斷言改為「初次載入含全域自動重試不計次，點重試後恰好再 1 次」（使用者 2026-12-16 決定改 TS，不改產品重試行為）；§2.5 前言補 NL-10(b) 改用 manual session 的例外；NL-08 註明「未命名使用者」為防禦分支。狀態維持 Approved | /e2e-write 第一段回報 |
 | 2026-12-15 | RG-06、NF-12「切回保母」改點 `btn-role-switch-sitter`（`btn-role-toggle` 固定切飼主）；§0.4 與 NP-01 偏好入口改 `/demo` 的 `btn-go-preferences`（「我的」頁未定義）。狀態維持 Approved | SD-NOTIFY 前端實作回報（2026-12-15） |
 | 2026-12-15 | 狀態 Draft → Approved | 使用者核准 |
