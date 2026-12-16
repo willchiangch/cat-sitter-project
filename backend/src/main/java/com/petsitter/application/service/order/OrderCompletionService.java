@@ -101,9 +101,9 @@ public class OrderCompletionService {
                     OrderLogWriter.transition("ADMIN_TASK", task.getId(), null, AdminTaskStatus.OPEN)));
             orderLogWriter.write(locked, "PAYMENT_DISPUTE_OPENED", new Actor(role, actor.userId()), payload);
             if (role == ActorRole.OWNER) {
-                notifier.sitter(o, "PAYMENT_DISPUTE_OPENED", false, Map.of());
+                notifier.sitter(o, "PAYMENT_DISPUTE_OPENED", false, com.petsitter.application.service.notify.NotificationParams.empty());
             } else {
-                notifier.owner(o, "PAYMENT_DISPUTE_OPENED", false, Map.of());
+                notifier.owner(o, "PAYMENT_DISPUTE_OPENED", false, com.petsitter.application.service.notify.NotificationParams.empty());
             }
             ModificationResponses.Disputed resp = new ModificationResponses.Disputed(o.getId(), OrderStatus.DISPUTED.name(), task.getId());
             support.complete(claim, 200, resp);
@@ -136,7 +136,7 @@ public class OrderCompletionService {
                 throw new OrderException(OrderErrorCode.VISITS_NOT_FINISHED, Map.of("visitIds", unfinished));
             }
             complete(locked, ActorRole.OWNER, actor.userId(), now);
-            notifier.sitter(o, "ORDER_COMPLETED_BY_OWNER", false, Map.of());
+            notifier.sitter(o, "ORDER_COMPLETED_BY_OWNER", false, com.petsitter.application.service.notify.NotificationParams.empty());
             ModificationResponses.Completed resp = new ModificationResponses.Completed(o.getId(), OrderStatus.COMPLETED.name(), now);
             support.complete(claim, 200, resp);
             return resp;
@@ -181,7 +181,7 @@ public class OrderCompletionService {
             return false;
         }
         complete(locked, ActorRole.SYSTEM, null, now);
-        notifier.both(o, "ORDER_AUTO_COMPLETED", false, Map.of());
+        notifier.both(o, "ORDER_AUTO_COMPLETED", false, com.petsitter.application.service.notify.NotificationParams.empty());
         return true;
     }
 
@@ -215,7 +215,7 @@ public class OrderCompletionService {
                     Map.of("description", description, "adminTaskId", task.getId().toString(),
                             "transitions", List.of(OrderLogWriter.transition("ORDER", o.getId(), OrderStatus.IN_PROGRESS, OrderStatus.DISPUTED),
                                     OrderLogWriter.transition("ADMIN_TASK", task.getId(), null, AdminTaskStatus.OPEN))));
-            notifier.sitter(o, "SERVICE_DISPUTE_OPENED", false, Map.of());
+            notifier.sitter(o, "SERVICE_DISPUTE_OPENED", false, com.petsitter.application.service.notify.NotificationParams.empty());
             ModificationResponses.Disputed resp = new ModificationResponses.Disputed(o.getId(), OrderStatus.DISPUTED.name(), task.getId());
             support.complete(claim, 200, resp);
             return resp;

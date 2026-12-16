@@ -5,7 +5,7 @@
 | 對應需求 | [PRD-014-notification-center.md](file:///Users/will_chiang/Widget_home/cat-sitter-project/docs/sa/fr/PRD-014-notification-center.md) |
 | 負責 SD | AI (Antigravity) |
 | 建立日期 | 2026-06-14 |
-| 狀態 | Implemented & Verified |
+| 狀態 | Superseded（由 SD-NOTIFY 取代，2026-12-12） |
 | DB 表 | `notifications`, `notification_preferences` |
 | 相依共用設計 | 帳號權限系統、內部 Cron 控制器安全設計、非同步事件處理器 |
 

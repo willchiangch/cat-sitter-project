@@ -51,7 +51,7 @@ class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
                     Integer.class)).isEqualTo(2);
             // 第二次發布的收縮腳本（db/pending，不在 Flyway 路徑）可在 _20 之後套用
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(db.dataSource().getConnection(),
-                    new org.springframework.core.io.ClassPathResource("db/pending/V20261207_21__supply_public_profile_contract.sql.next"));
+                    new org.springframework.core.io.ClassPathResource("db/pending/V20261212_30__supply_public_profile_contract.sql.next"));
             List<String> cols = j.queryForList("SELECT column_name FROM information_schema.columns WHERE table_name = 'profiles'", String.class);
             assertThat(cols).doesNotContain("is_visible", "display_name", "bio", "avatar_url").contains("is_open", "kyc_status", "version");
             assertThat(j.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",

@@ -53,6 +53,8 @@ class SecurityProdProfileIntegrationTest {
         registry.add("spring.flyway.password", postgres::getPassword);
         registry.add("app.security.cors.allowed-origins", () -> "https://prod-test.web.app");
         registry.add("app.security.jwt-secret", () -> "prod-profile-test-only-jwt-key-0123456789abcdef0123456789abcdef0123");
+        // SD-NOTIFY §8.1：prod 的 app.email.mode=RESEND 需要 key（測試假值，不會呼叫 Resend）
+        registry.add("app.email.resend-api-key", () -> "prod-profile-test-only-not-a-real-key");
     }
 
     @MockitoBean

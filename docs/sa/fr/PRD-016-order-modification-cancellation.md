@@ -221,7 +221,7 @@
 |------|------|
 | 資料 | `modification_requests`（SD-ORDER）：類型、發起者（OWNER / SITTER / SYSTEM）、狀態、原因、期望內容（OWNER）、報價內容（減少的行程 id、新增行程的日期 / 方案 / 每日次數 / 綁定毛孩）、系統計算值、加價 / 折扣與原因、新總額、報價當下的已收淨額與差額（同意時以 PRD-023 重算值回寫）、`expires_at`、結束時間（每個終態都記；只有 `SETTLED` 的結束時間供 `completion_basis_at`，CQ-69）、拒絕原因；`order_logs` 每次轉移一筆。本卡不改 `orders`、`visits`、`payments` |
 | 畫面 | 訂單詳情「申請變更 / 提出變更」入口（OWNER / SITTER；無 `PENDING` 行程時隱藏入口）；變更精靈（選類型、選行程、新增日期 / 次數 / 毛孩（預設全選），保母當下為 PRO / ULTIMATE 未鎖定時顯示方案可預約區間）；有未結束變更時訂單詳情顯示「查看進行中變更」入口進協商頁；協商頁（雙方，§4.6）；變更結算後訂單詳情報價明細分三段（原報價：基本價、加價、折扣、原總額；每筆 `SETTLED` 變更的差額列：日期、增減內容、差額，補款逾時重算也列一列、系統建立的退款變更不列；目前總額），定義見 PRD-006 BR-16；變更歷史列表（`created_at` 倒序、空狀態）；ADMIN 訂單唯讀頁顯示變更歷史。路徑由 SD-FRONTEND-SPEC 定 |
-| 通知 | 發起 → 對方；報價 → OWNER；拒絕 → OWNER；撤回 → 對方；逾時 → 雙方。管道：站內 + Email（outbox，BASELINE §3.6；沿用原 PRD-016「請求送出、保母回覆、最終確認皆需通知」；範本見 PRD-014） |
+| 通知 | 發起 → 對方；報價 → OWNER；拒絕 → OWNER；撤回 → 對方；逾時 → 雙方。管道：站內 + Email（outbox，BASELINE §3.6；沿用原 PRD-016「請求送出、保母回覆、最終確認皆需通知」；範本見 PRD-014）；站內一律寫入，Email 依 PRD-014「訂單事務」（`ORDER_AFFAIR`）偏好（不屬 baseline CQ-73 不可關閉類別） |
 | 排程 | 有：變更逾時（每 15 分鐘，`now ≥ expires_at`，鎖住後重驗，BASELINE §3.6、§5） |
 | API | 飼主發起、保母發起、保母報價、保母拒絕、撤回、查詢變更（含歷史，`created_at` 倒序）；契約在 SD-ORDER |
 
@@ -266,6 +266,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-11 | 核准後修訂，依 PRD-014 2026-12-11（狀態維持 Approved）：§9 通知列補「站內一律寫入，Email 依 PRD-014『訂單事務』偏好」，與 SD-ORDER §7.2 現行設計一致；行為與 AC 不變 | 核准後修訂，依 PRD-014 2026-12-11（§9.2） |
 | 2026-11-22 | 核准後小修，使用者決定 2026-11-22：AC-3.6 與 EX-13 原寫「恰有一個成功、最終 `WITHDRAWN` 或 `QUOTED` 其一」有誤——報價先成功後，發起者撤回 `QUOTED` 變更本就合法（§3 權限表、§4.4 步驟 1），改為依鎖先後：撤回先 → 報價 409；報價先 → 兩者皆成功；兩種順序最終皆 `WITHDRAWN`。AC 數不變，狀態維持 Approved | 使用者決定 2026-11-22；實作 `ModificationIntegrationTest` PRD-016 AC-3.6 已依此斷言 |
 | 2026-11-22 | 核准後回寫，使用者已同意 2026-11-22：journey TS 回饋。(1) §9 畫面與 testid 表補變更結算後報價明細三段（PRD-006 BR-16）與 `order-detail-quote-original-total` / `-modification-{modificationId}` / `-current-total`；(2) §9 補 `owner-order-detail-btn-open-modification` / `sitter-order-detail-btn-open-modification`（有進行中變更時顯示，按鈕文案「查看進行中變更」，進協商頁）與 `order-modify-btn-add-item`；(3) §3 ADMIN 可讀範圍改「`DISPUTED` 或曾有任何 ADMIN 待辦（不論狀態）」（baseline CQ-84）。AC 不變，狀態維持 Approved | 使用者決定 2026-11-22 |
 | 2026-11-22 | 核准後回寫，使用者已同意 2026-11-22：TS 撰寫回饋：(1) 畫面金額改為 SD-FRONTEND-SPEC §6.4.1 格式（§4.3 差額文案「應補款 $ X」、AC-2.3、AC-2.4）；(2) BR-5「去前後空白」加註含全形空白（定義見 SD-GLOBAL-SPEC）；(3) §9 testid 表補 SD-ORDER §9.3 補定的變更入口、新增行程子元件、變更報價調整輸入。AC 數不變，狀態維持 Approved | 使用者 2026-11-22 同意 |

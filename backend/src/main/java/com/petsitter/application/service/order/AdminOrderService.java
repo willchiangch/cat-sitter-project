@@ -114,7 +114,7 @@ public class AdminOrderService {
             payload.put("adminTaskId", task.getId().toString());
             payload.put("transitions", transitions);
             orderLogWriter.write(locked, "PAYMENT_VOIDED_BY_ADMIN", Actor.admin(actor.userId()), payload);
-            notifier.both(o, "PAYMENT_VOIDED_BY_ADMIN", true, Map.of());
+            notifier.both(o, "PAYMENT_VOIDED_BY_ADMIN", true, com.petsitter.application.service.notify.NotificationParams.empty());
             ModificationResponses.AdminVoided resp = new ModificationResponses.AdminVoided(o.getId(), OrderStatus.CANCELLED.name(),
                     ActorRole.ADMIN.name(), PaymentStatus.VOID.name());
             support.complete(claim, 200, resp);
@@ -315,9 +315,10 @@ public class AdminOrderService {
         payload.put("resolvedAdminTaskIds", resolved);
         payload.put("transitions", transitions);
         orderLogWriter.write(locked, "ORDER_MEDIATED", Actor.admin(actor.userId()), payload);
-        notifier.both(o, "ORDER_MEDIATED", false, Map.of("outcome", outcome));
+        notifier.both(o, "ORDER_MEDIATED", false, com.petsitter.application.service.notify.NotificationParams.empty());
         if (supplementSubmittedVoided) {
-            notifier.both(o, "SUPPLEMENT_VOIDED_BY_ADMIN", false, Map.of());
+            // SD-NOTIFY §13.3 O-4：N-28 不可關閉（baseline CQ-73）
+            notifier.both(o, "SUPPLEMENT_VOIDED_BY_ADMIN", true, com.petsitter.application.service.notify.NotificationParams.empty());
         }
         ModificationResponses.Mediated resp = new ModificationResponses.Mediated(o.getId(), outcome, adjustmentIds);
         support.complete(claim, 200, resp);

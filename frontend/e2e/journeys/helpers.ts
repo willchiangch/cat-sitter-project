@@ -1724,45 +1724,61 @@ export function awaitInspect(
   return pollUntil(() => inspectOrder(request, orderId), predicate, timeoutMs);
 }
 
-/** 站內通知列表項（GET /api/notifications，舊包裝格式 `{ data: { content } }`，SD-NOTIFY 未重建） */
+/** NT1 收件角色（DB `role_target`；後端只收 OWNER / SITTER） */
+export type NotificationRecipientRole = 'OWNER' | 'SITTER';
+
+/**
+ * NT1 `GET /api/internal/test-data/notifications` 的一列（SD-NOTIFY §6.6；null 欄位不輸出）。
+ * `id` 為 `notificationId` 的別名、`linkPath` 缺欄時補空字串（呼叫端沿用 `n.id`、`n.linkPath.includes(...)`）。
+ */
 export interface NotificationItem {
   id: string;
+  notificationId: string;
+  type: string;
+  category: string;
+  recipientRole: NotificationRecipientRole;
+  subjectUserId?: string;
+  relatedOrderId?: string;
+  mandatory: boolean;
   title: string;
   content: string;
-  category: string;
-  type?: string;
+  linkPath: string;
   isRead: boolean;
+  readAt?: string;
+  emailStatus: string;
+  emailAttempts: number;
+  emailNextAttemptAt?: string;
+  emailLastError?: string;
   createdAt: string;
-  linkUrl: string;
-  roleTarget: string;
 }
 
 interface AwaitNotificationOptions {
-  /** 新通知以 type 比對（SD-ORDER §7.2 類型代碼）；舊通知只有 category */
+  /** 通知類型（SD-NOTIFY §7.1 N-xx 的 type） */
   type?: string;
   category?: string;
-  role?: 'OWNER' | 'SITTER';
+  /** 收件角色（NT1 `recipientRole`）；省略 = 該帳號兩種角色的通知都查 */
+  role?: NotificationRecipientRole;
   predicate?: (notification: NotificationItem) => boolean;
   timeoutMs?: number;
 }
 
-/** 輪詢收件者自己的站內通知列表，直到出現符合條件的一則（核對標題 / 內文 / 連結用） */
+/** 輪詢收件者的站內通知（NT1），直到出現符合條件的一則（核對標題 / 內文 / 連結用） */
 export async function awaitNotification(
   request: APIRequestContext,
   account: TestAccount,
   options: AwaitNotificationOptions
 ): Promise<NotificationItem> {
-  const query = options.role ? `?page=0&size=50&role=${options.role}` : '?page=0&size=50';
   const match = (n: NotificationItem) =>
-    (!options.type || n.type === options.type) &&
     (!options.category || n.category === options.category) &&
     (!options.predicate || options.predicate(n));
   const found = await pollUntil(
     async () => {
-      const res = await request.get(`/api/notifications${query}`, { headers: apiAuthed(account) });
-      if (!res.ok()) return undefined;
-      const body = (await res.json()) as { data?: { content?: NotificationItem[] } };
-      return (body.data?.content ?? []).find(match);
+      const res = await notifyTestApi.list(request, account.userId, {
+        recipientRole: options.role,
+        type: options.type,
+        size: 50
+      });
+      return res.ok ? res.body.content.find(match) : undefined;
     },
     (n) => n !== undefined,
     options.timeoutMs ?? 15000,
@@ -2103,42 +2119,34 @@ export async function shiftDisputeWindow(
   return { minutes, completionBasisAt: ins.completionBasisAt, serverTime };
 }
 
-/** 收件者自己的站內通知列表（現行 GET /api/notifications?role=，SD-NOTIFY 未重建） */
+/** 收件者自己的站內通知列表（NT1 `recipientUserId` + `recipientRole`，第 0 頁 50 筆） */
 export async function listMyNotifications(
   request: APIRequestContext,
   account: TestAccount,
-  role: 'OWNER' | 'SITTER'
+  role: NotificationRecipientRole
 ): Promise<NotificationItem[]> {
-  const res = await request.get(`/api/notifications?page=0&size=50&role=${role}`, {
-    headers: apiAuthed(account)
-  });
-  if (!res.ok()) throw new Error(`notifications ${res.status()}: ${await res.text()}`);
-  const body = (await res.json()) as { data?: { content?: NotificationItem[] } };
-  return body.data?.content ?? [];
+  const res = await notifyTestApi.list(request, account.userId, { recipientRole: role, size: 50 });
+  return unwrap(res, `NT1 ${role}`).content;
 }
 
-/** 收件者自己的站內通知總數（N1 `totalElements`，TS-017 / TS-JOURNEY-05 `NCOUNT(U)`） */
+/** 收件者自己的站內通知總數（NT1 `totalElements`，TS-014 §0.1 計數基準、TS-017 / TS-JOURNEY-05 `NCOUNT(U)`） */
 export async function countMyNotifications(
   request: APIRequestContext,
   account: TestAccount,
-  role: 'OWNER' | 'SITTER'
+  role: NotificationRecipientRole
 ): Promise<number> {
-  const res = await request.get(`/api/notifications?page=0&size=1&role=${role}`, {
-    headers: apiAuthed(account)
-  });
-  if (!res.ok()) throw new Error(`notifications ${res.status()}: ${await res.text()}`);
-  const body = (await res.json()) as { data?: { totalElements?: number } };
-  return body.data?.totalElements ?? 0;
+  const res = await notifyTestApi.list(request, account.userId, { recipientRole: role, size: 1 });
+  return unwrap(res, `NT1 ${role}`).totalElements;
 }
 
 /**
- * 「步驟前後新增的通知」：以通知 id 比對快照（N1 第 0 頁 50 筆，測試帳號通知遠少於 50 則），
+ * 「步驟前後新增的通知」：以通知 id 比對快照（NT1 第 0 頁 50 筆，測試帳號通知遠少於 50 則），
  * 輪詢到新增數 ≥ expectAtLeast（通知於交易內 enqueue，但跨實例讀取有不一致視窗）。
  */
 export async function newNotificationsSince(
   request: APIRequestContext,
   account: TestAccount,
-  role: 'OWNER' | 'SITTER',
+  role: NotificationRecipientRole,
   beforeIds: string[],
   expectAtLeast = 0
 ): Promise<NotificationItem[]> {
@@ -2151,8 +2159,276 @@ export async function newNotificationsSince(
 export const notificationIds = async (
   request: APIRequestContext,
   account: TestAccount,
-  role: 'OWNER' | 'SITTER'
+  role: NotificationRecipientRole
 ): Promise<string[]> => (await listMyNotifications(request, account, role)).map((n) => n.id);
+
+// ============================================================================
+// 7a. SD-NOTIFY（NA1–NA8、NT1–NT3、NC1 / NC2；TS-014 §0）
+// ============================================================================
+
+/** NT1 原始回應列（`notificationId`，`linkPath` 可能缺欄） */
+type RawNotificationRow = Omit<NotificationItem, 'id' | 'linkPath'> & { linkPath?: string };
+
+export interface NotificationPage<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+}
+
+const toNotificationItem = (row: RawNotificationRow): NotificationItem => ({
+  ...row,
+  id: row.notificationId,
+  linkPath: row.linkPath ?? ''
+});
+
+const qs = (params: Record<string, string | number | undefined>): string => {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== '');
+  return entries.length ? `?${entries.map(([k, v]) => `${k}=${enc(String(v))}`).join('&')}` : '';
+};
+
+/** NT2 body（SD-NOTIFY §6.6；`subjectUserId` 省略 / null = 平台通知） */
+export interface SeedNotificationInput {
+  recipientUserId: string;
+  recipientRole: NotificationRecipientRole;
+  subjectUserId?: string | null;
+  type: string;
+  params?: Record<string, string>;
+  relatedOrderId?: string;
+  linkPath: string;
+  /** 1–150，預設 1 */
+  count?: number;
+  /** ISO instant；TS-014 §0.1 一律用 E31 `serverTime` 推算的相對時間 */
+  createdAt?: string;
+  isRead?: boolean;
+}
+
+/** 內部端點的 secret 狀態：負向測試（ND-05）用 `missing` / `wrong`，其餘一律 `valid` */
+export type InternalSecretMode = 'valid' | 'missing' | 'wrong';
+
+const secretOpts = (
+  mode: InternalSecretMode = 'valid'
+): Pick<SendOptions, 'internal' | 'headers'> =>
+  mode === 'valid'
+    ? { internal: true }
+    : mode === 'wrong'
+      ? { headers: { 'X-Internal-Secret': 'e2e-wrong-secret' } }
+      : {};
+
+/**
+ * NT1–NT3（SD-NOTIFY §6.6；帶 `X-Internal-Secret`、只接受 `@e2e-journey.test` 帳號，否則 404；不丟錯）。
+ * TS-014 所有「DB 僅 n 筆」「狀態為 X」的斷言都以 NT1 查（§0.3）。
+ */
+export const notifyTestApi = {
+  /** NT1：依 `created_at DESC, id DESC`；`size` 上限 100 */
+  list: async (
+    r: APIRequestContext,
+    recipientUserId: string,
+    opts: {
+      recipientRole?: NotificationRecipientRole;
+      type?: string;
+      page?: number;
+      size?: number;
+    } = {}
+  ): Promise<ApiResult<NotificationPage<NotificationItem>>> => {
+    const res = await send<NotificationPage<RawNotificationRow>>(
+      r,
+      'GET',
+      `/api/internal/test-data/notifications${qs({
+        recipientUserId,
+        recipientRole: opts.recipientRole,
+        type: opts.type,
+        page: opts.page ?? 0,
+        size: opts.size ?? 50
+      })}`,
+      { internal: true }
+    );
+    if (!res.ok) return res as unknown as ApiResult<NotificationPage<NotificationItem>>;
+    return { ...res, body: { ...res.body, content: res.body.content.map(toNotificationItem) } };
+  },
+  /** NT2：經真實 `enqueue` 造通知，回 `{ notificationIds }` */
+  seed: (r: APIRequestContext, body: SeedNotificationInput) =>
+    send<{ notificationIds: string[] }>(r, 'POST', '/api/internal/test-data/notifications', {
+      internal: true,
+      data: body
+    }),
+  /** NT3：平移 `created_at`（負值 = 提前） */
+  shiftTime: (r: APIRequestContext, notificationId: string, minutes: number) =>
+    send<{ notificationId: string }>(
+      r,
+      'POST',
+      `/api/internal/test-data/notifications/${enc(notificationId)}/shift-time`,
+      { internal: true, data: { minutes } }
+    )
+};
+
+/** TS-014 §1.3 `SEED(...)`：NT2 成功取 id 清單（前置用，失敗丟錯） */
+export async function seedNotifications(
+  request: APIRequestContext,
+  body: SeedNotificationInput
+): Promise<string[]> {
+  return unwrap(await notifyTestApi.seed(request, body), `NT2 ${body.type}`).notificationIds;
+}
+
+/** NT1 讀單則（以 id 在第 0 頁 100 筆內找；測試帳號通知遠少於 100 則） */
+export async function findTestNotification(
+  request: APIRequestContext,
+  recipientUserId: string,
+  notificationId: string,
+  recipientRole?: NotificationRecipientRole
+): Promise<NotificationItem | undefined> {
+  const res = await notifyTestApi.list(request, recipientUserId, { recipientRole, size: 100 });
+  return unwrap(res, 'NT1').content.find((n) => n.id === notificationId);
+}
+
+/**
+ * NC1 `POST /api/internal/cron/notifications/email-dispatch`（不丟錯）。
+ * 正式站安全守則（TS-014 §0.1 #2）：**必帶** `recipientUserId` 或 `orderId`，兩者皆無直接丟錯不送出。
+ */
+export function runEmailDispatch(
+  request: APIRequestContext,
+  scope: { recipientUserId?: string; orderId?: string },
+  secret: InternalSecretMode = 'valid'
+): Promise<ApiResult<CronResult>> {
+  if (!scope.recipientUserId && !scope.orderId) {
+    throw new Error('NC1 必帶 recipientUserId 或 orderId（TS-014 §0.1 正式站安全守則 #2）');
+  }
+  return send<CronResult>(
+    request,
+    'POST',
+    `/api/internal/cron/${CRON_JOBS.C11}${qs({ orderId: scope.orderId, recipientUserId: scope.recipientUserId })}`,
+    secretOpts(secret)
+  );
+}
+
+/**
+ * NC2 `POST /api/internal/cron/notifications/cleanup`（不丟錯）。
+ * 正式站安全守則（TS-014 §0.1 #1、SD-NOTIFY CQ-14）：**一律帶 `?recipientUserId=`**，不帶參數是全站清理，
+ * 這裡沒有不帶參數的入口（空字串直接丟錯）。連 403 的負向測試也帶。`orderId` 只給 NF-27 驗 400 用。
+ */
+export function runNotificationCleanup(
+  request: APIRequestContext,
+  recipientUserId: string,
+  opts: { orderId?: string; secret?: InternalSecretMode } = {}
+): Promise<ApiResult<CronResult>> {
+  if (!recipientUserId) {
+    throw new Error('NC2 必帶 recipientUserId（TS-014 §0.1 正式站安全守則 #1）');
+  }
+  return send<CronResult>(
+    request,
+    'POST',
+    `/api/internal/cron/notifications/cleanup${qs({ recipientUserId, orderId: opts.orderId })}`,
+    secretOpts(opts.secret)
+  );
+}
+
+/** NA1 回應（SD-NOTIFY §6.3） */
+export interface NotificationLatestView {
+  notificationId: string;
+  title: string;
+  createdAt: string;
+}
+export interface NotificationGroupView {
+  subjectUserId: string;
+  subjectDisplayName?: string;
+  subjectClosed: boolean;
+  unreadCount: number;
+  latest: NotificationLatestView;
+}
+export interface NotificationGroupsView extends NotificationPage<NotificationGroupView> {
+  platform?: { unreadCount: number; latest: NotificationLatestView };
+}
+/** NA2 / NA3 回應 */
+export interface NotificationCenterItem {
+  id: string;
+  type: string;
+  category: string;
+  title: string;
+  content: string;
+  linkPath?: string;
+  isRead: boolean;
+  readAt?: string;
+  createdAt: string;
+}
+export interface NotificationItemsView extends NotificationPage<NotificationCenterItem> {
+  subject?: { subjectUserId: string; subjectDisplayName?: string; subjectClosed?: boolean };
+}
+export interface UnreadCountView {
+  unreadCount: number;
+  otherRoleHasUnread: boolean;
+  otherRoleAvailable: boolean;
+}
+export interface NotificationPreferencesView {
+  items: { category: string; enableEmail: boolean; editable: boolean }[];
+}
+
+type PageQuery = { page?: number; size?: number; [extra: string]: string | number | undefined };
+
+/**
+ * NA1–NA8（SD-NOTIFY §6.2；不丟錯）。account 省略 = 不帶 token（401 測試）。
+ * `query` 可夾帶舊參數（例 `role: 'SITTER'`，EX-5 驗證後端忽略）；分頁的非法值（`size=101`、`page=-1`）同樣經 `query` 傳。
+ */
+export const notifyApi = {
+  /** NA1 */
+  groups: (r: APIRequestContext, account: TestAccount | undefined, query: PageQuery = {}) =>
+    send<NotificationGroupsView>(r, 'GET', `/api/notifications/groups${qs(query)}`, { account }),
+  /** NA2（`subjectKey = 'platform'` → NA3） */
+  items: (
+    r: APIRequestContext,
+    account: TestAccount | undefined,
+    subjectKey: string,
+    query: PageQuery = {}
+  ) =>
+    send<NotificationItemsView>(
+      r,
+      'GET',
+      `/api/notifications/groups/${enc(subjectKey)}/items${qs(query)}`,
+      { account }
+    ),
+  /** NA4 */
+  unreadCount: (
+    r: APIRequestContext,
+    account: TestAccount | undefined,
+    query: Record<string, string> = {}
+  ) => send<UnreadCountView>(r, 'GET', `/api/notifications/unread-count${qs(query)}`, { account }),
+  /** NA5 */
+  markRead: (r: APIRequestContext, account: TestAccount | undefined, notificationId: string) =>
+    send<{ id: string; isRead: boolean; readAt: string }>(
+      r,
+      'POST',
+      `/api/notifications/${enc(notificationId)}/read`,
+      { account }
+    ),
+  /** NA6 */
+  readAll: (r: APIRequestContext, account: TestAccount | undefined) =>
+    send<{ updated: number }>(r, 'POST', '/api/notifications/read-all', { account }),
+  /** NA7 */
+  getPreferences: (r: APIRequestContext, account: TestAccount | undefined) =>
+    send<NotificationPreferencesView>(r, 'GET', '/api/notifications/preferences', { account }),
+  /** NA8：body 原樣送出（驗證測試會送缺欄 / 錯型別） */
+  putPreferences: (r: APIRequestContext, account: TestAccount | undefined, body: unknown) =>
+    send<NotificationPreferencesView>(r, 'PUT', '/api/notifications/preferences', {
+      account,
+      data: body
+    })
+};
+
+/**
+ * `sitter-setup` / `owner-setup` 只寫 `emailPreferences`（SD-NOTIFY §6.6 `NotificationTestSupport.setEmailPreferences`；
+ * 不丟錯）：可寫五類；`ACCOUNT_AUTH=false` 或未知類別 → 400 `field=emailPreferences.{類別}`、整筆 rollback。
+ * `side` 決定走哪支 setup（只有 SITTER profile 的帳號用 `sitter`）。
+ */
+export function setupEmailPreferences(
+  request: APIRequestContext,
+  side: 'sitter' | 'owner',
+  userId: string,
+  emailPreferences: Record<string, boolean>
+): Promise<ApiResult<unknown>> {
+  return send(request, 'POST', `/api/internal/test-data/${side}-setup`, {
+    internal: true,
+    data: { userId, emailPreferences }
+  });
+}
 
 // ============================================================================
 // 8. SD-TRUST（K1–K9、KT1–KT3、KC1 / KC2、C11 ?recipientUserId=）
@@ -2160,7 +2436,7 @@ export const notificationIds = async (
 
 /**
  * PRD-014 所有可關閉的 Email 偏好類別一律關（TS-017 §1.1 S-ap / S-sm `emailPreferences`）。
- * ACCOUNT_AUTH 受 DB `chk_pref_account_auth_locked` 鎖定、不可關，帶 false 會 400 field=body。
+ * ACCOUNT_AUTH 不可關：帶 false 會 400 `field=emailPreferences.ACCOUNT_AUTH`（SD-NOTIFY §6.6，取代舊 DB 約束的 field=body）。
  */
 export const ALL_EMAIL_PREFERENCES_OFF: Record<string, boolean> = {
   ORDER_AFFAIR: false,

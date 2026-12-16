@@ -1,6 +1,5 @@
 package com.petsitter.infrastructure.cron;
 
-import com.petsitter.application.service.NotificationCleanupService;
 import com.petsitter.application.service.fulfill.ServiceReportUploadOrphanCronService;
 import com.petsitter.application.service.fulfill.VisitTimeoutCronService;
 import com.petsitter.application.service.order.OrderCronService;
@@ -14,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 僅在本地開發時模擬 Cloud Scheduler（SD-ORDER §8.1 / M27）：每 15 分鐘依序呼叫 C1–C8，每日呼叫 C9、C10；SD-FULFILL FC1、FC2、
- * SD-TRUST KC1 / KC2、SD-SUPPLY SC1 依各自分鐘（SD-ORDER §8.3 D5）。
+ * SD-TRUST KC1 / KC2、SD-SUPPLY SC1、SD-NOTIFY NC1 依各自分鐘（SD-ORDER §8.3 D5）。
  * 測試設定以 {@code app.local-cron.enabled=false} 關閉，避免排程在整合測試中途推進資料。
  */
 @Slf4j
@@ -26,7 +25,8 @@ import org.springframework.stereotype.Component;
 public class LocalCronSimulator {
 
     private final OrderCronService orderCronService;
-    private final NotificationCleanupService notificationCleanupService;
+    private final com.petsitter.application.service.notify.NotificationEmailDispatcher notificationEmailDispatcher;
+    private final com.petsitter.application.service.notify.NotificationRetentionService notificationRetentionService;
     private final VisitTimeoutCronService visitTimeoutCronService;
     private final ServiceReportUploadOrphanCronService orphanCronService;
     private final com.petsitter.application.service.trust.KycFileRetentionJob kycFileRetentionJob;
@@ -63,6 +63,12 @@ public class LocalCronSimulator {
         orphanCronService.run(null);
     }
 
+    /** SD-NOTIFY NC1（{@code 4-59/5}，M-11）。 */
+    @Scheduled(cron = "0 4-59/5 * * * *", zone = "Asia/Taipei")
+    public void simulateEmailDispatch() {
+        notificationEmailDispatcher.dispatch(null, null);
+    }
+
     @Scheduled(cron = "0 */15 * * * *")
     public void simulateOrderCrons() {
         log.info("[LocalCronSimulator] C1–C8");
@@ -81,6 +87,6 @@ public class LocalCronSimulator {
         log.info("[LocalCronSimulator] C9 / C10 / notification cleanup");
         orderCronService.idempotencyCleanup();
         orderCronService.paymentProofOrphans();
-        notificationCleanupService.cleanupOldNotifications();
+        notificationRetentionService.cleanup(null);
     }
 }

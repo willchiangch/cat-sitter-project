@@ -860,9 +860,11 @@ test.describe('G5 版面溢出與對比度', () => {
       await expectStandardPageInset(page, '帳號設定頁');
     });
 
+    // 通知中心第一層（SD-NOTIFY §9.1）：飼主 /owner/notifications，NA1 由 mockDemoSession 回空清單
     await step('通知中心：內容左右內縮 48px', page, async () => {
-      await page.goto('/notifications');
-      await expect(page.getByRole('heading', { name: '通知中心' })).toBeVisible();
+      await page.goto('/owner/notifications');
+      await expect(page.getByTestId('notification-groups-page')).toBeVisible();
+      await expect(page.getByTestId('notification-groups-empty')).toHaveText('目前沒有通知');
       await expectStandardPageInset(page, '通知中心');
     });
   });

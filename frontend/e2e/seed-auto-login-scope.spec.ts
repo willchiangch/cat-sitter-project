@@ -1,6 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { step } from './support/evidence';
-import { assertNoUnmockedApi, mockSessionApis } from './support/mockSession';
+import {
+  assertNoUnmockedApi,
+  EMPTY_NOTIFICATION_GROUPS,
+  EMPTY_UNREAD_COUNT,
+  mockSessionApis
+} from './support/mockSession';
 import { apiPath, buildSitterPublicProfile, mockApi, ok } from './support/mockApi';
 import { buildBookingContext, buildLedger, taipeiMonth } from './support/orderFixtures';
 
@@ -228,16 +233,20 @@ test.describe('Demo 種子帳號自動登入範圍 (C1 / X2 迴歸)', () => {
 
     // 登入後頁面打的 API 一律 mock：假 token 打到真後端會 401 → refresh 失敗 → axios 清掉 token
     await page.route('**/api/notifications/unread-count**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":0}' })
-    );
-    await page.route(/\/api\/notifications(\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          data: { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 }
-        })
+        body: JSON.stringify(EMPTY_UNREAD_COUNT)
       })
+    );
+    await page.route(
+      (url) => url.pathname === '/api/notifications/groups',
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(EMPTY_NOTIFICATION_GROUPS)
+        })
     );
     await page.route('**/api/sitter/kyc/summary', (route) =>
       route.fulfill({

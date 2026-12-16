@@ -3,6 +3,7 @@ package com.petsitter.application.service;
 import com.petsitter.application.dto.CareNoteDto;
 import com.petsitter.application.dto.CareNoteItemDto;
 import com.petsitter.application.dto.CareNoteTemplateDto;
+import com.petsitter.application.service.notify.NotificationService;
 import com.petsitter.domain.model.CareNote;
 import com.petsitter.domain.model.CareNoteItem;
 import com.petsitter.domain.model.CareNoteTemplate;
@@ -89,11 +90,7 @@ public class CareNoteService {
 
             auditLogService.writeLog(sitterId, "SAVE_CARE_NOTE", "SUCCESS", "Saved notes for owner " + ownerId);
             
-            try {
-                notificationService.sendNotification(ownerId, "記事本已更新");
-            } catch (Exception e) {
-                log.error("Failed to send notification", e);
-            }
+            notifyCareNoteUpdated(sitterId, ownerId);
             return header.getId();
         } catch (Exception e) {
             auditLogService.writeLog(sitterId, "SAVE_CARE_NOTE", "FAILED", e.getMessage());
@@ -254,11 +251,7 @@ public class CareNoteService {
 
             auditLogService.writeLog(sitterId, "APPLY_TEMPLATE", "SUCCESS", "Template ID: " + templateId);
 
-            try {
-                notificationService.sendNotification(ownerId, "記事本已更新");
-            } catch (Exception e) {
-                log.error("Failed to send notification", e);
-            }
+            notifyCareNoteUpdated(sitterId, ownerId);
         } catch (Exception e) {
             auditLogService.writeLog(sitterId, "APPLY_TEMPLATE", "FAILED", e.getMessage());
             throw e;
@@ -283,5 +276,12 @@ public class CareNoteService {
                 .content(item.getContent())
                 .sortOrder(item.getSortOrder())
                 .build();
+    }
+
+    /** SD-NOTIFY §13.6 M-1（CQ-5）：交易內 enqueue，例外不吞（MANDATORY，rollback-only）。 */
+    private void notifyCareNoteUpdated(UUID sitterId, UUID ownerId) {
+        notificationService.enqueue(new com.petsitter.application.service.notify.NotificationCommand(ownerId, "OWNER", sitterId,
+                "CARE_NOTE_UPDATED", com.petsitter.application.service.notify.NotificationCategories.SERVICE_RECORD, false, null,
+                "/care-notes/view/" + sitterId + "/" + ownerId, com.petsitter.application.service.notify.NotificationParams.empty()));
     }
 }

@@ -84,6 +84,7 @@ public class BookingOrchestrator {
     private final OrderClock clock;
     private final JsonMapper jsonMapper;
     private final TransactionTemplate tx;
+    private final com.petsitter.application.port.UserDisplayQuery userDisplayQuery;
 
     public BookingOrchestrator(PublicProfileQuery publicProfileQuery, PetQuery petQuery, ServicePlanQuery servicePlanQuery,
                                PlanPolicy planPolicy, BookingRules bookingRules, OrderRequestValidator validator,
@@ -93,7 +94,8 @@ public class BookingOrchestrator {
                                VisitCommandService visitCommandService, OrderLogWriter orderLogWriter,
                                OrderNotifier notifier, FavoriteSitterService favoriteSitterService,
                                OrderSettings settings, OrderClock clock, JsonMapper jsonMapper,
-                               PlatformTransactionManager transactionManager) {
+                               PlatformTransactionManager transactionManager,
+                               com.petsitter.application.port.UserDisplayQuery userDisplayQuery) {
         this.publicProfileQuery = publicProfileQuery;
         this.petQuery = petQuery;
         this.servicePlanQuery = servicePlanQuery;
@@ -114,6 +116,7 @@ public class BookingOrchestrator {
         this.clock = clock;
         this.jsonMapper = jsonMapper;
         this.tx = new TransactionTemplate(transactionManager);
+        this.userDisplayQuery = userDisplayQuery;
     }
 
     record ParsedGroup(int index, UUID planId, List<LocalDate> dates, int dailyCount, List<UUID> petIds) {
@@ -290,7 +293,9 @@ public class BookingOrchestrator {
         payload.put("reviewExpiresAt", reviewExpiresAt.toString());
         payload.put("transitions", List.of(OrderLogWriter.transition("ORDER", order.getId(), null, OrderStatus.PENDING)));
         orderLogWriter.write(locked, "ORDER_CREATED", Actor.owner(actor.userId()), payload);
-        notifier.sitter(order, "NEW_BOOKING_REQUEST", false, Map.of("firstServiceDate", first.toString()));
+        // SD-NOTIFY §13.3 O-3：必傳 ownerName 鍵，值可為 null（範本退回「飼主」，CQ-12）
+        notifier.sitter(order, "NEW_BOOKING_REQUEST", false, com.petsitter.application.service.notify.NotificationParams.of("ownerName",
+                userDisplayQuery.ownerDisplayNames(java.util.Set.of(order.getOwnerId())).get(order.getOwnerId())));
 
         CreateOrderResponse response = new CreateOrderResponse(order.getId(), OrderStatus.PENDING.name(), (int) base,
                 reviewExpiresAt, order.getQuestionnaireStatus().name());

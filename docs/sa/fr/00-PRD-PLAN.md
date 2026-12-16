@@ -80,8 +80,8 @@
     - 四級方案定義、配額計量、**降級強制下架保護**、**取消訂單配額返還**。
 17. **`PRD-013-media-retention.md`**: 工作日誌媒體生命週期管理
     - **依訂單成交時方案快照保留檔案**、升級追溯延長、降級保護。
-18. **`PRD-014-notification-center.md`**: 通知中心與訊息範本
-    - 站內通知、Email 發送、訊息類別管理、使用者免打擾設定。
+18. **`PRD-014-notification-center.md`**: 通知中心、Email 投遞與通知偏好（2026-12-11 全面重寫，歸屬 SD-NOTIFY，2026-12-12 Approved）
+    - 通知 outbox 與 Email 排程投遞、依對象彙整的兩層通知中心、類別 × Email 偏好與不可關閉類別、已核准 PRD 的通知事件清單。
 19. **`PRD-015-payment-integration.md`**: 線上支付與金流整合
     - **TWD 貨幣整數儲存 (INT)**、D+3 撥款、**退款手續費平台吸收**、銀行帳戶綁定。
 20. **`PRD-020-admin-dashboard.md`**: 系統管理後台 (Admin Dashboard)

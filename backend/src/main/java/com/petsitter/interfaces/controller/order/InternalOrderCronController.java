@@ -1,9 +1,7 @@
 package com.petsitter.interfaces.controller.order;
 
 import com.petsitter.application.exception.OrderException;
-import com.petsitter.application.service.notify.NotificationEmailDispatcher;
 import com.petsitter.application.service.order.OrderCronService;
-import com.petsitter.application.service.order.OrderSettings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /**
- * 排程端點 C1–C11（SD-ORDER §6.3 C1–C10、§8.1；C11 歸 SD-NOTIFY，過渡掛此）。{@code /api/internal/**} 由
+ * 排程端點 C1–C10（SD-ORDER §6.3、§8.1；C11 歸 SD-NOTIFY NC1，見 {@code InternalNotifyCronController}）。{@code /api/internal/**} 由
  * {@code InternalSecretFilter} 驗證 {@code X-Internal-Secret}（不符 403）。可選 {@code orderId} 只處理該測試訂單；
  * C9 / C10 不接受 {@code orderId}（帶了 → 400）。
  */
@@ -23,8 +21,6 @@ import java.util.UUID;
 public class InternalOrderCronController {
 
     private final OrderCronService cronService;
-    private final NotificationEmailDispatcher emailDispatcher;
-    private final OrderSettings settings;
 
     @PostMapping("/orders/review-expiry")
     public OrderCronService.CronResult reviewExpiry(@RequestParam(required = false) UUID orderId) {
@@ -80,12 +76,5 @@ public class InternalOrderCronController {
             throw OrderException.validation("orderId");
         }
         return cronService.paymentProofOrphans();
-    }
-
-    /** C11 Email 投遞（SD-NOTIFY 過渡）；可選 {@code recipientUserId}（限測試帳號，與 {@code orderId} 取交集，SD-TRUST §7.2）。 */
-    @PostMapping("/notifications/email-dispatch")
-    public NotificationEmailDispatcher.DispatchResult emailDispatch(@RequestParam(required = false) UUID orderId,
-                                                                    @RequestParam(required = false) UUID recipientUserId) {
-        return emailDispatcher.dispatch(orderId, recipientUserId, settings.getCronTimeBudget(), settings.getCronBatchSize());
     }
 }

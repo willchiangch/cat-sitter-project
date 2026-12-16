@@ -15,7 +15,7 @@ public class DatabaseCleanupListener extends AbstractTestExecutionListener {
                 "DECLARE\n" +
                 "    r RECORD;\n" +
                 "BEGIN\n" +
-                "    FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != 'flyway_schema_history') LOOP\n" +
+                "    FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('flyway_schema_history', 'notification_templates')) LOOP\n" +
                 "        EXECUTE 'TRUNCATE TABLE ' || quote_ident(r.tablename) || ' RESTART IDENTITY CASCADE';\n" +
                 "    END LOOP;\n" +
                 "END $$;"

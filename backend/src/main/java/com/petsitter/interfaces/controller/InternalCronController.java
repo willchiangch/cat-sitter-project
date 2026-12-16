@@ -1,7 +1,6 @@
 package com.petsitter.interfaces.controller;
 
 import com.petsitter.application.service.E2eJourneyDataCleanupService;
-import com.petsitter.application.service.NotificationCleanupService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -17,23 +16,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class InternalCronController {
 
-    private final NotificationCleanupService notificationCleanupService;
     private final com.petsitter.application.service.MediaRetentionService mediaRetentionService;
     private final E2eJourneyDataCleanupService e2eJourneyDataCleanupService;
-
-    /**
-     * 外部排程器觸發物理清理 90 天前的通知
-     */
-    @PostMapping("/notifications/cleanup")
-    public ResponseEntity<Map<String, Object>> triggerNotificationCleanup() {
-        log.info("[InternalCronController] Received notification cleanup trigger");
-        int deletedCount = notificationCleanupService.cleanupOldNotifications();
-        return ResponseEntity.ok(Map.of(
-                "status", "SUCCESS",
-                "message", "Notification cleanup task triggered",
-                "deletedCount", deletedCount
-        ));
-    }
 
     /**
      * 外部排程器觸發物理清理過期日誌多媒體檔案 (SD-013)

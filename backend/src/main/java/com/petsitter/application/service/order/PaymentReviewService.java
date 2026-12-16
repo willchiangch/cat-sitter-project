@@ -93,7 +93,7 @@ public class PaymentReviewService {
                 payload.put("confirmedAt", now.toString());
                 payload.put("transitions", transitions);
                 orderLogWriter.write(locked, "PAYMENT_VERIFIED", new Actor(role, actor.userId()), payload);
-                notifier.both(o, "ORDER_ACTIVATED", false, Map.of());
+                notifier.both(o, "ORDER_ACTIVATED", false, com.petsitter.application.service.notify.NotificationParams.empty());
             } else {
                 ModificationRequest mod = modificationRequestRepository.findById(p.getModificationRequestId()).orElseThrow();
                 ModificationStatus expected = p.getPurpose() == PaymentPurpose.SUPPLEMENT
@@ -113,7 +113,7 @@ public class PaymentReviewService {
                 payload.put("transitions", transitions);
                 orderLogWriter.write(locked, "PAYMENT_VERIFIED", new Actor(role, actor.userId()), payload);
                 notifier.both(o, p.getPurpose() == PaymentPurpose.SUPPLEMENT ? "SUPPLEMENT_VERIFIED" : "REFUND_VERIFIED",
-                        false, Map.of());
+                        false, com.petsitter.application.service.notify.NotificationParams.empty());
                 modRef = new OrderCommandResponses.ModificationRef(mod.getId(), mod.getStatus().name());
             }
             OrderCommandResponses.Verified resp = new OrderCommandResponses.Verified(p.getId(),
@@ -165,7 +165,8 @@ public class PaymentReviewService {
             payload.put("afterDueAt", p.getDueAt() != null && !now.isBefore(p.getDueAt()));
             payload.put("transitions", transitions);
             orderLogWriter.write(locked, "PAYMENT_REJECTED", Actor.sitter(actor.userId()), payload);
-            notifier.owner(o, "PAYMENT_REJECTED", true, Map.of("reason", reason));
+            notifier.owner(o, "PAYMENT_REJECTED", true,
+                    com.petsitter.application.service.notify.NotificationParams.of("proofLabel", OrderNotifier.proofLabel(p.getPurpose()), "reason", reason));
             OrderCommandResponses.Rejected resp = new OrderCommandResponses.Rejected(p.getId(), PaymentStatus.UNPAID.name(),
                     s.getId(), SubmissionStatus.REJECTED.name());
             support.complete(claim, 200, resp);

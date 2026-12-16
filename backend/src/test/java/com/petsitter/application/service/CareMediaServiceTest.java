@@ -31,6 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -59,7 +60,7 @@ class CareMediaServiceTest {
     private MediaStorageService mediaStorageService;
 
     @MockitoBean
-    private NotificationService notificationService;
+    private com.petsitter.application.service.notify.NotificationService notificationService;
 
     @MockitoBean
     private SystemConfigService systemConfigService;
@@ -176,7 +177,8 @@ class CareMediaServiceTest {
         assertThat(careMediaRepository.findById(media.getId())).isEmpty();
 
         verify(mediaStorageService, times(1)).deleteMedia("https://gcs.com/delete-me.jpg");
-        verify(notificationService, times(1)).sendNotification(eq(ownerId), contains("保母已移除部分媒體"));
+        verify(notificationService, times(1)).enqueue(argThat(c -> "CARE_MEDIA_REMOVED".equals(c.type()) && ownerId.equals(c.recipientUserId())
+                && sitterId.equals(c.subjectUserId()) && "SERVICE_RECORD".equals(c.category())));
 
         List<CareLog> logs = careLogRepository.findAll();
         boolean hasDeleteLog = logs.stream()

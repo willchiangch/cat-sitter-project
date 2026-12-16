@@ -404,10 +404,10 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, sitter, {
           type: 'MODIFICATION_REQUESTED',
           role: 'SITTER',
-          predicate: (x) => x.linkUrl.includes(mod)
+          predicate: (x) => x.linkPath.includes(mod)
         });
         expect(`${n.title}${n.content}`).toContain('飼主提出訂單變更');
-        expect(n.linkUrl).toBe(modPath(orderId, mod));
+        expect(n.linkPath).toBe(modPath(orderId, mod));
         return { openModification: d.openModification, log, notification: n };
       }
     );
@@ -517,7 +517,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'MODIFICATION_QUOTED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(mod)
+          predicate: (x) => x.linkPath.includes(mod)
         });
         expect(`${n.title}${n.content}`).toContain('保母已回覆變更報價');
         return { response: res, e19: m, notification: n };
@@ -552,12 +552,12 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'MODIFICATION_QUOTED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(mod)
+          predicate: (x) => x.linkPath.includes(mod)
         });
-        expect(n.linkUrl).toBe(modPath(orderId, mod));
+        expect(n.linkPath).toBe(modPath(orderId, mod));
         const m = unwrap(await orderApi.getModification(request, owner, orderId, mod), 'E19');
         expect([...(m.allowedActions ?? [])].sort()).toEqual(['ACCEPT', 'REJECT', 'WITHDRAW']);
-        return { linkUrl: n.linkUrl, allowedActions: m.allowedActions };
+        return { linkPath: n.linkPath, allowedActions: m.allowedActions };
       }
     );
     await apiStep('J4-E01 ownerB E23、E21 → 403 FORBIDDEN；仍 QUOTED、無 SUPPLEMENT', async () => {
@@ -702,7 +702,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'SUPPLEMENT_REQUIRED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(n.content).toContain('800');
         expect(n.content).toContain(`請於 ${tpe(res.payment.dueAt)} 前完成`);
@@ -993,7 +993,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'SUPPLEMENT_VERIFIED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(n.content).toContain('補款已確認，變更已生效');
         return n1?.visitId ?? '';
@@ -1268,7 +1268,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, sitter, {
           type: 'REFUND_REQUIRED',
           role: 'SITTER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         for (const t of ['請退還', '800', '上傳退款憑證']) expect(n.content).toContain(t);
         return { response: res, refund, notification: n };
@@ -1528,7 +1528,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'REFUND_VERIFIED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(n.content).toContain('退款已確認，變更已完成');
         return list.map((x) => x.modificationId);
@@ -1710,7 +1710,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, owner, {
           type: 'MODIFICATION_EXPIRED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(`${n.title}${n.content}`).toContain('變更請求已逾期');
         return { c5: r.body, endedAt: m.endedAt ?? '', log };
@@ -1959,7 +1959,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const n = await awaitNotification(request, sitter, {
           type: 'PAYMENT_DISPUTE_OPENED',
           role: 'SITTER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(`${n.title}${n.content}`).toContain('訂單已進入爭議處理');
         return { adminTasks: after.adminTasks, task, notification: n };

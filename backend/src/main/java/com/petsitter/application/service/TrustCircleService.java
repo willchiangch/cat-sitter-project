@@ -3,6 +3,11 @@ package com.petsitter.application.service;
 import com.petsitter.application.dto.SitterSearchResultDto;
 import com.petsitter.application.dto.TrustRelationshipDto;
 import com.petsitter.application.exception.TrustCircleException;
+import com.petsitter.application.service.notify.NotificationCategories;
+import com.petsitter.application.service.notify.NotificationCommand;
+import com.petsitter.application.service.notify.NotificationParams;
+import com.petsitter.application.port.UserDisplayQuery;
+import com.petsitter.application.service.notify.NotificationService;
 import com.petsitter.domain.model.TrustRelationship;
 import com.petsitter.domain.model.User;
 import com.petsitter.domain.repository.TrustRelationshipRepository;
@@ -26,6 +31,7 @@ public class TrustCircleService {
     private final TrustRelationshipRepository trustRelationshipRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final UserDisplayQuery userDisplayQuery;
 
     @Transactional(readOnly = true)
     public SitterSearchResultDto searchSitter(UUID excludingSelfId, String query) {
@@ -76,10 +82,10 @@ public class TrustCircleService {
         trustRelationshipRepository.save(TrustRelationship.builder()
                 .requester(requester).target(target).status("PENDING").build());
 
-        notificationService.createNotification(
-                targetId, "信任圈邀請",
-                requester.getFullName() + " 邀請您加入信任圈",
-                "REFERRAL", null, "SITTER");
+        // SD-NOTIFY §13.6 M-3（CQ-5）：過渡範本 TRUST_CIRCLE_INVITED，對象 = 邀請人保母
+        notificationService.enqueue(new NotificationCommand(targetId, "SITTER", requesterId, "TRUST_CIRCLE_INVITED",
+                NotificationCategories.REFERRAL, false, null, "/sitter/trust-circle",
+                NotificationParams.of("requesterName", sitterName(requesterId))));
     }
 
     @Transactional
@@ -98,14 +104,18 @@ public class TrustCircleService {
         if (accept) {
             relationship.setStatus("ACCEPTED");
             trustRelationshipRepository.save(relationship);
-            notificationService.createNotification(
-                    relationship.getRequester().getId(), "信任圈邀請已同意",
-                    relationship.getTarget().getFullName() + " 同意加入您的信任圈",
-                    "REFERRAL", null, "SITTER");
+            notificationService.enqueue(new NotificationCommand(relationship.getRequester().getId(), "SITTER",
+                    relationship.getTarget().getId(), "TRUST_CIRCLE_ACCEPTED", NotificationCategories.REFERRAL, false, null,
+                    "/sitter/trust-circle", NotificationParams.of("targetName", sitterName(relationship.getTarget().getId()))));
         } else {
             relationship.setDeleted(true);
             trustRelationshipRepository.save(relationship);
         }
+    }
+
+    /** 通知中的保母名稱一律 SD-SUPPLY DN-1（{@code sitterDisplayNames}）；查無 → null，範本退回「保母」。 */
+    private String sitterName(UUID sitterId) {
+        return userDisplayQuery.sitterDisplayNames(java.util.Set.of(sitterId)).get(sitterId);
     }
 
     @Transactional

@@ -187,7 +187,7 @@ public class VisitCommandServiceImpl implements VisitCommandService {
         visitRepository.flush();
         Map<UUID, String> titles = planTitles(order.orderId());
         notifier.zombieClosed(order, closed.stream().map(v -> new FulfillNotifier.NamedVisit(v.getId(),
-                v.getServiceDate().toString(), nameResolver.name(v, titles))).toList());
+                v.getServiceDate(), nameResolver.name(v, titles))).toList());
         return closed.stream().map(Visit::getId).toList();
     }
 

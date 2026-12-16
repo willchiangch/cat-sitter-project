@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useRole, type Role } from '../contexts/useRole';
+import { useUnreadCountQuery } from '../hooks/useNotifications';
+import { notificationsHomeOf } from '../components/notifications/notificationRoutes';
 
 // 測試用的 Mock Sitter / Owner / Visit / Order UUID，僅供這個 demo 導覽頁快速連結範例資料
 const mockParams = {
@@ -156,17 +158,31 @@ const mainEntries: DemoEntry[] = [
   },
   {
     key: 'notifications',
-    label: '進入通知中心 (共用)',
-    roles: allRoles,
-    to: '/notifications',
+    label: '進入通知中心 (保母端)',
+    roles: ['sitter'],
+    to: notificationsHomeOf('sitter'),
+    testId: 'btn-go-notifications'
+  },
+  {
+    key: 'owner-notifications',
+    label: '進入通知中心 (飼主端)',
+    roles: ['client'],
+    to: notificationsHomeOf('client'),
     testId: 'btn-go-notifications'
   },
   {
     key: 'preferences',
-    label: '進入通知偏好 (共用)',
-    roles: allRoles,
+    label: '進入通知偏好 (保母/飼主)',
+    roles: ['sitter', 'client'],
     to: '/preferences',
     testId: 'btn-go-preferences'
+  },
+  {
+    key: 'account-settings',
+    label: '進入帳號設定 (共用)',
+    roles: allRoles,
+    to: '/account-settings',
+    testId: 'btn-go-account-settings'
   }
 ];
 
@@ -218,6 +234,9 @@ const quickEntries: DemoEntry[] = [
 function DemoHome() {
   const { currentRole, setRole } = useRole();
   const navigate = useNavigate();
+  // 另一角色有未讀 → 切換入口顯示圓點（SD-NOTIFY §9.3、PRD-014 AC-2.6）；ADMIN 不呼叫 NA4
+  const { data: unread } = useUnreadCountQuery(currentRole);
+  const showOtherRoleDot = currentRole !== 'admin' && unread?.otherRoleHasUnread === true;
   // 正式登入 (authMode=manual) 時切換失敗（例如非管理員切管理員）會丟錯，角色維持不變
   const switchTo = async (role: Role) => {
     try {
@@ -243,6 +262,23 @@ function DemoHome() {
           boxShadow: 'inset 0 0 0 1px var(--color-primary)'
         })
   });
+  // 圓點掛在「切換到另一角色」的那顆按鈕上（保母 → 切換為飼主 `btn-role-toggle`；飼主 → 切換為保母）
+  const otherRoleDot = (role: Role) =>
+    showOtherRoleDot && currentRole !== role ? (
+      <span
+        data-testid="btn-role-toggle-unread-dot"
+        aria-label="另一身分有未讀通知"
+        style={{
+          position: 'absolute',
+          top: '2px',
+          right: '2px',
+          width: '0.5rem',
+          height: '0.5rem',
+          borderRadius: '50%',
+          background: 'var(--color-error)'
+        }}
+      />
+    ) : null;
   const visibleMainEntries = mainEntries.filter((entry) => entry.roles.includes(currentRole));
   const visibleQuickEntries = quickEntries.filter((entry) => entry.roles.includes(currentRole));
 
@@ -283,18 +319,20 @@ function DemoHome() {
             data-testid="btn-role-switch-sitter"
             onClick={() => switchTo('sitter')}
             aria-pressed={currentRole === 'sitter'}
-            style={roleToggleStyle('sitter')}
+            style={{ ...roleToggleStyle('sitter'), position: 'relative' }}
           >
             切換為保母
+            {otherRoleDot('sitter')}
           </button>
           <button
             className="btn-primary"
             data-testid="btn-role-toggle"
             onClick={() => switchTo('client')}
             aria-pressed={currentRole === 'client'}
-            style={roleToggleStyle('client')}
+            style={{ ...roleToggleStyle('client'), position: 'relative' }}
           >
             切換為飼主
+            {otherRoleDot('client')}
           </button>
           <button
             className="btn-primary"

@@ -64,6 +64,25 @@ app:
   email:
     resend-api-key: ${RESEND_API_KEY:}
     from-address: ${EMAIL_FROM_ADDRESS:WhiskerWatch <onboarding@resend.dev>}
+    # SD-NOTIFY §8.1（決策 15）：RESEND = 實際呼叫（RESEND_API_KEY 必填，否則啟動失敗）；LOG = 只記遮蔽後收件者與主旨。prod 寫死 RESEND
+    mode: ${APP_EMAIL_MODE:LOG}
+  notify:
+    # SD-NOTIFY §8.2（皆可由環境變數覆寫）
+    email:
+      max-attempts: ${APP_NOTIFY_EMAIL_MAX_ATTEMPTS:5}
+      backoff-base: ${APP_NOTIFY_EMAIL_BACKOFF_BASE:PT1M}
+      min-interval: ${APP_NOTIFY_EMAIL_MIN_INTERVAL:PT0.6S}
+      retry-after-cap: ${APP_NOTIFY_EMAIL_RETRY_AFTER_CAP:PT1H}
+      stop-on-429: ${APP_NOTIFY_EMAIL_STOP_ON_429:true}
+      claim-chunk: ${APP_NOTIFY_EMAIL_CLAIM_CHUNK:10}
+      claim-lease: ${APP_NOTIFY_EMAIL_CLAIM_LEASE:PT2M}
+      request-timeout: ${APP_NOTIFY_EMAIL_REQUEST_TIMEOUT:PT10S}
+      connect-timeout: ${APP_NOTIFY_EMAIL_CONNECT_TIMEOUT:PT5S}
+    cron:
+      time-budget: ${APP_NOTIFY_CRON_TIME_BUDGET:PT50S}
+    retention-days: ${APP_NOTIFY_RETENTION_DAYS:90}
+    cleanup:
+      batch-size: ${APP_NOTIFY_CLEANUP_BATCH_SIZE:1000}
   order:
     # SD-ORDER §8.2（NFR-003 CQ-43、PRD-005 BR-26）：同一飼主對同一保母同時 PENDING 的訂單上限
     owner-pending-per-sitter-max: ${APP_ORDER_OWNER_PENDING_PER_SITTER_MAX:3}

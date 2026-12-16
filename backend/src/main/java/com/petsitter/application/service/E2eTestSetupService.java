@@ -42,6 +42,7 @@ public class E2eTestSetupService {
     private final JsonMapper jsonMapper;
     private final com.petsitter.application.service.trust.KycTestSupport kycTestSupport;
     private final com.petsitter.application.service.supply.PublicProfileTestSupport publicProfileTestSupport;
+    private final com.petsitter.application.service.notify.NotificationTestSupport notificationTestSupport;
 
     public static UUID keyId(UUID userId, String kind, String key) {
         return UUID.nameUUIDFromBytes((userId + ":" + kind + ":" + key).getBytes(StandardCharsets.UTF_8));
@@ -273,14 +274,9 @@ public class E2eTestSetupService {
                 UUID.randomUUID(), sitter, type, scope, planId, target);
     }
 
+    /** SD-NOTIFY §6.6 / §13.6 M-10：五類皆可寫；ACCOUNT_AUTH=false 或未知類別 → 400 field=emailPreferences.{類別}、整筆 rollback。 */
     private void emailPreferences(UUID uid, Map<String, Boolean> prefs) {
-        if (prefs == null) {
-            return;
-        }
-        prefs.forEach((category, enabled) -> jdbc.update("""
-                INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, ?, true, ?)
-                ON CONFLICT (user_id, category) DO UPDATE SET enable_email = EXCLUDED.enable_email, is_deleted = false
-                """, UUID.randomUUID(), uid, category, enabled));
+        notificationTestSupport.setEmailPreferences(uid, prefs);
     }
 
     @Transactional

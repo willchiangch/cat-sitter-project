@@ -177,7 +177,8 @@ public class PaymentSubmissionService {
                 OrderLogWriter.transition("PAYMENT", payment.getId(), PaymentStatus.UNPAID, PaymentStatus.SUBMITTED),
                 OrderLogWriter.transition("SUBMISSION", submission.getId(), null, SubmissionStatus.SUBMITTED)));
         orderLogWriter.write(locked, "PAYMENT_PROOF_SUBMITTED", new Actor(role, actor.userId()), payload);
-        Map<String, Object> params = Map.of("amount", payment.getAmount(), "paymentId", payment.getId().toString());
+        com.petsitter.application.service.notify.NotificationParams params = com.petsitter.application.service.notify.NotificationParams.of("amount", com.petsitter.application.service.notify.NotificationParams.money(payment.getAmount()),
+                "proofLabel", OrderNotifier.proofLabel(payment.getPurpose()));
         if (OrderCommandSupport.payee(payment) == ActorRole.SITTER) {
             notifier.sitter(order, "PAYMENT_PROOF_SUBMITTED", false, params);
         } else {

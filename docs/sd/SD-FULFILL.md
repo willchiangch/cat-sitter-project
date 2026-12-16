@@ -920,7 +920,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 - **不寫**：檢核項帶入與編輯（PRD-028 BR-11）、日誌暫存（PRD-022 BR-19）、讀取、上傳槽位建立 / 失敗 / 逾期、排程重驗略過者。
 - 殭屍關閉的 `VISITS_CLOSED_BY_SYSTEM` 由 SD-ORDER C7 寫。
 
-### 7.2 通知（`NotificationService.enqueue()`；類型代碼由本 SD 定義，範本由 SD-NOTIFY 管理）
+### 7.2 通知（`NotificationService.enqueue()`；類型代碼由本 SD 定義，範本見 SD-NOTIFY §7.3 第 2 組）
 
 管道：**站內一律寫入；Email 依收件人 PRD-014「訂單事務」（`ORDER_AFFAIR`）偏好**；全部 `mandatory=false`（皆非 baseline CQ-73 不可關閉類別）。冪等回放、排程重跑、被略過者不產生通知。本 SD 不使用 `SERVICE_RECORD` 類別。
 
@@ -931,10 +931,11 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 | FC1 | `VISIT_AUTO_COMPLETED` | SITTER（每行程一則；PRD-008 §4.4 文案為單一行程、未要求合併，故不同於殭屍關閉的合併） | 「{YYYY-MM-DD} {名稱} 開始後超過 24 小時未結束，系統已自動結束。請於 {completed_at + 24h，YYYY-MM-DD HH:mm} 前送出照護日誌」 | `/sitter/orders/{orderId}/visits/{visitId}` |
 | F15 | `CARE_LOG_SUBMITTED` | OWNER | 「{行程日期} {名稱} 的照護日誌已由保母回報，快來看看毛孩的近況吧！」（PRD-022 BR-17） | `/orders/{orderId}/visits/{visitId}/care-log` |
 
-- 範本參數：`orderId`、`visitId`（或 `visits[]` 的 `serviceDate` + `name`）、`careLogDeadlineAt`。通知不含媒體網址。
-- 測試帳號收件者：SD-NOTIFY C11 對 `@e2e-journey.test` 收件者不寄信，Email 投遞狀態標 `SUPPRESSED_TEST`（SD-ORDER 定義）。站內通知照常寫入。因此 E2E 對本 SD 四種通知只斷言站內通知內容，以及「依偏好應寄者 = `SUPPRESSED_TEST`、偏好關閉者 = 無投遞」；實際寄送與 Resend 行為由整合測試（非測試網域收件者）與 SD-NOTIFY 測試覆蓋。
+- 呼叫方式（2026-12-15 回寫，SD-NOTIFY §13.4 U-1，`FulfillNotifier` 已照改）：`NotificationCommand` 依 SD-NOTIFY §2.4.1，`subjectUserId` = 收件者的訂單另一方（SITTER 收件 → `ownerId`、OWNER 收件 → `sitterId`），`category = ORDER_AFFAIR`，`relatedOrderId = orderId`。
+- 範本參數（型別值，由 SD-NOTIFY 格式化）：`serviceDate`（`LocalDate`）、`name`；FC1 另帶 `careLogDeadlineAt`（`OffsetDateTime`）；殭屍關閉帶 `visits`（`List<NotificationParams>`，每項 `serviceDate` + `name`）。不傳範本未引用的 `orderId` / `visitId`（只出現在連結）。通知不含媒體網址。
+- 測試帳號收件者：SD-NOTIFY C11 對 `@e2e-journey.test` 收件者不寄信，Email 投遞狀態標 `SUPPRESSED_TEST`（SD-ORDER 定義）。站內通知照常寫入。因此 E2E 對本 SD 四種通知只斷言站內通知內容，以及「依偏好應寄者 = `SUPPRESSED_TEST`、偏好關閉者的投遞狀態 = 不寄送（偏好）`SKIPPED_PREFERENCE`」（SD-NOTIFY §3.2，U-2）；實際寄送與 Resend 行為由整合測試（非測試網域收件者）與 SD-NOTIFY 測試覆蓋。
 - 開始 / 結束行程、檢核項、暫存、上傳、刪除、逾期一律不通知（PRD-008 BR-18、PRD-022 BR-17）。
-- 前端通知列表依類型代碼顯示上述四種標籤與深連結，需要 `GET /api/notifications` 回傳 `type`：過渡契約見 SD-GLOBAL-SPEC §4.4（使用者 2026-11-22 決定；SD-NOTIFY 撰寫時接手）。
+- 前端通知列表依類型代碼顯示上述四種標籤與深連結（使用者 2026-11-22 決定）：通知 API 與 `type` 欄位見 SD-NOTIFY §6（原 SD-GLOBAL-SPEC §4.4 過渡契約已於 2026-12-15 刪除）。
 
 ### 7.3 失敗處理
 
@@ -1031,7 +1032,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 | SD-ORDER（原作者同批修訂，已退回 In Review） | §2.4 已定義介面；`getOrderContexts`（CQ-1）；E2 `serverTime` / `completionHint`、E30 `serverMonth`（CQ-10）；§5.1.1 第 13 段刪除、C7 簽名、M26 補漏（CQ-3）；§10.3 / §10.4 測試支援（CQ-4） | 全部 |
 | SD-GLOBAL-SPEC（SD-ORDER 原作者改寫） | 冪等共用套件與 `@Idempotent`（CQ-2）；實體基底規則（CQ-13） | F3、F4、F9、F15、F16；全部 entity |
 | SD-SUPPLY（過渡） | `ServicePlanQuery.findDefaultTasks(Set<UUID>)`：在現有 `ServicePlanService` 上新增，回傳 `default_tasks`（JSONB 字串陣列，非字串 / null 元素略過），方案已刪除或 `active=false` 回空清單 | `createVisits` |
-| SD-NOTIFY | §7.2 四個類型代碼的範本；類別 `ORDER_AFFAIR`；既有 `SERVICE_RECORD` 偏好列去留由 SD-NOTIFY 決定 | §7.2 |
+| SD-NOTIFY | §7.2 四個類型代碼的範本（SD-NOTIFY §7.3 第 2 組）；類別 `ORDER_AFFAIR`；既有 `SERVICE_RECORD` 偏好列依 SD-NOTIFY §5.1.2（BR-26）處理（2026-12-15，U-2） | §7.2 |
 | SD-CARE（過渡） | `MediaRetentionServiceImpl`、`MediaPurgeBatchDeleter` 改呼叫 `CareLogMediaRetentionPort`；刪 GCS 改用 `deletePrivateObject(objectKey, generation)` | PRD-013 |
 
 #### 8.4.2 舊呼叫點改寫
@@ -1245,7 +1246,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 | CQ-6 | 字數單位：PRD-008（名稱 20）、PRD-022（日誌 1000、說明 100）、PRD-028（標題 50）未定義以何計字 | 一律 Unicode code point（PostgreSQL `char_length`、Java `codePointCount`、前端 `[...str].length` 三端一致；ZWJ emoji 等組合字計多個，屬可接受落差，寫入 TS-022 邊界案例）；名稱與檢核項標題先去前後空白再計，日誌文字與說明以原文計 | 已決定 2026-11-22（使用者採建議） |
 | CQ-7 | （改列 CQ-12） | — | 已移至 CQ-12 |
 | CQ-8 | 方案端（PRD-003）尚未定義預設任務的 20 項 / 50 字上限 | 依 PRD-028 CQ-7 截斷，不擋行程建立；PRD-003 改寫時方案端採同一上限 | 已決定 2026-11-22（使用者採建議） |
-| CQ-9 | 通知類型代碼與類別（SD-NOTIFY 尚未重建） | 採 §7.2 四個代碼，類別 `ORDER_AFFAIR`；本 SD 不使用 `SERVICE_RECORD`，`notification_preferences` 既有 `SERVICE_RECORD` 列的去留交 SD-NOTIFY | 已決定 2026-11-22（使用者採建議） |
+| CQ-9 | 通知類型代碼與類別（SD-NOTIFY 尚未重建） | 採 §7.2 四個代碼，類別 `ORDER_AFFAIR`；本 SD 不使用 `SERVICE_RECORD`，`notification_preferences` 既有 `SERVICE_RECORD` 列的去留交 SD-NOTIFY | 已決定 2026-11-22（使用者採建議）；`SERVICE_RECORD` 偏好列已由 SD-NOTIFY §5.1.2（BR-26）決定（2026-12-15，U-3） |
 | CQ-10 | 畫面需要伺服器時間的三處（結案提示 iii、「即將自動結案」、帳務預設月份） | SD-ORDER E2 新增 `serverTime` 與 `completionHint`（`MODIFICATION_IN_PROGRESS` / `VISITS_NOT_FINISHED` / `CARE_LOG_EXPIRED`（附 `autoCompleteAt`）/ `CARE_LOG_PENDING` / null，以注入 `Clock` 與 `allowedActions` 同次計算）；E30 新增 `serverMonth`；§9.2 改用這些，不讀 HTTP `Date` | 已決定 2026-11-22（使用者）；SD-ORDER E2 / E30 已新增 |
 | CQ-11 | 保母訂單詳情行程區塊在 `PENDING` / `PENDING_PAYMENT` / `CANCELLED` 是否顯示 | 保母任何狀態都顯示（報價前名稱用 `booking_plan_title`、`CANCELLED` 標已取消）；飼主仍依 PRD-009 BR-24；由主流程回寫 PRD-008 §4.6 步驟 3；回寫前 TS-008 不得斷言保母 `PENDING` 訂單的行程列 | 已決定 2026-11-22（使用者）：採建議；已回寫 PRD-008 §4.6 步驟 3 |
 | CQ-12 | 底部導覽範圍（原 CQ-7） | 本次只加「行程」入口；全站 `BottomNav` 寫進 SD-FRONTEND-SPEC 待辦（已寫入 §3），不在本 SD 實作 | 已決定 2026-11-22（使用者） |
@@ -1258,6 +1259,8 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.4 U-1 ~ U-3：§7.2 標題範本改引用 SD-NOTIFY §7.3、補 `NotificationCommand` 的 `subjectUserId` / `category` 與型別化參數（`serviceDate` `LocalDate`、`careLogDeadlineAt` `OffsetDateTime`、`visits` `List<NotificationParams>`，不傳 `orderId` / `visitId`）（U-1）；偏好關閉者改「`SKIPPED_PREFERENCE`」、§8.4 依賴表 `SERVICE_RECORD` 改引用 SD-NOTIFY §5.1.2（U-2）；§12 CQ-9 註記已由 SD-NOTIFY 決定（U-3） | SD-NOTIFY 同批文件回寫（實作審查 #2） |
+| 2026-12-15 | 引用更新（狀態維持 Approved）：§7.2 通知列表 `type` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）改引用 SD-NOTIFY §6 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-06 | 核准後小修（狀態維持 Approved）：§10.2 inspect `fulfill.visits[].serviceDate` 明定為 `YYYY-MM-DD` 字串（`FulfillTestInspectionQuery` 以 `to_char` 輸出），修正 Jackson 3 把 `java.sql.Date` 序列化成 ISO 時間戳的錯誤 | deploy run 47603389459 J2-05 失敗；使用者 2026-12-06 決定修正 |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：§6.3 F2 回應新增 `defaultName`（系統預設名稱，已自訂名稱時仍回傳），服務面板命名輸入框 placeholder 改用此欄（TS-008 V-79：已自訂時 placeholder 仍須為「貓咪到府 第 2 次」，原 F2 無此資料） | 使用者 2026-12-05 同意（V-79 SD 缺口） |
 | 2026-12-05 | 使用者同意之核准後修訂（狀態維持 Approved）：E2E 共用層回饋，文件對齊實作：§10.1 排程 `orderId` 指向非測試帳號訂單改為 404 | 使用者 2026-12-05 同意 |

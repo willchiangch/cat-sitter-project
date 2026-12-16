@@ -80,13 +80,17 @@ class InternalCronControllerTest {
     }
 
     @Test
-    @DisplayName("Notifications cleanup: 帶正確 Secret 應回傳 200 並包含 deletedCount")
+    @DisplayName("Notifications cleanup（SD-NOTIFY NC2）: 帶正確 Secret 應回傳 200，回應為排程共用格式 { job, processed, skipped, failed, startedAt, finishedAt }")
     void should_Return200WithDeletedCount_When_CorrectSecretHeader() throws Exception {
         mockMvc.perform(post("/api/internal/cron/notifications/cleanup")
                 .header("X-Internal-Secret", "local-secret-123"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.deletedCount").exists());
+                .andExpect(jsonPath("$.job").value("notifications/cleanup"))
+                .andExpect(jsonPath("$.processed").value(0))
+                .andExpect(jsonPath("$.skipped").value(0))
+                .andExpect(jsonPath("$.failed").value(0))
+                .andExpect(jsonPath("$.startedAt").exists())
+                .andExpect(jsonPath("$.finishedAt").exists());
     }
 
     @Test

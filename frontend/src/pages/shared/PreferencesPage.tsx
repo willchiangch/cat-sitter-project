@@ -1,191 +1,167 @@
-import React from 'react';
-import { useRole } from '../../contexts/useRole';
-import { usePreferencesQuery, useUpdatePreferenceMutation } from '../../hooks/useNotifications';
+import React, { useState } from 'react';
+import Button from '../../components/ui/Button';
+import { PAGE_PADDING } from '../../components/layout/pageLayout';
+import {
+  useNotificationPreferencesQuery,
+  useUpdateNotificationPreferenceMutation
+} from '../../hooks/useNotifications';
+import type {
+  EmailPreferenceCategory,
+  NotificationPreferenceItem
+} from '../../api/notificationApi';
+
+/**
+ * 通知偏好（SD-NOTIFY §9.1 `/preferences`；PRD-014 AC-3.1、3.2、3.4、3.6；BR-2、BR-18）。
+ * 只有兩類 Email 開關（帳號層級，不分角色）；站內通知一律寫入，不提供站內開關（PRD-014 G-4、G-10）。
+ * 切換即送出 NA8；失敗 → 開關回復原值並顯示「設定未儲存，請稍後再試」。
+ */
+const CATEGORY_META: Record<
+  EmailPreferenceCategory,
+  { label: string; testId: string; noteTestId: string; note: string }
+> = {
+  ORDER_AFFAIR: {
+    label: '訂單事務',
+    testId: 'preferences-toggle-order-affair-email',
+    noteTestId: 'preferences-order-affair-mandatory-note',
+    note: '關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email'
+  },
+  ACCOUNT_AUTH: {
+    label: '帳號與安全',
+    testId: 'preferences-toggle-account-auth-email',
+    noteTestId: 'preferences-account-auth-locked-note',
+    note: '帳號與安全通知無法關閉'
+  }
+};
+
+const PreferenceRow: React.FC<{
+  item: NotificationPreferenceItem;
+  checked: boolean;
+  saving: boolean;
+  onToggle: (category: EmailPreferenceCategory, next: boolean) => void;
+}> = ({ item, checked, saving, onToggle }) => {
+  const meta = CATEGORY_META[item.category];
+  const inputId = `pref-${item.category}`;
+  const disabled = !item.editable || saving;
+  return (
+    <section className="card-layered stack" style={{ padding: '1.25rem', border: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <label
+          htmlFor={inputId}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontWeight: 700,
+            color: 'var(--color-on-surface)',
+            overflowWrap: 'anywhere'
+          }}
+        >
+          {meta.label} Email 通知
+        </label>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          aria-checked={checked}
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onToggle(item.category, e.target.checked)}
+          data-testid={meta.testId}
+          style={{
+            flexShrink: 0,
+            width: '2.75rem',
+            height: '1.5rem',
+            margin: 0,
+            accentColor: 'var(--color-primary)',
+            cursor: disabled ? 'not-allowed' : 'pointer'
+          }}
+        />
+      </div>
+      <p className="muted" data-testid={meta.noteTestId} style={{ margin: 0, lineHeight: 1.5 }}>
+        {meta.note}
+      </p>
+    </section>
+  );
+};
 
 export const PreferencesPage: React.FC = () => {
-  const { currentRole } = useRole();
-  const { data: preferences, isLoading, isError } = usePreferencesQuery();
-  const updatePreferenceMutation = useUpdatePreferenceMutation();
+  const query = useNotificationPreferencesQuery();
+  const update = useUpdateNotificationPreferenceMutation();
+  // 送出中顯示目標值；失敗時清掉 → 回到伺服器值（原值）
+  const [pending, setPending] = useState<{
+    category: EmailPreferenceCategory;
+    value: boolean;
+  } | null>(null);
+  const [saveError, setSaveError] = useState(false);
 
-  const handleToggle = (category: string, enableInApp: boolean, enableEmail: boolean) => {
-    // 帳號認證為核心功能，禁止關閉，前端防呆
-    if (category === 'ACCOUNT_AUTH') return;
-
-    updatePreferenceMutation.mutate({
-      category,
-      enableInApp,
-      enableEmail
-    });
-  };
-
-  const getCategoryLabel = (category: string) => {
-    switch (category) {
-      case 'ORDER_AFFAIR':
-        return '訂單交易通知';
-      case 'ACCOUNT_AUTH':
-        return '帳號與認證安全通知';
-      case 'SUBSCRIPTION_MAINTENANCE':
-        return '系統維護與訂閱通知';
-      case 'SERVICE_RECORD':
-        return '照護日誌與媒體通知';
-      case 'REFERRAL':
-        return '信任圈與轉介通知';
-      default:
-        return category;
-    }
-  };
-
-  const getCategoryDesc = (category: string) => {
-    switch (category) {
-      case 'ORDER_AFFAIR':
-        return '包含訂單報價、付款確認、取消退款等與交易直接相關的通知。';
-      case 'ACCOUNT_AUTH':
-        return '包含密碼變更、登入安全性警告、實名認證 (KYC) 審核結果與停權警告等。';
-      case 'SUBSCRIPTION_MAINTENANCE':
-        return '包含平台系統維護公告、重要更新通知，及個人訂閱服務狀態。';
-      case 'SERVICE_RECORD':
-        return '包含保母 Check-in/Check-out、服務中文字日誌、照片或影片上傳更新。';
-      case 'REFERRAL':
-        return '包含信任圈邀請、轉介推薦與被推薦的通知。';
-      default:
-        return '';
-    }
+  const onToggle = (category: EmailPreferenceCategory, next: boolean) => {
+    if (update.isPending) return;
+    setSaveError(false);
+    setPending({ category, value: next });
+    update.mutate(
+      { category, enableEmail: next },
+      {
+        onError: () => setSaveError(true),
+        onSettled: () => setPending(null)
+      }
+    );
   };
 
   return (
-    <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      {/* 標題區 */}
+    <div style={{ padding: PAGE_PADDING }} className="stack" data-testid="preferences-page">
       <div>
-        <h2 style={{ margin: 0, fontSize: '1.75rem', color: 'var(--color-on-surface)' }}>
-          通知偏好設定
-        </h2>
-        <p
-          style={{
-            margin: '0.25rem 0 0 0',
-            fontSize: '0.875rem',
-            color: 'var(--color-on-surface-variant)'
-          }}
-        >
-          個人化配置您的訊息中心（In-App）與電子郵件（Email）通知開關。
+        <h2 style={{ margin: 0, color: 'var(--color-on-surface)' }}>通知偏好</h2>
+        <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+          以下設定只影響 Email 通知。
         </p>
       </div>
 
-      {isLoading ? (
+      {query.isPending ? (
         <div
-          style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-on-surface-variant)' }}
+          role="status"
+          className="muted"
+          data-testid="preferences-loading"
+          style={{ textAlign: 'center', padding: '2rem 0' }}
         >
-          載入偏好設定中...
+          載入中…
         </div>
-      ) : isError ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-error)' }}>
-          載入偏好設定失敗，請稍後再試。
+      ) : query.isError ? (
+        <div role="alert" data-testid="preferences-error" className="surface-block stack">
+          <p style={{ margin: 0, color: 'var(--color-error)', fontWeight: 600 }}>
+            載入失敗，請稍後再試
+          </p>
+          <div className="btn-row">
+            <Button
+              variant="secondary"
+              data-testid="preferences-btn-retry"
+              disabled={query.isFetching}
+              onClick={() => query.refetch()}
+            >
+              重試
+            </Button>
+          </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {preferences?.map((pref) => {
-            const isAccountAuth = pref.category === 'ACCOUNT_AUTH';
-
-            return (
-              <div
-                key={pref.category}
-                className="card-layered"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '1rem',
-                  padding: '1.5rem',
-                  border: isAccountAuth
-                    ? '1px dashed var(--color-primary)'
-                    : '1px solid var(--color-outline-variant)'
-                }}
-              >
-                {/* 說明區 */}
-                <div>
-                  <h4 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--color-on-surface)' }}>
-                    {getCategoryLabel(pref.category)}
-                  </h4>
-                  <p
-                    style={{
-                      margin: '0.25rem 0 0 0',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-on-surface-variant)',
-                      lineHeight: 1.4
-                    }}
-                  >
-                    {getCategoryDesc(pref.category)}
-                  </p>
-                </div>
-
-                {/* 切換開關區 */}
-                <div
-                  style={{ display: 'flex', gap: '2rem', marginTop: '0.5rem', flexWrap: 'wrap' }}
-                >
-                  {/* In-App 開關 */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <label style={{ fontSize: '0.9rem', color: 'var(--color-on-surface)' }}>
-                      站內訊息中心 (In-App)
-                    </label>
-                    <input
-                      type="checkbox"
-                      checked={pref.enableInApp}
-                      disabled={isAccountAuth || updatePreferenceMutation.isPending}
-                      onChange={(e) =>
-                        handleToggle(pref.category, e.target.checked, pref.enableEmail)
-                      }
-                      data-testid={`${currentRole}-preferences-toggle-${pref.category.toLowerCase()}-inapp`}
-                      style={{
-                        width: '40px',
-                        height: '20px',
-                        cursor: isAccountAuth ? 'not-allowed' : 'pointer'
-                      }}
-                    />
-                  </div>
-
-                  {/* Email 開關 */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <label style={{ fontSize: '0.9rem', color: 'var(--color-on-surface)' }}>
-                      電子郵件 (Email)
-                    </label>
-                    <input
-                      type="checkbox"
-                      checked={pref.enableEmail}
-                      disabled={isAccountAuth || updatePreferenceMutation.isPending}
-                      onChange={(e) =>
-                        handleToggle(pref.category, pref.enableInApp, e.target.checked)
-                      }
-                      data-testid={`${currentRole}-preferences-toggle-${pref.category.toLowerCase()}-email`}
-                      style={{
-                        width: '40px',
-                        height: '20px',
-                        cursor: isAccountAuth ? 'not-allowed' : 'pointer'
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* 帳號安全核心通知警語 */}
-                {isAccountAuth && (
-                  <div
-                    data-testid={`${currentRole}-preferences-tip-account-auth`}
-                    style={{
-                      fontSize: '0.75rem',
-                      color: 'var(--color-primary)',
-                      backgroundColor: 'var(--color-on-primary)',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      marginTop: '0.25rem',
-                      fontWeight: 600
-                    }}
-                  >
-                    💡 帳號安全與認證為系統核心功能，無法關閉，以確保您的個人與財產交易安全。
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <>
+          {saveError && (
+            <p role="alert" className="field-error" data-testid="preferences-save-error">
+              設定未儲存，請稍後再試
+            </p>
+          )}
+          {query.data.items
+            .filter((item) => item.category in CATEGORY_META)
+            .map((item) => (
+              <PreferenceRow
+                key={item.category}
+                item={item}
+                checked={pending?.category === item.category ? pending.value : item.enableEmail}
+                saving={update.isPending}
+                onToggle={onToggle}
+              />
+            ))}
+        </>
       )}
     </div>
   );
 };
+
 export default PreferencesPage;

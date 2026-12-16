@@ -212,8 +212,7 @@ public class QuoteService {
                 OrderLogWriter.transition("PAYMENT", payment.getId(), null, PaymentStatus.UNPAID)));
         orderLogWriter.write(locked, "ORDER_QUOTED", Actor.sitter(actor.userId()), payload);
         notifier.owner(order, reminderMerged ? "QUOTE_SENT_WITH_PAYMENT_REMINDER" : "QUOTE_SENT", reminderMerged,
-                Map.of("totalAmount", (int) total, "dueAt", dueAt.atZoneSameInstant(OrderClock.TAIPEI)
-                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))));
+                com.petsitter.application.service.notify.NotificationParams.of("totalAmount", com.petsitter.application.service.notify.NotificationParams.money((int) total), "dueAt", dueAt));
 
         OrderCommandResponses.Quote response = new OrderCommandResponses.Quote(order.getId(),
                 OrderStatus.PENDING_PAYMENT.name(), (int) base, surcharge, discount, (int) total, now,

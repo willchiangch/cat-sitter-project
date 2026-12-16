@@ -11,7 +11,7 @@ import java.util.UUID;
 @Repository
 public interface NotificationPreferenceRepository extends JpaRepository<NotificationPreference, UUID> {
 
-    Optional<NotificationPreference> findByUserIdAndCategoryAndIsDeletedFalse(UUID userId, String category);
+    Optional<NotificationPreference> findByUserIdAndCategory(UUID userId, String category);
 
-    List<NotificationPreference> findByUserIdAndIsDeletedFalse(UUID userId);
+    List<NotificationPreference> findByUserId(UUID userId);
 }

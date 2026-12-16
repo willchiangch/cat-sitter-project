@@ -108,7 +108,7 @@ public class VisitTimeoutCronService {
             payload.put("completedAt", com.petsitter.application.exception.FulfillException.ts(now));
             payload.put("transitions", List.of(OrderLogWriter.transition("VISIT", v.getId(), VisitStatus.IN_PROGRESS, VisitStatus.DONE)));
             orderLogWriter.write(locked, "VISIT_AUTO_COMPLETED", Actor.SYSTEM, payload);
-            notifier.autoCompleted(locked, new FulfillNotifier.NamedVisit(v.getId(), v.getServiceDate().toString(),
+            notifier.autoCompleted(locked, new FulfillNotifier.NamedVisit(v.getId(), v.getServiceDate(),
                     nameResolver.name(v, titles)), rules.careLogDeadline(v));
         }
         return true;

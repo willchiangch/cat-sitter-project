@@ -109,7 +109,7 @@ public class ModificationService {
                 putQuote(payload, m, ev.adjustmentAllowed());
                 payload.put("transitions", List.of(OrderLogWriter.transition("MODIFICATION", m.getId(), null, ModificationStatus.QUOTED)));
                 orderLogWriter.write(locked, "MODIFICATION_PROPOSED", Actor.sitter(actor.userId()), payload);
-                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_PROPOSED", Map.of());
+                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_PROPOSED", com.petsitter.application.service.notify.NotificationParams.empty());
                 resp = new ModificationResponses.Initiated(m.getId(), m.getStatus().name(), m.getInitiatedBy().name(),
                         m.getExpiresAt(), system, newTotal, net, newTotal - net);
             } else {
@@ -122,7 +122,7 @@ public class ModificationService {
                 payload.put("expiresAt", m.getExpiresAt().toString());
                 payload.put("transitions", List.of(OrderLogWriter.transition("MODIFICATION", m.getId(), null, ModificationStatus.REQUESTED)));
                 orderLogWriter.write(locked, "MODIFICATION_REQUESTED", Actor.owner(actor.userId()), payload);
-                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_REQUESTED", Map.of());
+                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_REQUESTED", com.petsitter.application.service.notify.NotificationParams.empty());
                 resp = new ModificationResponses.Initiated(m.getId(), m.getStatus().name(), m.getInitiatedBy().name(),
                         m.getExpiresAt(), null, null, null, null);
             }
@@ -193,7 +193,7 @@ public class ModificationService {
             payload.put("transitions", List.of(OrderLogWriter.transition("MODIFICATION", m.getId(),
                     ModificationStatus.REQUESTED, ModificationStatus.QUOTED)));
             orderLogWriter.write(locked, "MODIFICATION_QUOTED", Actor.sitter(actor.userId()), payload);
-            notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_QUOTED", Map.of());
+            notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_QUOTED", com.petsitter.application.service.notify.NotificationParams.empty());
             ModificationResponses.Quoted resp = new ModificationResponses.Quoted(m.getId(), m.getStatus().name(), system,
                     newTotal, net, newTotal - net, m.getExpiresAt());
             support.complete(claim, 200, resp);
@@ -236,9 +236,10 @@ public class ModificationService {
             payload.put("transitions", List.of(OrderLogWriter.transition("MODIFICATION", m.getId(), from, ModificationStatus.REJECTED)));
             orderLogWriter.write(locked, "MODIFICATION_REJECTED", new Actor(role, actor.userId()), payload);
             if (role == ActorRole.SITTER) {
-                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_REJECTED_BY_SITTER", Map.of("reason", reason));
+                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_REJECTED_BY_SITTER",
+                        com.petsitter.application.service.notify.NotificationParams.of("reason", reason));
             } else {
-                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_REJECTED_BY_OWNER", Map.of());
+                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_REJECTED_BY_OWNER", com.petsitter.application.service.notify.NotificationParams.empty());
             }
             ModificationResponses.Ended resp = new ModificationResponses.Ended(m.getId(), m.getStatus().name(), now);
             support.complete(claim, 200, resp);
@@ -277,7 +278,7 @@ public class ModificationService {
                     Map.of("modificationId", m.getId().toString(), "fromStatus", from.name(),
                             "transitions", List.of(OrderLogWriter.transition("MODIFICATION", m.getId(), from, ModificationStatus.WITHDRAWN))));
             notifier.modification(o, role == ActorRole.OWNER ? "SITTER" : "OWNER", m.getId(), "MODIFICATION_WITHDRAWN",
-                    Map.of("initiatedBy", role.name()));
+                    com.petsitter.application.service.notify.NotificationParams.of("initiatorLabel", role == ActorRole.OWNER ? "飼主" : "保母"));
             ModificationResponses.Ended resp = new ModificationResponses.Ended(m.getId(), m.getStatus().name(), now);
             support.complete(claim, 200, resp);
             return resp;
@@ -365,15 +366,15 @@ public class ModificationService {
             payload.put("transitions", transitions);
             orderLogWriter.write(locked, "MODIFICATION_ACCEPTED", Actor.owner(actor.userId()), payload);
             if (diff == 0) {
-                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_SETTLED", Map.of());
-                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_SETTLED", Map.of());
+                notifier.modification(o, "OWNER", m.getId(), "MODIFICATION_SETTLED", com.petsitter.application.service.notify.NotificationParams.empty());
+                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_SETTLED", com.petsitter.application.service.notify.NotificationParams.empty());
             } else if (diff > 0) {
-                String due = payment.getDueAt().atZoneSameInstant(OrderClock.TAIPEI)
-                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
-                notifier.modification(o, "OWNER", m.getId(), "SUPPLEMENT_REQUIRED", Map.of("amount", diff, "dueAt", due));
-                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_ACCEPTED_SUPPLEMENT", Map.of("amount", diff));
+                com.petsitter.application.service.notify.NotificationParams supplement = com.petsitter.application.service.notify.NotificationParams.of("amount", com.petsitter.application.service.notify.NotificationParams.money(diff), "dueAt", payment.getDueAt());
+                notifier.modification(o, "OWNER", m.getId(), "SUPPLEMENT_REQUIRED", supplement);
+                notifier.modification(o, "SITTER", m.getId(), "MODIFICATION_ACCEPTED_SUPPLEMENT", supplement);
             } else {
-                notifier.modification(o, "SITTER", m.getId(), "REFUND_REQUIRED", Map.of("amount", -diff));
+                notifier.modification(o, "SITTER", m.getId(), "REFUND_REQUIRED",
+                        com.petsitter.application.service.notify.NotificationParams.of("amount", com.petsitter.application.service.notify.NotificationParams.money(-diff)));
             }
             ModificationResponses.PaymentRef pref = payment == null ? null : new ModificationResponses.PaymentRef(payment.getId(),
                     payment.getDirection().name(), payment.getPurpose().name(), payment.getAmount(), payment.getStatus().name(),

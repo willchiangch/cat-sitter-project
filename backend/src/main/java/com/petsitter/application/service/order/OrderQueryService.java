@@ -205,12 +205,12 @@ public class OrderQueryService {
         Set<UUID> ids = new HashSet<>(orderIds);
         for (Order o : orderRepository.findAllById(ids)) {
             orderSnapshotRepository.findByOrderId(o.getId()).ifPresent(s -> out.put(o.getId(),
-                    new MediaExpiryView(o.getId(), o.getOwnerId(), o.getCompletedAt(), s.getMediaRetentionDays())));
+                    new MediaExpiryView(o.getId(), o.getOwnerId(), o.getSitterId(), o.getCompletedAt(), s.getMediaRetentionDays())));
         }
         return out;
     }
 
-    public record MediaExpiryView(UUID orderId, UUID ownerId, OffsetDateTime completedAt, int mediaRetentionDays) {
+    public record MediaExpiryView(UUID orderId, UUID ownerId, UUID sitterId, OffsetDateTime completedAt, int mediaRetentionDays) {
     }
 
     /** ORDER_REJECTED 的 log（PRD-010 轉介前置條件）。 */

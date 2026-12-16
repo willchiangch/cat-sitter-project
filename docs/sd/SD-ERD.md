@@ -53,6 +53,12 @@ erDiagram
     
     USER ||--o{ AUDIT_LOG : "triggers"
     SITTER ||--o| SUBSCRIPTION : "has_plan"
+
+    USER ||--o{ NOTIFICATION : "recipient"
+    USER |o--o{ NOTIFICATION : "subject"
+    NOTIFICATION_TEMPLATE ||..o{ NOTIFICATION : "type (no FK)"
+    ORDER |o..o{ NOTIFICATION : "related_order (no FK)"
+    USER ||--o{ NOTIFICATION_PREFERENCE : "email_per_category"
 ```
 
 ## 2. 實體詳細設計 (Detailed Schema)
@@ -100,8 +106,8 @@ erDiagram
 - **SITTER**（`profiles` `type='SITTER'`；表歸 SD-IDENTITY）
   - **`internal_trust_score`**: INT (內部信用分，預設 100)
   - `bank_account_info`: JSONB (加密存儲)
-  - **已移除 / 遷出**（2026-12-10，SD-TRUST / SD-SUPPLY 核准）：`kyc_status`（舊值含 `PENDING`）遷入 `kyc_standings.kyc_status`（§2.7），`profiles.kyc_status` 與 `profiles.is_open`（接單開關，PRD-017 BR-22 / PRD-018 BR-18 移除）由 SD-TRUST 收縮遷移 `V20261207_30` 刪除；舊 JSONB `tags` / `service_areas` 敘述作廢，改為 `sitter_profile_tags` / `sitter_profile_service_areas`（§2.8）。
-  - **過渡欄位（待 SD-SUPPLY 收縮遷移 `V20261207_21` 刪除）**：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible` 與舊表 `sitter_tags`、`sitter_service_areas`；擴張遷移 `V20261207_20` 起新程式只讀寫 §2.8 新表。`profiles.version` 去留由 SD-IDENTITY 決定。
+  - **已移除 / 遷出**（2026-12-10，SD-TRUST / SD-SUPPLY 核准）：`kyc_status`（舊值含 `PENDING`）遷入 `kyc_standings.kyc_status`（§2.7），`profiles.kyc_status` 與 `profiles.is_open`（接單開關，PRD-017 BR-22 / PRD-018 BR-18 移除）由 SD-TRUST 收縮遷移 `V20261212_40`（原 `V20261207_30`，2026-12-12 依 SD-NOTIFY CQ-4 改號）刪除；舊 JSONB `tags` / `service_areas` 敘述作廢，改為 `sitter_profile_tags` / `sitter_profile_service_areas`（§2.8）。
+  - **過渡欄位（待 SD-SUPPLY 收縮遷移 `V20261212_30`（原 `V20261207_21`，2026-12-12 依 SD-NOTIFY CQ-4 改號）刪除）**：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible` 與舊表 `sitter_tags`、`sitter_service_areas`；擴張遷移 `V20261207_20` 起新程式只讀寫 §2.8 新表。`profiles.version` 去留由 SD-IDENTITY 決定。
 - **OWNER**
   - **`address`**: VARCHAR (飼主地址，供保母評估服務距離)
 - **SUBSCRIPTION**
@@ -166,10 +172,22 @@ erDiagram
 - **FORBIDDEN_KEYWORD**（`forbidden_keywords`，既有，schema 不變，改歸 SD-SUPPLY）：`keyword`（VARCHAR(50) UNIQUE）、`created_by`、`created_at`；正規化重複判斷在應用層
 - **FORBIDDEN_KEYWORD_AUDIT**（`forbidden_keyword_audits`，新，append-only）：`action`（`FORBIDDEN_KEYWORD_ADDED` / `FORBIDDEN_KEYWORD_DELETED`）、`keyword_id`（不設 FK，刪詞後保留）、`keyword`、`operator_user_id`（FK users）、`created_at`
 
+### 2.9 通知（SD-NOTIFY，Approved 2026-12-12；DDL 以 `SD-NOTIFY.md` §5 為準）
+- **NOTIFICATION**（`notifications`，既有，即 outbox，baseline §3.6）：每位收件者一則，只由 `NotificationService.enqueue()` 寫入
+  - `user_id`（收件者，FK users）、`role_target`（收件角色 `OWNER` / `SITTER`；contract 後加 CHECK，舊值 `ALL` / `CLIENT` 由遷移回填為 `OWNER`）、`subject_user_id`（**新**，對象使用者，FK users，NULL = 平台通知；PRD-014 BR-12 / BR-13）
+  - `type`（類型代碼，contract 後 NOT NULL）、`category`（`ORDER_AFFAIR` / `ACCOUNT_AUTH` / `SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` / `REFERRAL`）、`mandatory`、`related_order_id`（可空，不設 FK；有值時 `subject_user_id` 必填）、`title`、`content`、`link_url`（站內路徑，contract 後 NOT NULL）
+  - 站內已讀：`is_read`、`read_at`（`is_read = true` 恆有 `read_at`）
+  - Email 投遞：`email_status`（`PENDING` / `SENT` / `SKIPPED_PREFERENCE` / `SKIPPED_ACCOUNT_CLOSED`（新）/ `FAILED` / `SUPPRESSED_TEST`；`NOT_APPLICABLE` 於 contract 移除）、`email_attempts`（0–5）、`email_next_attempt_at`、`email_last_error`、`email_claim_token` / `email_claimed_until`（**新**，排程搶單租約）
+  - `created_at`；contract 刪除 `is_deleted`、`version`、`created_by`、`updated_by`、`updated_at`（不用 `@Version`，更新一律條件式 UPDATE）；建立滿 90 天由排程物理刪除
+- **NOTIFICATION_TEMPLATE**（`notification_templates`，**新**，PRD-014 BR-8）：`type`（PK）、`category`、`mandatory`（`ACCOUNT_AUTH` 必為 true）、`title_template`、`content_template`、`lifecycle`（`ACTIVE` / `TRANSITIONAL`）、`source`、`created_at`、`updated_at`；Flyway 種子資料，MVP 無後台編輯
+- **NOTIFICATION_PREFERENCE**（`notification_preferences`，既有）：帳號 × 類別 × Email；`(user_id, category)` 唯一；`ACCOUNT_AUTH` 的 `enable_email` 恆為 true（CHECK）；無列 = 開啟。contract 刪除 `enable_in_app`（站內一律寫入）、`is_deleted`、`version`、`created_by`、`updated_by`
+
 ---
 
 ## 3. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-15 | §2.9 移除 Draft 註記（SD-NOTIFY 已於 2026-12-12 核准） | SD-NOTIFY §13.9 |
+| 2026-12-12 | §2.3 SD-TRUST / SD-SUPPLY contract 版號改為 `V20261212_40` / `V20261212_30`（依 SD-NOTIFY CQ-4，使用者 2026-12-12 決定）；依 SD-NOTIFY（Draft）同步：§1 關聯圖加 `NOTIFICATION`、`NOTIFICATION_TEMPLATE`、`NOTIFICATION_PREFERENCE`；新增 §2.9（`notifications` 新欄 `subject_user_id`、搶單租約、`SKIPPED_ACCOUNT_CLOSED`；新表 `notification_templates`；偏好只剩 Email）。SD-NOTIFY 核准前為草案 | SD-NOTIFY 撰寫（PRD-014 Approved 2026-12-12） |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§1 關聯圖加 KYC 與公開檔案實體；§2.3 移除 `SITTER.kyc_status`（舊值含 `PENDING`）、`tags` / `service_areas` JSONB 敘述，註明 `profiles.kyc_status`、`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，`profiles` 公開檔案過渡欄位與舊表待 SD-SUPPLY 收縮遷移刪除；新增 §2.7 `kyc_standings`、`kyc_records` 新欄位、`kyc_audit_logs`；新增 §2.8 `sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`、`forbidden_keyword_audits` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-ERD 列、SD-SUPPLY R-6） |

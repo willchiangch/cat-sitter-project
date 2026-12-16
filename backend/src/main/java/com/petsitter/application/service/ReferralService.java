@@ -3,12 +3,17 @@ package com.petsitter.application.service;
 import com.petsitter.application.dto.CreateReferralRequest;
 import com.petsitter.application.dto.ReferralCandidateDto;
 import com.petsitter.application.exception.TrustCircleException;
+import com.petsitter.application.service.notify.NotificationCategories;
+import com.petsitter.application.service.notify.NotificationCommand;
+import com.petsitter.application.service.notify.NotificationParams;
+import com.petsitter.application.service.notify.NotificationService;
 import com.petsitter.domain.model.ReferralLog;
 import com.petsitter.domain.model.TrustRelationship;
 import com.petsitter.domain.model.User;
 import com.petsitter.application.exception.OrderException;
 import com.petsitter.application.service.order.OrderQueryService;
 import com.petsitter.application.port.PublicProfileQuery;
+import com.petsitter.application.port.UserDisplayQuery;
 import com.petsitter.application.port.SitterStandingQuery;
 import com.petsitter.application.port.SubscriptionQuery;
 import com.petsitter.domain.repository.ReferralLogRepository;
@@ -20,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -39,6 +45,7 @@ public class ReferralService {
     private final SubscriptionQuery subscriptionQuery;
     private final GatekeeperService gatekeeperService;
     private final NotificationService notificationService;
+    private final UserDisplayQuery userDisplayQuery;
 
     /**
      * SD-SUPPLY §2.5 過渡改寫：{@code available} = {@code findVisibleIds} 含該保母 且 {@code kycPassed()} 且 {@code !suspended}
@@ -114,6 +121,9 @@ public class ReferralService {
                 .filter(u -> "OWNER".equals(u.getRole()) && !u.isDeleted())
                 .orElseThrow(() -> new TrustCircleException(HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到飼主資料"));
 
+        // 通知中的保母名稱一律 SD-SUPPLY DN-1（sitterDisplayNames）；查無 → null，範本退回「保母」。
+        // 推薦人 + 被推薦保母一次批次查；清單長度未設上限，依 PublicProfileQuery.MAX_BATCH 分批
+        Map<UUID, String> sitterNames = sitterNames(referringSitterId, request.getRecommendedSitterIds());
         for (UUID recommendedSitterId : request.getRecommendedSitterIds()) {
             TrustRelationship relationship = trustRelationshipRepository.findBetween(referringSitterId, recommendedSitterId)
                     .filter(r -> "ACCEPTED".equals(r.getStatus()))
@@ -135,18 +145,27 @@ public class ReferralService {
                     .message(request.getMessage())
                     .build());
 
-            // 對飼主：保母推薦通知 (AC-4 需完整呈現推薦語)
-            notificationService.createNotification(
-                    ownerId, "保母推薦",
-                    referringSitter.getFullName() + " 推薦保母 " + recommendedSitter.getFullName()
-                            + (request.getMessage() != null && !request.getMessage().isBlank() ? "：" + request.getMessage() : ""),
-                    "REFERRAL", "/booking/" + recommendedSitter.getId(), "CLIENT");
+            // SD-NOTIFY §13.6 M-4（CQ-5）：過渡範本，對象 = 推薦人保母。對飼主：保母推薦通知（AC-4 需完整呈現推薦語）
+            notificationService.enqueue(new NotificationCommand(ownerId, "OWNER", referringSitter.getId(), "REFERRAL_RECOMMENDED",
+                    NotificationCategories.REFERRAL, false, null, "/booking/" + recommendedSitter.getId(),
+                    NotificationParams.of("referrerName", sitterNames.get(referringSitterId), "recommendedName", sitterNames.get(recommendedSitter.getId()))
+                            .with("message", request.getMessage())));
 
             // 對被推薦保母：收到轉介通知
-            notificationService.createNotification(
-                    recommendedSitter.getId(), "收到轉介",
-                    referringSitter.getFullName() + " 將飼主 " + owner.getFullName() + " 轉介給您",
-                    "REFERRAL", null, "SITTER");
+            notificationService.enqueue(new NotificationCommand(recommendedSitter.getId(), "SITTER", referringSitter.getId(),
+                    "REFERRAL_RECEIVED", NotificationCategories.REFERRAL, false, null, "/sitter/trust-circle",
+                    NotificationParams.of("referrerName", sitterNames.get(referringSitterId), "ownerName", owner.getFullName())));
         }
+    }
+
+    private Map<UUID, String> sitterNames(UUID referringSitterId, List<UUID> recommended) {
+        List<UUID> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(recommended));
+        ids.add(referringSitterId);
+        Map<UUID, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i += PublicProfileQuery.MAX_BATCH) {
+            out.putAll(userDisplayQuery.sitterDisplayNames(
+                    new java.util.HashSet<>(ids.subList(i, Math.min(ids.size(), i + PublicProfileQuery.MAX_BATCH)))));
+        }
+        return out;
     }
 }

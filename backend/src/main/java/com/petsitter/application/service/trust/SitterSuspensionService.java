@@ -78,7 +78,7 @@ public class SitterSuspensionService {
             if (!owners.isEmpty()) {
                 String sitterName = userDisplayQuery.sitterDisplayNames(Set.of(sitterId)).get(sitterId);
                 for (UUID owner : owners) {
-                    notificationIds.add(notifier.suspendedOwner(owner, sitterName).toString());
+                    notificationIds.add(notifier.suspendedOwner(owner, sitterId, sitterName).toString());
                 }
             }
             Map<String, Object> payload = new LinkedHashMap<>();

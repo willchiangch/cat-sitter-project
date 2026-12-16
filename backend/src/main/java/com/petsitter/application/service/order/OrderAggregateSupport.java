@@ -69,7 +69,7 @@ public class OrderAggregateSupport {
         payload.put("initiatedBy", mod.getInitiatedBy().name());
         payload.put("transitions", transitions);
         orderLogWriter.write(locked, "ORDER_CANCELLED_BY_MODIFICATION", Actor.SYSTEM, payload);
-        notifier.both(order, "ORDER_CANCELLED_BY_MODIFICATION", false, Map.of());
+        notifier.both(order, "ORDER_CANCELLED_BY_MODIFICATION", false, com.petsitter.application.service.notify.NotificationParams.empty());
         return true;
     }
 

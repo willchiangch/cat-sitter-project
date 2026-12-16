@@ -60,6 +60,16 @@ public abstract class OrderIntegrationTestBase {
         POSTGRES.start();
     }
 
+    /** SD-NOTIFY §10.1：所有整合測試以 RESEND 模式打本機 Resend 替身（預設回 200），不連外。 */
+    protected static final testsupport.notify.FakeResendGateway RESEND = testsupport.notify.FakeResendGateway.instance();
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void resendProps(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("app.email.mode", () -> "RESEND");
+        registry.add("app.email.resend-api-key", () -> "fake-test-key");
+        registry.add("app.email.resend-endpoint", RESEND::endpoint);
+    }
+
     protected static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
     protected static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
 
@@ -91,6 +101,7 @@ public abstract class OrderIntegrationTestBase {
     @BeforeEach
     void baseSetUp() {
         clock.reset();
+        RESEND.reset();
         fx = new OrderFixtures(jdbc);
         sitter = fx.user("sitter-" + UUID.randomUUID() + "@test.com", "SITTER");
         fx.profile(sitter, "SITTER", "VERIFIED");

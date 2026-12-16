@@ -1336,7 +1336,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
         return {
           k6: body,
           audit: kt1.audits.at(-1),
-          n1: { id: note.id, title: note.title, linkUrl: note.linkUrl }
+          n1: { id: note.id, title: note.title, linkPath: note.linkPath }
         };
       }
     );
@@ -1345,8 +1345,9 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
       'KY-24 S-rj 在站內通知清單點該則通知：導向 /sitter/kyc、退件原因 = RR',
       sRjPage,
       async () => {
-        await sRjPage.goto('/notifications');
-        const item = sRjPage.getByTestId(`sitter-notifications-item-${rjNotice.n1.id}`);
+        // KYC 通知為平台通知（無對象），在通知中心第二層「平台通知」（SD-NOTIFY §9.1）
+        await sRjPage.goto('/sitter/notifications/platform');
+        const item = sRjPage.getByTestId(`notification-item-${rjNotice.n1.id}`);
         await expect(item).toBeVisible();
         await item.click();
         await expect(sRjPage).toHaveURL((u) => u.pathname === '/sitter/kyc');

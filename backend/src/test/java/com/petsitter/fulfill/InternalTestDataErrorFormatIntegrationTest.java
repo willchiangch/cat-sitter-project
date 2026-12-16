@@ -91,11 +91,11 @@ class InternalTestDataErrorFormatIntegrationTest extends FulfillIntegrationTestB
         td("sitter-setup", Map.of("userId", s.toString(), "questions", List.of(Map.of("text", "q"))))
                 .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("questions[0].key"));
         td("sitter-setup", Map.of("userId", s.toString(), "emailPreferences", Map.of("NOT_A_CATEGORY", true)))
-                .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("body"));
-        // ACCOUNT_AUTH 受 chk_pref_account_auth_locked 鎖定：關掉 → 400 field=body，整筆 rollback（plans 不寫入）
+                .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("emailPreferences.NOT_A_CATEGORY"));
+        // SD-NOTIFY §6.6：ACCOUNT_AUTH 不可關 → 400 field=emailPreferences.ACCOUNT_AUTH，整筆 rollback（plans 不寫入）
         td("sitter-setup", Map.of("userId", s.toString(), "plans", List.of(Map.of("key", "p1", "title", "餵食", "unitPrice", 500)),
                 "emailPreferences", Map.of("ORDER_AFFAIR", false, "ACCOUNT_AUTH", false)))
-                .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("body"));
+                .andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED")).andExpect(field("emailPreferences.ACCOUNT_AUTH"));
         td("sitter-setup", "{\"userId\":\"not-a-uuid\"}").andExpect(status().isBadRequest()).andExpect(std("VALIDATION_FAILED"));
         org.assertj.core.api.Assertions.assertThat(count("SELECT count(*) FROM service_plans WHERE sitter_id = ?", s)).isZero();
         org.assertj.core.api.Assertions.assertThat(count("SELECT count(*) FROM notification_preferences WHERE user_id = ?", s)).isZero();
