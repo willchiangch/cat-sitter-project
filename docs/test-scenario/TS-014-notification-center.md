@@ -268,7 +268,7 @@
 
 ### 2.5 模組（mock）：`notification-links.spec.ts`（整份重寫，前綴 `NL-`）
 
-> 一律 `mockDemoSession(page, role)` + `test.afterEach(assertNoUnmockedApi)`（SD-FRONTEND-SPEC §4.1）。mock 的 NA1 / NA2 / NA4 / NA5 須符合 SD-NOTIFY §6.3 回應格式；NA5 mock 有狀態（被呼叫後 NA2 重抓回 `isRead: true`）。導頁後的落地頁一併 mock 並在截圖前斷言業務內容。
+> 一律 `mockDemoSession(page, role)`（例外：NL-10(b) 要讓切換打 `POST /api/auth/switch-role`，seed 模式的 `setRole` 會改登種子帳號、不打該端點，所以改用 manual session：`mockSessionApis` + 未簽名 JWT，同 `manual-role-switch.spec.ts`） + `test.afterEach(assertNoUnmockedApi)`（SD-FRONTEND-SPEC §4.1）。mock 的 NA1 / NA2 / NA4 / NA5 須符合 SD-NOTIFY §6.3 回應格式；NA5 mock 有狀態（被呼叫後 NA2 重抓回 `isRead: true`）。導頁後的落地頁一併 mock 並在截圖前斷言業務內容。
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | 請求斷言 | 證據 |
 |------|----|------|------|---------|---------|------|
@@ -276,10 +276,10 @@
 | NL-02 | BR-17（舊路徑相容，SD-NOTIFY §9.2 (1)）；舊 TS-014 情境六迴歸 | owner | mock 三則：`/client/orders`、`/client/orders/{id}`、`/owner/orders/{id}`；逐一點擊 | 分別導 `/owner/orders`（列表空狀態）、`/owner/orders/{id}`（狀態徽章）、`/owner/orders/{id}` | 每則 NA5 1 次 | 截圖 ×3 |
 | NL-03 | EX-24（UI）；SD-NOTIFY §9.2 | sitter | mock NA5 回 404 `NOT_FOUND`；點一則 | 顯示「此通知已不存在」；不導向 | NA2（或 NA1）被重抓 1 次 | 截圖 + 請求紀錄 |
 | NL-04 | SD-NOTIFY §9.2（NA5 其他錯誤不導向） | sitter | mock NA5 回 500 `INTERNAL_ERROR`；點一則 | 顯示錯誤；URL 不變 | NA5 1 次 | 截圖 |
-| NL-05 | SD-NOTIFY §9.1 狀態 | sitter | NA1 延遲 → 回 500 → 點 `notification-groups-btn-retry` → 回空資料 | 依序 `notification-groups-loading`、`notification-groups-error`「載入失敗，請稍後再試」、`notification-groups-empty`「目前沒有通知」 | NA1 共 2 次 | 截圖 ×3 |
+| NL-05 | SD-NOTIFY §9.1 狀態 | sitter | NA1 延遲 → 回 500 → 點 `notification-groups-btn-retry` → 回空資料 | 依序 `notification-groups-loading`、`notification-groups-error`「載入失敗，請稍後再試」、`notification-groups-empty`「目前沒有通知」 | 初次載入的 NA1 含前端全域 5xx 自動重試（SD-FRONTEND-SPEC，非 NA4 不設 `retry: false`），次數不斷言；點 `notification-groups-btn-retry` 後 NA1 恰好再 1 次 | 截圖 ×3 |
 | NL-06 | SD-NOTIFY §9.1（舊路由、`subjectKey` 驗證） | owner、sitter、admin | owner 開 `/notifications`；sitter 開 `/notifications`；admin 開 `/notifications`；sitter 開 `/sitter/notifications/abc` | 分別導 `/owner/notifications`、`/sitter/notifications`、`/demo`、`/sitter/notifications` | admin 全程無 NA4 / NA1 請求 | 截圖 ×4 |
 | NL-07 | AC-2.6（徽章邊界 1 / 99 / 100）；BR-15 | sitter | mock NA4 `unreadCount` 分別 1、99、100，各 reload | `nav-bottom-notifications-badge` 分別「1」「99」「99+」 | — | 截圖 ×3 |
-| NL-08 | AC-1.8-情境 3（畫面）；SD-NOTIFY CQ-10 | sitter | mock NA1 兩群組：`subjectClosed: true`（無名稱）、`subjectClosed: false` 且無 `subjectDisplayName` | 名稱分別「已註銷使用者」「未命名使用者」 | — | 截圖 |
+| NL-08 | AC-1.8-情境 3（畫面）；SD-NOTIFY CQ-10 | sitter | mock NA1 兩群組：`subjectClosed: true`（無名稱）、`subjectClosed: false` 且無 `subjectDisplayName` | 名稱分別「已註銷使用者」「未命名使用者」（後者為前端防禦分支：SD-NOTIFY §6.3 2026-12-16 起後端對未註銷對象一定回名稱，查不到退「飼主」或「保母」，真後端造不出此資料） | — | 截圖 |
 | NL-09 | AC-2.3（第二層內容純文字、保留換行）；SD-NOTIFY §9.2 | sitter | mock 一則 `content` 含換行與 `xss-name` | `-content` 顯示兩行；item 內 `img` 數量 0 | — | 截圖 |
 | NL-10 | BR-25（NA4 失敗不提示；切換失敗視同取消，SD-NOTIFY §9.4） | sitter（雙角色） | (a) mock NA4 500，開 `/owner/orders/{id}`；(b) mock NA4 `otherRoleAvailable: true`、`POST /api/auth/switch-role` 回 500，開 `/owner/orders/{id}` 點確認 | (a) 無 `role-switch-prompt`，交由 `RequireRole`（現況導 `/demo`）；(b) 顯示錯誤，之後導 `/sitter/notifications` | (b) switch-role 1 次 | 截圖 ×2 |
 
@@ -463,6 +463,7 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-16 | NL-05 API 斷言改為「初次載入含全域自動重試不計次，點重試後恰好再 1 次」（使用者 2026-12-16 決定改 TS，不改產品重試行為）；§2.5 前言補 NL-10(b) 改用 manual session 的例外；NL-08 註明「未命名使用者」為防禦分支。狀態維持 Approved | /e2e-write 第一段回報 |
 | 2026-12-15 | RG-06、NF-12「切回保母」改點 `btn-role-switch-sitter`（`btn-role-toggle` 固定切飼主）；§0.4 與 NP-01 偏好入口改 `/demo` 的 `btn-go-preferences`（「我的」頁未定義）。狀態維持 Approved | SD-NOTIFY 前端實作回報（2026-12-15） |
 | 2026-12-15 | 狀態 Draft → Approved | 使用者核准 |
 | 2026-12-12 | **全文重寫**：依 Approved PRD-014（AC 24 條）與 Approved SD-NOTIFY 撰寫；旅程 `NF-` 21 列、`RG-` 8 列、`ND-` 9 列、`NP-` 11 列，mock `NL-` 10 列，共 59 步；新增 AC 追溯表（含 BR-25 四情境、AC-2.7 判定順序、AC-3.8 偏好轉換的覆蓋說明）、EX 對應、整合測試範圍（Resend 429 / 408 / 5xx / 409 / 其他 4xx、租約過期、並行搶單、節流、遷移皆僅 IT）、正式站安全守則（NC2 必帶 `?recipientUserId=`）、現有 E2E 改寫落點（SD-NOTIFY §10.4）；舊版情境一 ~ 六（404 隱藏存在性、`SUBSCRIPTION_MAINTENANCE` 預設關、站內偏好、無參數清理、`role=ALL`、平鋪連結）依 PRD-014 §9.1 G-1 ~ G-15 全數作廢，舊 bug 紀錄移入 §6。狀態 Draft | PRD-014、SD-NOTIFY 核准（使用者 2026-12-12） |

@@ -27,7 +27,7 @@
 | 記號 | 意義 |
 |------|------|
 | `[INS]` | `GET /api/internal/test-data/orders/{orderId}/inspect`（`X-Internal-Secret`）：`status`、`completionBasisAt`、`orderLogs[]`、`notifications[]`、`adminTasks[]`、`fulfill.visits / careLogs / media / checklistItems / uploads`。「log +n」= 操作前後該 `actionType` 列數差；「通知 +n」同理 |
-| `[NOTI]` | 通知文案斷言：以收件者帳號呼叫現行站內通知列表 API（SD-NOTIFY 未重建，沿用 TS-008 §1.1 的 `GET /api/notifications?role=…`）比對內容與連結；筆數、類型、Email 投遞以 `[INS]` 為準 |
+| `[NOTI]` | 通知文案斷言：以測試資料端點 NT1 `GET /api/internal/test-data/notifications?recipientUserId=&recipientRole=`（SD-NOTIFY §6.6）讀收件者通知，比對 `title` / `content` / `linkPath`；筆數、類型、Email 投遞以 `[INS]` 為準 |
 | `[EMAIL]` | `[INS] notifications[].emailStatus = SUPPRESSED_TEST`：收件者 Email 偏好為開、依偏好應寄，但 SD-NOTIFY C11 對 `@e2e-journey.test` 收件者不寄信（SD-ORDER §10.4 列舉、SD-FULFILL §7.2）。實際寄送與 Resend 行為不在 E2E 驗 |
 | `業務 log` | `[INS] orderLogs` 排除 `TEST_VISIT_FORCED`、`TEST_TIME_SHIFTED` 與第一個行程開始之前（建單、報價、付款階段）的列 |
 | `頁面送出` | 以 Playwright 監聽該頁實際發出的請求（`waitForRequest` / `waitForResponse`），斷言次數、標頭、body 與回應 |
@@ -111,7 +111,7 @@
 | J3-12 | 022 AC-3.2-2、AC-3.1-3；BR-16 | CL-28、CL-76、CL-22 | owner | 重新整理 `/owner/orders/{J}`；以 OWNER token 呼叫 F13 V1 | `owner-order-detail-visit-row-{V1}` 內無 `owner-order-detail-btn-view-log-{V1}` | F13 404 `NOT_FOUND`（草稿不給飼主）；[INS] 無 `CARE_LOG_SUBMITTED` 通知（暫存、上傳皆不通知） | 截圖 + API JSON |
 | J3-13 | 022 AC-1.4-2、AC-1.5-1（畫面）、AC-3.1-1；L3；BR-17、BR-19 | CL-18 | sitter | V1 面板點 `sitter-care-log-btn-submit` | 送出後面板無 `sitter-care-log-input-text`、`-btn-save`、`-btn-submit`、`-btn-upload`、`-btn-delete-media-*`；顯示文字「乾乾吃完一碗，已換貓砂」與照片 | 頁面送出 F15 恰 1 次（`Idempotency-Key` 記為 K3，body `{ text: "乾乾吃完一碗，已換貓砂" }`）→ 200 `{ careLogId, status: "SUBMITTED", submittedAt }`；[INS] `careLogs` V1 `SUBMITTED`；log +1 `CARE_LOG_SUBMITTED`（`visitId=V1`、`textLength=11`、`imageCount=1`、`videoCount=0`）；通知 +1 `CARE_LOG_SUBMITTED`（`recipientUserId=owner`、`recipientRole=OWNER`、`mandatory=false`、[EMAIL]） | 截圖 + API JSON |
 | J3-14 | 022 AC-3.5-1 | CL-19 | sitter | 以 K3 與相同 body 重送 F15 | — | 200，body 與 J3-13 完全相同；[INS] `CARE_LOG_SUBMITTED` log 與通知仍各 1 筆 | API JSON |
-| J3-15 | 022 AC-3.1-1；SD-FULFILL §7.2 | CL-18 | owner | [NOTI] 讀 `owner` 通知；開啟現行通知中心頁，點該則通知（元素以業務名稱描述，見 §5 #2） | 導向 `/orders/{J}/visits/{V1}/care-log`，`owner-care-log-view` 可見 | 通知內容「{D0} 到府餵食 第 1 次 的照護日誌已由保母回報，快來看看毛孩的近況吧！」、連結 `/orders/{J}/visits/{V1}/care-log` | 截圖 + API JSON |
+| J3-15 | 022 AC-3.1-1；SD-FULFILL §7.2 | CL-18 | owner | [NOTI] 讀 `owner` 通知；開 `/owner/notifications/{保母 userId}`（SD-NOTIFY §9.1 第二層），點 `notification-item-{id}` | 導向 `/orders/{J}/visits/{V1}/care-log`，`owner-care-log-view` 可見 | 通知內容「{D0} 到府餵食 第 1 次 的照護日誌已由保母回報，快來看看毛孩的近況吧！」、連結 `/orders/{J}/visits/{V1}/care-log` | 截圖 + API JSON |
 | J3-16 | 022 AC-3.2-1；008 BR-14（預設名稱「第 n 次」） | CL-75 | owner | 檢視日誌頁 | `owner-care-log-visit-name`「到府餵食 第 1 次」；文字「乾乾吃完一碗，已換貓砂」；1 張照片已載入（`naturalWidth > 0`）、說明「睡午覺」；送出時間 = TPE(submittedAt)；無任何編輯元素 | F13（OWNER）200：無 `status` / `editable` / `quota` 等保母欄位；`media[0].url` 含 `X-Goog-Expires=900` | 截圖 + API JSON |
 | J3-17 | 009 AC-1.8（`IN_PROGRESS`）、AC-1.2；008 AC-3.3（部分）；028 AC-2.3 | OC-03、OC-76、V-74、K-45 | owner | 回 `/owner/orders/{J}`，展開 V1、V2 | V1「已完工」、開始 / 結束時間 = TPE(startedAt) / TPE(completedAt)，有 `owner-order-detail-btn-view-log-{V1}`；V2「待執行」、無查看日誌；`owner-order-detail-visit-checklist-{V1}` 的 I1、I2 `data-checked=true`（打勾圖示）、I3 `data-checked=false`（時鐘圖示）；V2 3 項皆 `data-checked=false`；檢核項區無任何輸入框、按鈕、勾選框；提示仍為「所有行程完成且保母送出照護日誌後，即可確認結案」 | E2 `visits[V1].careLogSubmitted=true`、`completedAt` 同 J3-09；`completionHint.code=VISITS_NOT_FINISHED` | 截圖 + API JSON |
 | J3-18 | 008 AC-1.2-1；§4.6-3；BR-2 | V-13 | sitter | 開啟 `/sitter/orders/{J}`，點 `sitter-order-visit-label-{V2}`（文字「到府餵食 第 2 次」）；在面板點 `sitter-visit-panel-btn-start` | 點擊前：`sitter-order-visit-status-{V1}`「已完工」、`sitter-order-visit-status-{V2}`「待執行」、`sitter-order-visit-date-{V2}` = `D0`；點擊後 URL = `/sitter/orders/{J}/visits/{V2}`；「執行中」 | F3 200 `orderStatus=IN_PROGRESS`；[INS] log +1 `VISIT_STARTED`（`visitId=V2`、`operatorRole=SITTER`），`ORDER_STARTED` 仍只有 J3-04 那 1 列 | 截圖 + API JSON |
@@ -198,7 +198,7 @@
 | # | 項目 | 影響 | 建議 |
 |---|------|------|------|
 | 1 | 保母訂單詳情行程列 testid 沒有 `{visitId}` 後綴 | — | 已解決（2026-11-22 核准後修訂）：SD-FULFILL §9.1 改為 `sitter-order-visit-label-{visitId}` / `-date-{visitId}` / `-status-{visitId}`；J3-18 已改用 |
-| 2 | 站內通知中心的畫面路由與 testid 未定義（SD-NOTIFY 未重建），通知文案也不在 inspect 內 | J3-15 點通知以業務名稱描述；文案經現行 `GET /api/notifications?role=…`（同 TS-008 L-11） | SD-NOTIFY 重建時定義通知中心 testid 與列表 API，再回寫本 TS |
+| 2 | 站內通知中心的畫面路由與 testid 未定義（SD-NOTIFY 未重建），通知文案也不在 inspect 內 | J3-15 點通知以業務名稱描述；文案經現行 `GET /api/notifications?role=…`（同 TS-008 L-11） | 已解決（2026-12-16）：SD-NOTIFY §9.1 定義兩層頁面與 testid，本 TS J3-15 與 `[NOTI]` 已改寫 |
 | 3 | `DISPUTED` 時 E2 不回 `disputeWindowEndsAt`，以 E2 計算的 `SHIFT-WINDOW` 對 `DISPUTED` 訂單不可行 | — | 已解決（2026-11-22 協調者確認）：視窗一律以 inspect `completionBasisAt + 48h` 計算；本 TS §1.4 `SHIFT-WINDOW` 已如此定義（J3-37） |
 | 4 | Email 投遞狀態終值不確定 | — | 已解決（2026-11-22 核准後修訂）：SD-ORDER §10.4 `emailStatus` 新增 `SUPPRESSED_TEST`，測試帳號收件者依偏好應寄者為此值（SD-FULFILL §7.2）；`[EMAIL]` 收斂為 `SUPPRESSED_TEST` |
 | 5 | 「待處理」卡對已過殭屍期限、未關閉的行程顯示過去的關閉時間 | — | 已解決（2026-11-22 使用者決定 C）：改以 `sitter-dashboard-visit-deadline-passed-{visitId}` 顯示「已超過可開始期限，系統將自動關閉」，`DashboardCard` 新增 `zombieDeadlinePassed`（SD-FULFILL §9.1）；J3-50 已改 |
@@ -213,6 +213,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-16 | `[NOTI]` 改讀 NT1；J3-15 改開第二層 `/owner/notifications/{保母 userId}` 點 `notification-item-{id}`；§5 #2 標已解決。狀態不變 | SD-NOTIFY 實作（舊 `GET /api/notifications?role=` 已移除） |
 | 2026-12-06 | 核准後小修（狀態維持 Approved）：J3-36 F1 `careLog` 欄位對齊 SD-FULFILL F1（OWNER / ADMIN 含 `submitted`、`deadlineAt`，使用者 2026-11-22 決定） | 正式站 journey 回饋（deploy run 47631164352） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：自動化路徑檔名更正；J3-09 日誌期限文案改「請於 … 前送出」（決定 B）；`jpg500` 改由 spec 產生 | 使用者 2026-12-05 決定 |
 | 2026-11-22 | 核准後小修（狀態維持 Approved），使用者 2026-11-22 決定：F13 非當事人與不在可讀範圍的 ADMIN 不論日誌是否送出一律 404 `NOT_FOUND`；J3-E2 `ownerB` F13 改 404（E25 仍 403），J3-E5 `admin` F13 改 404（F1、E27 仍 403） | 使用者 2026-11-22 決定；PRD-022 AC-3.3 / AC-3.4、SD-FULFILL §6.3 F13 同步 |
