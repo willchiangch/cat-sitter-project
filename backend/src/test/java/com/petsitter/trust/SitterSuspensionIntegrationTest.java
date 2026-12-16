@@ -131,38 +131,27 @@ class SitterSuspensionIntegrationTest extends TrustIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-TRUST §2.4 / SD-NOTIFY §7.3 飼主停權通知顯示名稱（使用者 2026-12-16 決定）：PUBLIC 公開名稱 → 公開名稱；公開檔案隱藏、只有帳號本名、兩者皆空 →「您預約的保母」，標題 / 內文一律不含本名")
+    @DisplayName("SD-TRUST §2.4 飼主停權通知顯示名稱（真 UserDisplayQuery，DN-1）：只有公開名稱 → 公開名稱；只有帳號名稱 → 帳號名稱；兩者皆空 →「您預約的保母」")
     void ownerNotificationDisplayName() throws Exception {
-        UUID publicName = newSitter("VERIFIED");
-        jdbc.update("UPDATE users SET full_name = '本名丙' WHERE id = ?", publicName);
-        jdbc.update("INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, '公開丙', 'PUBLIC')",
-                UUID.randomUUID(), publicName);
-        UUID hidden = newSitter("VERIFIED");
-        jdbc.update("UPDATE users SET full_name = '帳號甲' WHERE id = ?", hidden);
+        UUID onlyPublic = newSitter("VERIFIED");
+        jdbc.update("UPDATE users SET full_name = '帳號甲' WHERE id = ?", onlyPublic);
         jdbc.update("INSERT INTO sitter_public_profiles (id, sitter_id, display_name, visibility) VALUES (?, ?, '公開甲', 'HIDDEN')",
-                UUID.randomUUID(), hidden);
+                UUID.randomUUID(), onlyPublic);
         UUID onlyAccount = newSitter("VERIFIED");
         jdbc.update("UPDATE users SET full_name = '  帳號乙 ' WHERE id = ?", onlyAccount);
         UUID neither = newSitter("VERIFIED");
         jdbc.update("UPDATE users SET full_name = '　 ' WHERE id = ?", neither);
-        UUID o0 = fx.user("o0-" + UUID.randomUUID() + "@test.com", "OWNER");
         UUID o1 = fx.user("o1-" + UUID.randomUUID() + "@test.com", "OWNER");
         UUID o2 = fx.user("o2-" + UUID.randomUUID() + "@test.com", "OWNER");
         UUID o3 = fx.user("o3-" + UUID.randomUUID() + "@test.com", "OWNER");
-        fx.order(o0, publicName, "PENDING");
-        fx.order(o1, hidden, "PENDING");
+        fx.order(o1, onlyPublic, "PENDING");
         fx.order(o2, onlyAccount, "CONFIRMED");
         fx.order(o3, neither, "PENDING");
-        for (UUID s : List.of(publicName, hidden, onlyAccount, neither)) {
-            suspend(s, Map.of("suspendReason", "r")).andExpect(status().isOk());
-        }
-        assertThat(ownerContent(o0)).startsWith("保母 公開丙 目前暫停接受新預約").doesNotContain("本名丙");
-        assertThat(ownerContent(o1)).startsWith("您預約的保母 目前暫停接受新預約").doesNotContain("帳號甲");
-        assertThat(ownerContent(o2)).startsWith("您預約的保母 目前暫停接受新預約").doesNotContain("帳號乙");
+        suspend(onlyPublic, Map.of("suspendReason", "r")).andExpect(status().isOk());
+        suspend(onlyAccount, Map.of("suspendReason", "r")).andExpect(status().isOk());
+        suspend(neither, Map.of("suspendReason", "r")).andExpect(status().isOk());
+        assertThat(ownerContent(o1)).startsWith("保母 公開甲 目前暫停接受新預約");
+        assertThat(ownerContent(o2)).startsWith("保母 帳號乙 目前暫停接受新預約");
         assertThat(ownerContent(o3)).startsWith("您預約的保母 目前暫停接受新預約");
-        for (UUID o : List.of(o0, o1, o2, o3)) {
-            assertThat(jdbc.queryForObject("SELECT title FROM notifications WHERE user_id = ? AND type = 'SITTER_SUSPENDED_OWNER'",
-                    String.class, o)).doesNotContain("本名丙", "帳號甲", "帳號乙");
-        }
     }
 }

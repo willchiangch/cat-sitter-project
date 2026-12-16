@@ -2,7 +2,7 @@ package com.petsitter.application.service.trust;
 
 import com.petsitter.application.exception.KycException;
 import com.petsitter.application.port.SitterAccountQuery;
-import com.petsitter.application.service.notify.SitterPublicNames;
+import com.petsitter.application.port.UserDisplayQuery;
 import com.petsitter.application.service.order.OrderQueryService;
 import com.petsitter.domain.model.trust.KycStanding;
 import com.petsitter.domain.model.trust.KycStatus;
@@ -31,7 +31,7 @@ public class SitterSuspensionService {
     private final SitterAccountQuery sitterAccountQuery;
     private final KycStandingLock standingLock;
     private final OrderQueryService orderQueryService;
-    private final SitterPublicNames sitterPublicNames;
+    private final UserDisplayQuery userDisplayQuery;
     private final KycNotifier notifier;
     private final KycAuditWriter auditWriter;
     private final KycSettings settings;
@@ -39,13 +39,13 @@ public class SitterSuspensionService {
     private final TransactionTemplate tx;
 
     public SitterSuspensionService(SitterAccountQuery sitterAccountQuery, KycStandingLock standingLock,
-                                   OrderQueryService orderQueryService, SitterPublicNames sitterPublicNames,
+                                   OrderQueryService orderQueryService, UserDisplayQuery userDisplayQuery,
                                    KycNotifier notifier, KycAuditWriter auditWriter, KycSettings settings, KycClock clock,
                                    PlatformTransactionManager transactionManager) {
         this.sitterAccountQuery = sitterAccountQuery;
         this.standingLock = standingLock;
         this.orderQueryService = orderQueryService;
-        this.sitterPublicNames = sitterPublicNames;
+        this.userDisplayQuery = userDisplayQuery;
         this.notifier = notifier;
         this.auditWriter = auditWriter;
         this.settings = settings;
@@ -76,7 +76,7 @@ public class SitterSuspensionService {
             notificationIds.add(notifier.suspended(sitterId, reason).toString());
             Set<UUID> owners = orderQueryService.findOwnerIdsWithUnfinishedOrders(sitterId);
             if (!owners.isEmpty()) {
-                String sitterName = sitterPublicNames.of(sitterId); // 只用公開名稱；null → 範本「您預約的保母」（使用者 2026-12-16 決定）
+                String sitterName = userDisplayQuery.sitterDisplayNames(Set.of(sitterId)).get(sitterId);
                 for (UUID owner : owners) {
                     notificationIds.add(notifier.suspendedOwner(owner, sitterId, sitterName).toString());
                 }

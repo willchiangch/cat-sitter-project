@@ -13,9 +13,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * SD-NOTIFY §7.3 通知標題 / 內文的保母名稱只用公開名稱（使用者 2026-12-16 決定）：過渡事件 {@code TRUST_CIRCLE_INVITED}、
- * {@code TRUST_CIRCLE_ACCEPTED}、{@code REFERRAL_RECOMMENDED}、{@code REFERRAL_RECEIVED} 經真 API 觸發，
- * 以 NA2（收件者 token）與 NT1（{@code X-Internal-Secret}）兩條路徑斷言 title / content 含公開名稱或退回字、不含保母本名。
+ * SD-NOTIFY §7.3 通知標題 / 內文的保母名稱依 SD-SUPPLY DN-1（{@code UserDisplayQuery.sitterDisplayNames}；使用者 2026-12-16 改決定）：
+ * 過渡事件 {@code TRUST_CIRCLE_INVITED}、{@code TRUST_CIRCLE_ACCEPTED}、{@code REFERRAL_RECOMMENDED}、{@code REFERRAL_RECEIVED}
+ * 經真 API 觸發，以 NA2（收件者 token）與 NT1（{@code X-Internal-Secret}）兩條路徑斷言 title / content。
  */
 @DisplayName("SD-NOTIFY NotificationSitterNameIntegrationTest")
 class NotificationSitterNameIntegrationTest extends NotifyIntegrationTestBase {
@@ -65,7 +65,7 @@ class NotificationSitterNameIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §7.3 TRUST_CIRCLE_INVITED / ACCEPTED：邀請人與同意人名稱為公開名稱，NA2 / NT1 不含本名")
+    @DisplayName("SD-NOTIFY §7.3 TRUST_CIRCLE_INVITED / ACCEPTED：邀請人與同意人名稱公開名稱優先於帳號顯示名稱（DN-1），NA2 / NT1 一致")
     void trustCircleUsesPublicNames() throws Exception {
         UUID a = sitterNamed("王美花", "小花姐姐", false);
         UUID b = sitterNamed("林大明", "大明哥", false);
@@ -76,23 +76,26 @@ class NotificationSitterNameIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §7.3 TRUST_CIRCLE_INVITED / ACCEPTED 退回：公開檔案隱藏或無公開名稱 →「保母」，不退回本名")
-    void trustCircleFallbackNeverRealName() throws Exception {
+    @DisplayName("SD-NOTIFY §7.3 TRUST_CIRCLE_INVITED / ACCEPTED 名稱依 DN-1：HIDDEN 公開名稱仍顯示；無公開名稱 → 帳號顯示名稱；兩者皆空 →「保母」")
+    void trustCircleFollowsDn1() throws Exception {
         UUID hidden = sitterNamed("張隱藏", "隱藏的名字", true);
-        UUID none = sitterNamed("李無名", null, false);
-        invite(hidden, none);
-        assertThat(texts(none, "SITTER", hidden, "TRUST_CIRCLE_INVITED")).contains("|保母邀請您加入信任圈")
-                .doesNotContain("張隱藏", "隱藏的名字");
-        accept(hidden, none);
-        assertThat(texts(hidden, "SITTER", none, "TRUST_CIRCLE_ACCEPTED")).contains("|保母同意加入您的信任圈").doesNotContain("李無名");
+        UUID accountOnly = sitterNamed("李無名", null, false);
+        UUID neither = sitterNamed("　 ", null, false);
+        invite(hidden, accountOnly);
+        assertThat(texts(accountOnly, "SITTER", hidden, "TRUST_CIRCLE_INVITED")).contains("|隱藏的名字 邀請您加入信任圈")
+                .doesNotContain("張隱藏");
+        accept(hidden, accountOnly);
+        assertThat(texts(hidden, "SITTER", accountOnly, "TRUST_CIRCLE_ACCEPTED")).contains("|李無名 同意加入您的信任圈");
+        invite(neither, hidden);
+        assertThat(texts(hidden, "SITTER", neither, "TRUST_CIRCLE_INVITED")).contains("|保母邀請您加入信任圈");
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §7.3 REFERRAL_RECOMMENDED / REFERRAL_RECEIVED：推薦人、被推薦保母為公開名稱或退回「保母」，飼主與被推薦保母看到的內容都不含保母本名")
-    void referralUsesPublicNames() throws Exception {
+    @DisplayName("SD-NOTIFY §7.3 REFERRAL_RECOMMENDED / REFERRAL_RECEIVED 名稱依 DN-1：推薦人公開名稱優先於帳號名稱；被推薦保母無公開名稱 → 帳號顯示名稱")
+    void referralFollowsDn1() throws Exception {
         UUID a = sitterNamed("王美花", "小花姐姐", false);
         UUID b = sitterNamed("林大明", "大明哥", false);
-        UUID h = sitterNamed("張隱藏", null, false);
+        UUID h = sitterNamed("張無公開", null, false);
         invite(a, b);
         accept(a, b);
         invite(h, a);
@@ -103,15 +106,14 @@ class NotificationSitterNameIntegrationTest extends NotifyIntegrationTestBase {
                 .andExpect(status().isOk());
 
         JsonNode na2 = body(mvc.perform(getAs("/api/notifications/groups/{s}/items", bearer(o, "OWNER"), a)).andExpect(status().isOk()));
-        String owner = na2.toString();
-        assertThat(owner).contains("小花姐姐 推薦保母 大明哥：很細心", "小花姐姐 推薦保母：很細心")
-                .doesNotContain("王美花", "林大明", "張隱藏");
+        assertThat(na2.toString()).contains("小花姐姐 推薦保母 大明哥：很細心", "小花姐姐 推薦保母 張無公開：很細心")
+                .doesNotContain("王美花", "林大明");
         JsonNode nt1 = body(mvc.perform(getAs("/api/internal/test-data/notifications?recipientUserId=" + o
                 + "&recipientRole=OWNER&type=REFERRAL_RECOMMENDED", null).header("X-Internal-Secret", SECRET)).andExpect(status().isOk()));
         assertThat(nt1.get("content")).hasSize(2);
-        assertThat(nt1.toString()).doesNotContain("王美花", "林大明", "張隱藏");
+        assertThat(nt1.toString()).contains("大明哥", "張無公開").doesNotContain("王美花", "林大明");
 
         assertThat(texts(b, "SITTER", a, "REFERRAL_RECEIVED")).contains("小花姐姐 將飼主 飼主小王 轉介給您").doesNotContain("王美花");
-        assertThat(texts(h, "SITTER", a, "REFERRAL_RECEIVED")).contains("小花姐姐 將飼主 飼主小王 轉介給您").doesNotContain("王美花");
+        assertThat(texts(h, "SITTER", a, "REFERRAL_RECEIVED")).contains("小花姐姐 將飼主 飼主小王 轉介給您");
     }
 }
