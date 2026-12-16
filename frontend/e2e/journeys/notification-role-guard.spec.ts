@@ -143,10 +143,10 @@ test.describe('TS-014 §2.2 路由守衛', { tag: '@journey' }, () => {
     const admin = await provision(request, runId, 'admin', ['ADMIN'], '管理員');
 
     let ugSitter = ugSitter0;
-    const ids = { ordG1: '', ordG2: '', ng1: '', ng2: '' };
+    const ids = { ordG1: '', ordG2: '', ng1: '', ng2: '', ng2b: '' };
 
     await apiStep(
-      'RG-01 前置：ord-g1（Ug 收 ng1）、ord-g2 + ng2（Ug 飼主身分）、Ug 切回保母',
+      'RG-01 前置：ord-g1（Ug 收 ng1）、ord-g2 + ng2 + ng2b（Ug 飼主身分未讀 2）、Ug 切回保母',
       async () => {
         ids.ordG1 = await book(
           request,
@@ -181,12 +181,43 @@ test.describe('TS-014 §2.2 路由守衛', { tag: '@journey' }, () => {
         });
         expect(seeded).toHaveLength(1);
         ids.ng2 = seeded[0];
+        // 讓兩個身分的未讀數不同（OWNER 2、SITTER 1），RG-05 才能從 NA4 值分辨切換後的角色
+        const seededB = await seedNotifications(request, {
+          recipientUserId: ug0.userId,
+          recipientRole: 'OWNER',
+          subjectUserId: cg.userId,
+          type: 'ORDER_ACTIVATED',
+          linkPath: '/owner/orders'
+        });
+        expect(seededB).toHaveLength(1);
+        ids.ng2b = seededB[0];
         ugSitter = await switchRole(request, ugOwner, 'SITTER');
         const n1 = await findTestNotification(request, ug0.userId, ids.ng1, 'SITTER');
         const n2 = await findTestNotification(request, ug0.userId, ids.ng2, 'OWNER');
+        const n2b = await findTestNotification(request, ug0.userId, ids.ng2b, 'OWNER');
         expect(n1?.isRead).toBe(false);
         expect(n2?.isRead).toBe(false);
-        return { ids, ng1: brief(n1), ng2: brief(n2) };
+        expect(n2b?.isRead).toBe(false);
+        const sitterNa4 = unwrap(await notifyApi.unreadCount(request, ugSitter), 'NA4 SITTER');
+        const ownerNa4 = unwrap(await notifyApi.unreadCount(request, ugOwner), 'NA4 OWNER');
+        expect(sitterNa4).toEqual({
+          unreadCount: 1,
+          otherRoleHasUnread: true,
+          otherRoleAvailable: true
+        });
+        expect(ownerNa4).toEqual({
+          unreadCount: 2,
+          otherRoleHasUnread: true,
+          otherRoleAvailable: true
+        });
+        return {
+          ids,
+          ng1: brief(n1),
+          ng2: brief(n2),
+          ng2b: brief(n2b),
+          sitterNa4,
+          ownerNa4
+        };
       }
     );
 
@@ -265,18 +296,29 @@ test.describe('TS-014 §2.2 路由守衛', { tag: '@journey' }, () => {
       const call = switchCalls[sw];
       expect(call.status).toBe(200);
       expect(call.requestBody).toEqual({ targetRole: 'CLIENT' });
-      // 切換後以 OWNER 身分重抓 NA4（query key 依角色）
+      // 切換後以 OWNER 身分重抓 NA4（query key 依角色）：OWNER 未讀 2、SITTER 未讀 1，值可分辨角色
       await expect.poll(() => na4Calls.length).toBeGreaterThan(na4From);
+      await expect
+        .poll(
+          () =>
+            (na4Calls[na4Calls.length - 1].responseBody as UnreadCountView | undefined)
+              ?.unreadCount,
+          { message: '切換後最後一次 NA4 為 OWNER 的未讀數' }
+        )
+        .toBe(2);
       const na4Call = na4Calls[na4Calls.length - 1];
       const na4 = await responseBodyOf<UnreadCountView>(na4Call);
       expect(na4Call.status).toBe(200);
-      expect(na4.unreadCount).toBe(1);
+      expect(na4).toEqual({ unreadCount: 2, otherRoleHasUnread: true, otherRoleAvailable: true });
       const n2 = await findTestNotification(request, ug0.userId, ids.ng2, 'OWNER');
+      const n2b = await findTestNotification(request, ug0.userId, ids.ng2b, 'OWNER');
       expect(n2?.isRead, '以網址開啟不標已讀').toBe(false);
+      expect(n2b?.isRead).toBe(false);
       return {
         switchRole: { status: call.status, requestBody: call.requestBody },
         na4AfterSwitch: na4,
-        ng2: brief(n2)
+        ng2: brief(n2),
+        ng2b: brief(n2b)
       };
     });
 
