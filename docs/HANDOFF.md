@@ -1,13 +1,13 @@
 # 交接文件（換電腦接手用）
 
-最後更新：2026-12-13。分支：`docs/prd-014-notify`
+最後更新：2026-12-16。分支：`feature/sd-notify`
 
 ## 1. 新電腦環境準備
 
 ```bash
 git clone https://github.com/willchiangch/cat-sitter-project.git
 cd cat-sitter-project
-git checkout docs/prd-014-notify
+git checkout feature/sd-notify
 ```
 
 | 工具 | 版本 / 說明 |
@@ -83,24 +83,19 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 | SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 Approved 2026-12-15**；未實作 |
 | SD-IDENTITY、SD-CARE、SD-BILLING | 未開始（PRD-001/019/020/010 待重審） |
 
-### 3.1 本分支 `docs/prd-014-notify`（尚未 push）
+### 3.1 分支 `feature/sd-notify`（2026-12-16，已 push，PR 待合併）
 
-- `d73d4a1`：PRD-014 全面重寫並核准（24 AC、47 事件、CQ-1~26），同步 baseline §3.6 / §3.7 與 11 張 PRD。
-- `0219328`：SD-NOTIFY 撰寫並核准（CQ-1~16、14 則擬定文案）；SD-014 改 Superseded；contract 遷移改號。
-- 本次 commit：TS-014 重寫（Draft，59 步：NF 21、RG 8、ND 9、NP 11、NL 10）、TS-017 同步（N1 → NT1 / NA3，欄位 `emailPreferences.{類別}`）、本交接文件、memory 副本。
+- 含 PRD-014 / SD-NOTIFY / TS-014 核准文件，以及 SD-NOTIFY 前後端實作（後端全套 859 測試綠、前端 vitest 181 綠）。
+- 審查：code-reviewer 實作審查（`reports/code-review/SD-NOTIFY-impl-review.md`）、`/code-review high`、`/security-review`（無漏洞），問題皆已修。
+- 使用者決定（2026-12-15 / 16）：前端 6 項設計決定照收；NA1 查詢 6–7 句接受；通知保母名稱維持 SD-SUPPLY DN-1，僅保留「依對象角色選查法」；TS-014 NL-05 改 TS 不改重試行為；BottomNav 其餘 4 項之後再談。
+- E2E：NL mock spec 本機綠；NF / RG / ND / NP 四支 journey 已寫（lint / tsc 過，未跑）；5 支既有 journey 改用 NT1，**必須與新後端同批部署**。
 
 ## 4. 下一步（依序）
 
-1. TS-014 已核准（2026-12-15）。
-2. **`/dev SD-NOTIFY`**，同一批必須包含：
-   - 遷移 `V20261212_10`（notify expand）放 `db/migration`；`_20` notify contract 放 `db/pending/*.next`。
-   - SD-ORDER / FULFILL / TRUST / SUPPLY 所有 `enqueue` 呼叫點加 `subjectUserId`、`category`；N-28 `SUPPLEMENT_VOIDED_BY_ADMIN` 改不可關閉（含 `AdminOrderService.java` 約第 320 行）。
-   - `notification_templates` 新表 + 59 筆種子；jmustache（`escapeHTML(false)`、`strictSections(false)`、`emptyStringIsFalse(true)`），姓名缺值退回「飼主 / 保母」。
-   - NC1 投遞：CTE `FOR UPDATE OF n SKIP LOCKED` + lease（`email_claim_token`、`email_claimed_until`），交易外呼叫 Resend，Idempotency-Key = notification.id；重試 5 次 2^n 退避；429 / 408 暫時錯誤（Retry-After 上限 1h，429 停本批）；409 與其他 4xx 直接失敗；lease 過期算一次；每封間隔 0.6s、單次 50s 預算；新狀態 `SKIPPED_ACCOUNT_CLOSED`。
-   - API NA1–NA8、排程 NC1 / NC2（NC2 帶 `?recipientUserId=`，只限測試帳號）、測試端點 NT1–NT3。
-   - 前端 BR-25 全域路由守衛：`/owner/`、`/sitter/` 前綴與目前角色不符 → 提示切換角色。
-3. **`/e2e-write TS-014`** → push（問）→ PR → `/ship`（部署另外問）。
-4. **第二次發布（同一批）**：`_20` notify contract → `_30` SUPPLY contract（`db/pending/V20261212_30__supply_public_profile_contract.sql.next`）→ `_40` TRUST contract（**還沒寫**）。發布前先跑 `backend/src/main/resources/db/ops/notify_contract_precheck.sql`（唯讀，c0–c14）。contract step-0 規則順序：R1 → R8 → R2 → R3 → P1 → P2 → R4 → R5 → R7 → R6 → 刪 `type IS NULL` → R9 → constraints。
+1. PR 合併進 main（問使用者）。
+2. `/ship`：先確認 deploy.yml 注入 `RESEND_API_KEY`（prod 缺 key 啟動失敗）；觸發部署要另外問。部署會跑全部 E2E（約 2 小時），失敗走 `/e2e-cycle`。
+3. **第二次發布（同一批）**：`_20` notify contract → `_30` SUPPLY contract（`db/pending/V20261212_30__supply_public_profile_contract.sql.next`）→ `_40` TRUST contract（**還沒寫**）。發布前先跑 `backend/src/main/resources/db/ops/notify_contract_precheck.sql`（唯讀，c0–c14），並確認舊 revision 無流量。contract step-0 規則順序：R1 → R8 → R2 → R3 → P1 → P2 → R4 → R5 → R7 → R6 → 刪 `type IS NULL` → R9 → constraints。
+4. 待辦（PRD-010 / 019 重建時）：`TrustCircleService`、`ReferralService`、`FavoriteSitterService` 的 `displayName` 直接回帳號名稱，未照 DN-1 先取公開名稱。
 
 ## 5. 延後 / 上線前清單
 
