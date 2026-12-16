@@ -80,7 +80,7 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 |------|------|
 | SD-ORDER、SD-FULFILL | 已實作上線（PR #1） |
 | SD-TRUST（PRD-017 KYC）、SD-SUPPLY（PRD-018 公開檔案） | 已實作上線（PR #26–29，main `b67e9bf`），正式站 E2E 全過 |
-| SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 Approved 2026-12-15**；未實作 |
+| SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 Approved 2026-12-15**；前後端與 E2E 已完成（feature/sd-notify），未部署 |
 | SD-IDENTITY、SD-CARE、SD-BILLING | 未開始（PRD-001/019/020/010 待重審） |
 
 ### 3.1 分支 `feature/sd-notify`（2026-12-16，已 push，PR 待合併）
