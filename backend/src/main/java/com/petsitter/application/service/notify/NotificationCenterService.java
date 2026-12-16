@@ -6,7 +6,6 @@ import com.petsitter.application.dto.notify.NotificationResponses;
 import com.petsitter.application.exception.NotificationException;
 import com.petsitter.application.port.AccountQuery;
 import com.petsitter.application.port.AccountRoleQuery;
-import com.petsitter.application.port.PublicProfileQuery;
 import com.petsitter.application.port.UserDisplayQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -40,7 +39,7 @@ public class NotificationCenterService {
     private final UserDisplayQuery userDisplayQuery;
     private final AccountQuery accountQuery;
     private final AccountRoleQuery accountRoleQuery;
-    private final PublicProfileQuery publicProfileQuery;
+    private final SitterPublicNames sitterPublicNames;
     private final Clock clock;
 
     /** 名稱查不到時的退回文案（使用者 2026-12-16 決定；保母不退回帳號本名）。 */
@@ -198,7 +197,7 @@ public class NotificationCenterService {
 
     /**
      * 對象名稱（使用者 2026-12-16 決定）：依該通知情境中的對象角色批次查詢。飼主 → {@code ownerDisplayNames}（帳號名稱），
-     * 查無 → 「飼主」；保母 → {@code PublicProfileQuery.findDisplayNames}（只取公開名稱，不經 DN-1 退回帳號本名），查無 → 「保母」。
+     * 查無 → 「飼主」；保母 → {@link SitterPublicNames}（只取 PUBLIC 公開名稱，不經 DN-1 退回帳號本名），查無或隱藏 → 「保母」。
      * 每種角色至多一次呼叫，註銷狀態一次呼叫；與群組數無關。
      */
     private Names names(Map<UUID, String> subjectRoles) {
@@ -212,7 +211,7 @@ public class NotificationCenterService {
         if (!owners.isEmpty()) {
             raw.putAll(userDisplayQuery.ownerDisplayNames(owners));
         }
-        Map<UUID, String> sitterNames = sitters.isEmpty() ? Map.of() : publicProfileQuery.findDisplayNames(sitters);
+        Map<UUID, String> sitterNames = sitterPublicNames.of(sitters);
         Map<UUID, String> names = new HashMap<>();
         for (UUID id : owners) {
             String s = TextRules.stripToNull(raw.get(id));

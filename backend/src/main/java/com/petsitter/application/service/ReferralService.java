@@ -7,6 +7,7 @@ import com.petsitter.application.service.notify.NotificationCategories;
 import com.petsitter.application.service.notify.NotificationCommand;
 import com.petsitter.application.service.notify.NotificationParams;
 import com.petsitter.application.service.notify.NotificationService;
+import com.petsitter.application.service.notify.SitterPublicNames;
 import com.petsitter.domain.model.ReferralLog;
 import com.petsitter.domain.model.TrustRelationship;
 import com.petsitter.domain.model.User;
@@ -43,6 +44,7 @@ public class ReferralService {
     private final SubscriptionQuery subscriptionQuery;
     private final GatekeeperService gatekeeperService;
     private final NotificationService notificationService;
+    private final SitterPublicNames sitterPublicNames;
 
     /**
      * SD-SUPPLY §2.5 過渡改寫：{@code available} = {@code findVisibleIds} 含該保母 且 {@code kycPassed()} 且 {@code !suspended}
@@ -118,6 +120,9 @@ public class ReferralService {
                 .filter(u -> "OWNER".equals(u.getRole()) && !u.isDeleted())
                 .orElseThrow(() -> new TrustCircleException(HttpStatus.NOT_FOUND, "MSG_DATA_F11", "找不到飼主資料"));
 
+        // 通知中的保母名稱只用公開名稱，查無 / 隱藏 → null，範本退回「保母」（使用者 2026-12-16 決定）。
+        // 被推薦保母在迴圈內逐一查：迴圈本來就逐筆查關係 / 寫轉介紀錄，且清單長度未設上限，不宜一次塞進 MAX_BATCH 批次
+        String referrerName = sitterPublicNames.of(referringSitterId);
         for (UUID recommendedSitterId : request.getRecommendedSitterIds()) {
             TrustRelationship relationship = trustRelationshipRepository.findBetween(referringSitterId, recommendedSitterId)
                     .filter(r -> "ACCEPTED".equals(r.getStatus()))
@@ -142,13 +147,13 @@ public class ReferralService {
             // SD-NOTIFY §13.6 M-4（CQ-5）：過渡範本，對象 = 推薦人保母。對飼主：保母推薦通知（AC-4 需完整呈現推薦語）
             notificationService.enqueue(new NotificationCommand(ownerId, "OWNER", referringSitter.getId(), "REFERRAL_RECOMMENDED",
                     NotificationCategories.REFERRAL, false, null, "/booking/" + recommendedSitter.getId(),
-                    NotificationParams.of("referrerName", referringSitter.getFullName(), "recommendedName", recommendedSitter.getFullName())
+                    NotificationParams.of("referrerName", referrerName, "recommendedName", sitterPublicNames.of(recommendedSitter.getId()))
                             .with("message", request.getMessage())));
 
             // 對被推薦保母：收到轉介通知
             notificationService.enqueue(new NotificationCommand(recommendedSitter.getId(), "SITTER", referringSitter.getId(),
                     "REFERRAL_RECEIVED", NotificationCategories.REFERRAL, false, null, "/sitter/trust-circle",
-                    NotificationParams.of("referrerName", referringSitter.getFullName(), "ownerName", owner.getFullName())));
+                    NotificationParams.of("referrerName", referrerName, "ownerName", owner.getFullName())));
         }
     }
 }

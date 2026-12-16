@@ -7,6 +7,7 @@ import com.petsitter.application.service.notify.NotificationCategories;
 import com.petsitter.application.service.notify.NotificationCommand;
 import com.petsitter.application.service.notify.NotificationParams;
 import com.petsitter.application.service.notify.NotificationService;
+import com.petsitter.application.service.notify.SitterPublicNames;
 import com.petsitter.domain.model.TrustRelationship;
 import com.petsitter.domain.model.User;
 import com.petsitter.domain.repository.TrustRelationshipRepository;
@@ -30,6 +31,7 @@ public class TrustCircleService {
     private final TrustRelationshipRepository trustRelationshipRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final SitterPublicNames sitterPublicNames;
 
     @Transactional(readOnly = true)
     public SitterSearchResultDto searchSitter(UUID excludingSelfId, String query) {
@@ -80,10 +82,10 @@ public class TrustCircleService {
         trustRelationshipRepository.save(TrustRelationship.builder()
                 .requester(requester).target(target).status("PENDING").build());
 
-        // SD-NOTIFY §13.6 M-3（CQ-5）：過渡範本 TRUST_CIRCLE_INVITED，對象 = 邀請人保母
+        // SD-NOTIFY §13.6 M-3（CQ-5）：過渡範本 TRUST_CIRCLE_INVITED，對象 = 邀請人保母。名稱只用公開名稱，查無 / 隱藏 → 範本退回「保母」（使用者 2026-12-16 決定）
         notificationService.enqueue(new NotificationCommand(targetId, "SITTER", requesterId, "TRUST_CIRCLE_INVITED",
                 NotificationCategories.REFERRAL, false, null, "/sitter/trust-circle",
-                NotificationParams.of("requesterName", requester.getFullName())));
+                NotificationParams.of("requesterName", sitterPublicNames.of(requesterId))));
     }
 
     @Transactional
@@ -104,7 +106,7 @@ public class TrustCircleService {
             trustRelationshipRepository.save(relationship);
             notificationService.enqueue(new NotificationCommand(relationship.getRequester().getId(), "SITTER",
                     relationship.getTarget().getId(), "TRUST_CIRCLE_ACCEPTED", NotificationCategories.REFERRAL, false, null,
-                    "/sitter/trust-circle", NotificationParams.of("targetName", relationship.getTarget().getFullName())));
+                    "/sitter/trust-circle", NotificationParams.of("targetName", sitterPublicNames.of(relationship.getTarget().getId()))));
         } else {
             relationship.setDeleted(true);
             trustRelationshipRepository.save(relationship);

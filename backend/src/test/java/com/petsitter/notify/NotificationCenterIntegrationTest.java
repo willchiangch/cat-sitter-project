@@ -315,7 +315,7 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §6.3 名稱退回（使用者 2026-12-16 決定）：保母無公開名稱 → 「保母」（不退回本名，SITTER / OWNER 模式皆同）；飼主無帳號名稱 → 「飼主」")
+    @DisplayName("SD-NOTIFY §6.3 名稱退回（使用者 2026-12-16 決定）：保母無公開名稱或公開檔案隱藏 → 「保母」（不退回本名，SITTER / OWNER 模式皆同）；飼主無帳號名稱 → 「飼主」")
     void fallbacksNeverExposeRealName() throws Exception {
         UUID noPublic = sitterNamed("王美花", null);
         UUID b2 = newSitter("VERIFIED");
@@ -331,6 +331,15 @@ class NotificationCenterIntegrationTest extends NotifyIntegrationTestBase {
                 .andReturn().getResponse().getContentAsString();
         assertThat(json.readTree(ownerRaw).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("保母");
         assertThat(ownerRaw).doesNotContain("王美花");
+        // 公開檔案隱藏（有名稱）→ 同樣「保母」（使用者 2026-12-16 決定：查不到 / 隱藏 → 保母）
+        UUID hidden = sitterNamed("張隱藏", "隱藏名");
+        jdbc.update("UPDATE sitter_public_profiles SET visibility = 'HIDDEN' WHERE sitter_id = ?", hidden);
+        inApp(owner, "OWNER", hidden, "y", now().plusSeconds(1), false);
+        String hiddenRaw = mvc.perform(getAs("/api/notifications/groups", ownerToken())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(hiddenRaw).get("content").get(0).get("subjectUserId").asString()).isEqualTo(hidden.toString());
+        assertThat(json.readTree(hiddenRaw).get("content").get(0).get("subjectDisplayName").asString()).isEqualTo("保母");
+        assertThat(hiddenRaw).doesNotContain("張隱藏", "隱藏名");
         // 飼主無名稱 → 「飼主」
         jdbc.update("UPDATE users SET full_name = NULL WHERE id = ?", a);
         JsonNode s1 = get("/api/notifications/groups", uSitter()).get("content").get(0);
