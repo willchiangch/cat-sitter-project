@@ -7,7 +7,7 @@
 | 對應 SD | SD-NOTIFY（Approved 2026-12-12：NA1–NA8、NC1–NC2、NT1–NT3、§6.4 判定順序、§9.1 testid、§9.4 路由守衛、§10.3 E2E 範圍、§10.4 現有 E2E 盤點）；SD-ORDER E1、E2、E6、E7、E11、E15、`GET /orders/{orderId}/inspect`、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）；SD-TRUST K1、K4、K5、K7、KT3；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端，§2.1–§2.4）：角色隔離、依對象彙整、已讀、越權、判定順序、偏好判定、測試網域抑制、範圍參數、保留期限、路由守衛；模組（mock 後端，`assertNoUnmockedApi`，§2.5）：真後端造不出的資料（不安全連結、舊路徑、錯誤回應、徽章邊界）；Resend 實際回應（2xx / 429 / 408 / 5xx / 409 / 其他 4xx）、租約過期、並行搶單、遷移由後端整合測試覆蓋（§4） |
 | 自動化路徑 | 旅程 `frontend/e2e/journeys/notification-center.spec.ts`（§2.1，前綴 `NF-`）、`frontend/e2e/journeys/notification-role-guard.spec.ts`（§2.2，前綴 `RG-`）、`frontend/e2e/journeys/notification-delivery.spec.ts`（§2.3，前綴 `ND-`）、`frontend/e2e/journeys/notification-preferences.spec.ts`（§2.4，前綴 `NP-`）；模組 `frontend/e2e/notification-links.spec.ts`（§2.5，整份重寫，前綴 `NL-`）；現有 spec 改寫點見 §5.2 |
-| 自動化狀態 | ⬜ 部分自動化（2026-12-16 第一段：§2.5 NL-01 ~ NL-10 `frontend/e2e/notification-links.spec.ts` 本機綠燈；§5.2 現有 spec 改寫完成；§2.1 ~ §2.4 四支旅程 spec 待寫，新後端部署後由 e2e-runner 對正式站執行） |
+| 自動化狀態 | 🟡 已撰寫、待正式站執行（2026-12-16：§2.5 NL-01 ~ NL-10 本機綠燈；§2.1 ~ §2.4 NF / RG / ND / NP 四支旅程 spec 已撰寫，lint / tsc 通過，新後端部署後由 e2e-runner 對正式站執行；§5.2 現有 spec 改寫完成） |
 
 > 取代 2026-05 舊版 TS-014（舊平鋪列表、頁首鈴鐺、他人通知 404、`?role=` 篩選、站內偏好開關，皆已被 PRD-014 §9.1 G-1 ~ G-15 推翻）。本 TS 只依 PRD-014、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**。
 > SD 未定義的畫面元素（例：訂單詳情頁的落地斷言）以業務名稱描述，由 e2e-author 依該頁 SD 的 testid 對應。
@@ -87,7 +87,7 @@
 
 | 代號 | 角色 | 建立方式 | 用途 |
 |------|------|---------|------|
-| `U` | OWNER + SITTER | `roles=[OWNER, SITTER]`、`displayName`「雙角色U」；可預約設定 | AC-2.1–2.4、2.6、2.7、2.8 主角 |
+| `U` | OWNER + SITTER | `roles=[OWNER, SITTER]`、`displayName`「雙角色U」；可預約設定 + 飼主標準設定（`owner-setup` 1 隻貓，`BOOK(U, C)` 送單需要毛孩） | AC-2.1–2.4、2.6、2.7、2.8 主角 |
 | `A`、`B`、`D` | OWNER | `displayName` 分別「飼主A」「飼主B」「飼主D」；`A` 飼主標準設定 | `U` 保母身分的三個對象 |
 | `C` | SITTER | `roles=[SITTER]`、`displayName`「保母C」；可預約設定 | `U` 飼主身分的對象；「只有 SITTER profile」對照（AC-2.6） |
 | `V` | SITTER | `roles=[SITTER]` | 他人通知（BOLA） |
@@ -225,11 +225,11 @@
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| RG-01 | AC-2.5 前置 | 系統 | `BOOK(Ag, Ug, D+3)` 得 `ord-g1`（Ug 收 `ng1`，連結 `/sitter/orders/{ord-g1}`）；Ug 切飼主身分 `BOOK(Ug, Cg, D+3)` 得 `ord-g2`；`SEED(Ug, OWNER, Cg, ORDER_ACTIVATED, /owner/orders/{ord-g2}, relatedOrderId=ord-g2)` 得 `ng2`；Ug 切回保母 | — | NT1(`Ug`, SITTER) `ng1` 未讀；NT1(`Ug`, OWNER) `ng2` 未讀 | API JSON |
+| RG-01 | AC-2.5 前置 | 系統 | `BOOK(Ag, Ug, D+3)` 得 `ord-g1`（Ug 收 `ng1`，連結 `/sitter/orders/{ord-g1}`）；Ug 切飼主身分 `BOOK(Ug, Cg, D+3)` 得 `ord-g2`；`SEED(Ug, OWNER, Cg, ORDER_ACTIVATED, /owner/orders/{ord-g2}, relatedOrderId=ord-g2)` 得 `ng2`；`SEED(Ug, OWNER, Cg, ORDER_ACTIVATED, /owner/orders)`（不帶 `relatedOrderId`）得 `ng2b`（讓兩角色未讀數不同，RG-05 才分得出切換後取的是哪個角色）；Ug 切回保母 | — | NT1(`Ug`, SITTER) `ng1` 未讀；NT1(`Ug`, OWNER) `ng2`、`ng2b` 未讀；SITTER NA4 `{ unreadCount: 1, otherRoleHasUnread: true, otherRoleAvailable: true }`、OWNER NA4 `{ unreadCount: 2, otherRoleHasUnread: true, otherRoleAvailable: true }`（O1 只通知保母，SD-NOTIFY §4.1） | API JSON |
 | RG-02 | AC-2.5-情境 1；BR-14 | Ug（SITTER） | 新分頁直接 `goto('/sitter/orders/{ord-g1}')`（模擬 Email「前往查看」） | 無 `role-switch-prompt`；保母訂單詳情頁渲染 | 期間無 NA5 請求；NT1 `ng1` 仍 `isRead=false` | 截圖 + API JSON |
 | RG-03 | AC-2.5-情境 2（取消）；EX-22；BR-25 | Ug（SITTER） | `goto('/owner/orders/{ord-g2}')`，點 `role-switch-prompt-btn-cancel` | 先顯示 `role-switch-prompt`，`role-switch-prompt-message`「此頁面屬於飼主身分，是否切換？」，目標頁內容未渲染；取消後 URL = `/sitter/notifications`，群組列表含 `notification-group-{Ag}`（仍為保母身分） | 無 `POST /api/auth/switch-role` 請求；無 NA5；NT1 `ng2` 仍 `isRead=false` | 截圖 ×2 + API JSON |
 | RG-04 | AC-2.5-情境 3（書籤，不區分來源） | Ug（SITTER） | `goto('/owner/visits')`，點 `role-switch-prompt-btn-cancel` | 同 RG-03 的對話框與文案；取消後 URL = `/sitter/notifications` | 無切換請求 | 截圖 |
-| RG-05 | AC-2.5-情境 2（確認） | Ug（SITTER） | `goto('/owner/orders/{ord-g2}')`，點 `role-switch-prompt-btn-confirm` | URL = `/owner/orders/{ord-g2}`；飼主訂單詳情頁渲染 | `POST /api/auth/switch-role` 恰 1 次 → 200（目標為飼主身分）；之後 NA4 為 OWNER 角色的值（`unreadCount=1`）；NT1 `ng2` 仍 `isRead=false`（以網址開啟不標已讀） | 截圖 + API JSON |
+| RG-05 | AC-2.5-情境 2（確認） | Ug（SITTER） | `goto('/owner/orders/{ord-g2}')`，點 `role-switch-prompt-btn-confirm` | URL = `/owner/orders/{ord-g2}`；飼主訂單詳情頁渲染 | `POST /api/auth/switch-role` 恰 1 次 → 200（目標為飼主身分）；之後最後一次 NA4 為 OWNER 角色的值 `{ unreadCount: 2, otherRoleHasUnread: true, otherRoleAvailable: true }`；NT1 `ng2`、`ng2b` 仍 `isRead=false`（以網址開啟不標已讀）；飼主訂單詳情狀態徽章 `PENDING` | 截圖 + API JSON |
 | RG-06 | AC-2.5-情境 4（無角色前綴） | Ug | 開 `/demo` 點 `btn-role-switch-sitter` 切回保母（`btn-role-toggle` 固定是「切換為飼主」）；`goto('/orders/{ord-g1}/visits/{隨機 UUID}/care-log')` | 頁面穩定（network idle）後 `role-switch-prompt` 數量 0；URL 未被改導 `/sitter/notifications` | 無切換請求 | 截圖 |
 | RG-07 | AC-2.5-情境 4（無該角色 profile）；BR-25「不觸發動態建立 profile」 | Wg（OWNER） | 登入，`goto('/sitter/orders/{ord-g1}')` | `role-switch-prompt` 數量 0；最終畫面由 `RequireRole` 決定（現況導 `/demo`，SD-NOTIFY §9.4） | NA4 `otherRoleAvailable=false`；無切換請求；之後 Wg 的 NA4 仍 `otherRoleAvailable=false`（未建立 SITTER profile） | 截圖 + API JSON |
 | RG-08 | BR-25（ADMIN 不提示，SD-NOTIFY §9.4） | admin | 登入，`goto('/owner/orders/{ord-g2}')` | `role-switch-prompt` 數量 0 | 無 NA4 請求（ADMIN 不呼叫 NA4，SD-NOTIFY §9.3）；無切換請求 | 截圖 |
@@ -463,6 +463,7 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-16 | §1.1 `U`（`Ug` 同）補飼主標準設定；RG-01 多 SEED `ng2b` 使 Ug 兩角色未讀數不同（SITTER 1、OWNER 2），RG-05 斷言切換後 NA4 `unreadCount=2`；表頭自動化狀態改「已撰寫、待正式站執行」。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | ND-07 婉拒改填原因「檔期已滿」（原寫「不填原因」與 SD-ORDER E7 `reason` 必填衝突）。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | NL-05 API 斷言改為「初次載入含全域自動重試不計次，點重試後恰好再 1 次」（使用者 2026-12-16 決定改 TS，不改產品重試行為）；§2.5 前言補 NL-10(b) 改用 manual session 的例外；NL-08 註明「未命名使用者」為防禦分支。狀態維持 Approved | /e2e-write 第一段回報 |
 | 2026-12-15 | RG-06、NF-12「切回保母」改點 `btn-role-switch-sitter`（`btn-role-toggle` 固定切飼主）；§0.4 與 NP-01 偏好入口改 `/demo` 的 `btn-go-preferences`（「我的」頁未定義）。狀態維持 Approved | SD-NOTIFY 前端實作回報（2026-12-15） |
