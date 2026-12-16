@@ -7,7 +7,7 @@
 | 對應 SD | SD-NOTIFY（Approved 2026-12-12：NA1–NA8、NC1–NC2、NT1–NT3、§6.4 判定順序、§9.1 testid、§9.4 路由守衛、§10.3 E2E 範圍、§10.4 現有 E2E 盤點）；SD-ORDER E1、E2、E6、E7、E11、E15、`GET /orders/{orderId}/inspect`、§10.4（`provision-account`、`sitter-setup`、`owner-setup`、`cleanup-e2e-journeys`）；SD-TRUST K1、K4、K5、K7、KT3；SD-FRONTEND-SPEC §4（`btn-role-toggle`、testid 命名）、§4.1（mock 隔離） |
 | 類型 | 旅程（打真後端，§2.1–§2.4）：角色隔離、依對象彙整、已讀、越權、判定順序、偏好判定、測試網域抑制、範圍參數、保留期限、路由守衛；模組（mock 後端，`assertNoUnmockedApi`，§2.5）：真後端造不出的資料（不安全連結、舊路徑、錯誤回應、徽章邊界）；Resend 實際回應（2xx / 429 / 408 / 5xx / 409 / 其他 4xx）、租約過期、並行搶單、遷移由後端整合測試覆蓋（§4） |
 | 自動化路徑 | 旅程 `frontend/e2e/journeys/notification-center.spec.ts`（§2.1，前綴 `NF-`）、`frontend/e2e/journeys/notification-role-guard.spec.ts`（§2.2，前綴 `RG-`）、`frontend/e2e/journeys/notification-delivery.spec.ts`（§2.3，前綴 `ND-`）、`frontend/e2e/journeys/notification-preferences.spec.ts`（§2.4，前綴 `NP-`）；模組 `frontend/e2e/notification-links.spec.ts`（§2.5，整份重寫，前綴 `NL-`）；現有 spec 改寫點見 §5.2 |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | ⬜ 部分自動化（2026-12-16 第一段：§2.5 NL-01 ~ NL-10 `frontend/e2e/notification-links.spec.ts` 本機綠燈；§5.2 現有 spec 改寫完成；§2.1 ~ §2.4 四支旅程 spec 待寫，新後端部署後由 e2e-runner 對正式站執行） |
 
 > 取代 2026-05 舊版 TS-014（舊平鋪列表、頁首鈴鐺、他人通知 404、`?role=` 篩選、站內偏好開關，皆已被 PRD-014 §9.1 G-1 ~ G-15 推翻）。本 TS 只依 PRD-014、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**。
 > SD 未定義的畫面元素（例：訂單詳情頁的落地斷言）以業務名稱描述，由 e2e-author 依該頁 SD 的 testid 對應。

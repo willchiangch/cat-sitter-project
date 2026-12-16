@@ -13,6 +13,16 @@ export interface MockSession {
 }
 
 const UNMOCKED_STATUS = 501;
+
+/** NA4 預設：無未讀、無另一角色（SD-NOTIFY §6.3；守衛不提示、徽章與圓點不顯示） */
+export const EMPTY_UNREAD_COUNT = {
+  unreadCount: 0,
+  otherRoleHasUnread: false,
+  otherRoleAvailable: false
+};
+
+/** NA1 預設：無平台、無群組（第一層顯示「目前沒有通知」） */
+export const EMPTY_NOTIFICATION_GROUPS = { content: [], page: 0, size: 20, totalElements: 0 };
 const sessions = new WeakMap<Page, MockSession>();
 
 /**
@@ -27,7 +37,7 @@ export function assertNoUnmockedApi(page: Page) {
  * 已登入頁面共用的 API mock + 漏 mock 偵測，不動 localStorage、不攔 login（給自己控制登入流程的 spec 用，
  * 例如 seed-auto-login-scope 要從匿名狀態開始數 login 次數）。一般 spec 請用 {@link mockDemoSession}。
  *
- * 攔截 AppHeader 每頁都會打的通知 / KYC 狀態 API，避免假 token 打到真後端 401 → refresh 失敗 → token 被清掉。
+ * 攔截每頁都會打的通知未讀數（NA4）/ KYC 狀態 API 與通知中心第一層（NA1），避免假 token 打到真後端 401 → refresh 失敗 → token 被清掉。
  * 頁面本身的 API 由各 spec 自己 mock。
  *
  * 漏 mock 偵測（驗收 N9）：CI 的 mock spec 是對正式站跑的，過去漏 mock 的 API 會帶假 token 打到正式後端，
@@ -82,17 +92,25 @@ export async function mockSessionApis(page: Page): Promise<MockSession> {
       })
     });
   });
+  // 通知（SD-NOTIFY §6.3）：底部導覽徽章 / 角色守衛每頁打 NA4；通知中心第一層 NA1 預設空清單。
+  // 各 spec 需要別的值時用 mockApi 再 route（後註冊者優先）
   await page.route('**/api/notifications/unread-count**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":0}' })
-  );
-  await page.route(/\/api\/notifications(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({
-        data: { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 }
-      })
+      body: JSON.stringify(EMPTY_UNREAD_COUNT)
     })
+  );
+  await page.route(
+    (url) => url.pathname === '/api/notifications/groups',
+    (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(EMPTY_NOTIFICATION_GROUPS)
+          })
+        : route.fallback()
   );
   // 保母角色 AppHeader 會查 K9 認證摘要（橫幅，SD-TRUST §9.1）；各 spec 需要別的狀態時自行再 route（後註冊者優先）。
   // 開 /sitter/kyc 的 spec 須同時 mock K2 `/api/sitter/kyc/me`，兩者狀態一致（SD-TRUST §10.3）

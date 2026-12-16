@@ -900,15 +900,18 @@ test.describe('TS-JOURNEY-03 服務執行到結案', { tag: '@journey' }, () => 
       const n = await awaitNotification(request, owner, {
         type: 'CARE_LOG_SUBMITTED',
         role: 'OWNER',
-        predicate: (x) => x.linkUrl.includes(V1)
+        predicate: (x) => x.linkPath.includes(V1)
       });
       expect(n.content).toBe(careLogNotice(D0, '到府餵食 第 1 次'));
-      expect(n.linkUrl).toBe(`/orders/${J}/visits/${V1}/care-log`);
+      expect(n.linkPath).toBe(`/orders/${J}/visits/${V1}/care-log`);
       return n;
     });
+    // 通知中心依對象彙整（SD-NOTIFY §9.1）：日誌通知的對象是保母，直接開該對象的第二層
     await step('J3-15 飼主開通知中心點該則通知：導向日誌頁', ownerPage, async () => {
-      await ownerPage.goto('/notifications');
-      await ownerPage.getByTestId(`client-notifications-item-${notiV1.id}`).click();
+      await ownerPage.goto(`/owner/notifications/${sitter.userId}`);
+      const item = ownerPage.getByTestId(`notification-item-${notiV1.id}`);
+      await expect(item).toBeVisible();
+      await item.click();
       await expect(ownerPage).toHaveURL((u) => u.pathname === `/orders/${J}/visits/${V1}/care-log`);
       await expect(ownerPage.getByTestId('owner-care-log-view')).toBeVisible();
     });
@@ -1246,7 +1249,7 @@ test.describe('TS-JOURNEY-03 服務執行到結案', { tag: '@journey' }, () => 
         const n = await awaitNotification(request, owner, {
           type: 'CARE_LOG_SUBMITTED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(V2)
+          predicate: (x) => x.linkPath.includes(V2)
         });
         expect(n.content).toBe(careLogNotice(D0, '到府餵食 第 2 次'));
         return { response: res, notification: n };
@@ -2106,17 +2109,17 @@ test.describe('TS-JOURNEY-03 服務執行到結案', { tag: '@journey' }, () => 
         const s = await awaitNotification(request, sitter, {
           type: 'VISIT_CLOSED_BY_SYSTEM_SITTER',
           role: 'SITTER',
-          predicate: (n) => n.linkUrl.includes(JD)
+          predicate: (n) => n.linkPath.includes(JD)
         });
         expect(s.content).toBe(`${Dm3} 到府餵食 未於期限內開始，已由系統關閉`);
-        expect(s.linkUrl).toBe(`/sitter/orders/${JD}`);
+        expect(s.linkPath).toBe(`/sitter/orders/${JD}`);
         const o = await awaitNotification(request, owner, {
           type: 'VISIT_CLOSED_BY_SYSTEM_OWNER',
           role: 'OWNER',
-          predicate: (n) => n.linkUrl.includes(JD)
+          predicate: (n) => n.linkPath.includes(JD)
         });
         expect(o.content).toBe(`保母未於期限內開始 ${Dm3} 到府餵食，系統已關閉此行程`);
-        expect(o.linkUrl).toBe(`/owner/orders/${JD}`);
+        expect(o.linkPath).toBe(`/owner/orders/${JD}`);
         return {
           c7: c7.body,
           visits: ins.fulfill.visits,
@@ -2220,12 +2223,12 @@ test.describe('TS-JOURNEY-03 服務執行到結案', { tag: '@journey' }, () => 
         const s = await awaitNotification(request, sitter, {
           type: 'VISIT_AUTO_COMPLETED',
           role: 'SITTER',
-          predicate: (x) => x.linkUrl.includes(VD2)
+          predicate: (x) => x.linkPath.includes(VD2)
         });
         expect(s.content).toBe(
           `${Dm2} 到府餵食 開始後超過 24 小時未結束，系統已自動結束。請於 ${tpe(isoPlus(vd2CompletedAt, 24 * H))} 前送出照護日誌`
         );
-        expect(s.linkUrl).toBe(`/sitter/orders/${JD}/visits/${VD2}`);
+        expect(s.linkPath).toBe(`/sitter/orders/${JD}/visits/${VD2}`);
         return { fc1: fc1.body, visit: vd2, log: ac[0], notification: n[0], sitterNoti: s };
       }
     );

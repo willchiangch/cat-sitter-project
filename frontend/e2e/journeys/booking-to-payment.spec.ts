@@ -441,10 +441,10 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const noti = await awaitNotification(request, sitter.account, {
           type: 'NEW_BOOKING_REQUEST',
           role: 'SITTER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(noti.title).toBe('新預約申請');
-        expect(noti.linkUrl).toBe(`/sitter/orders/${orderId}`);
+        expect(noti.linkPath).toBe(`/sitter/orders/${orderId}`);
         const favRes = await request.get('/api/owner/favorites', { headers: apiAuthed(owner) });
         expect(favRes.ok()).toBe(true);
         const favJson = (await favRes.json()) as unknown;
@@ -679,10 +679,10 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const noti = await awaitNotification(request, owner, {
           type: 'QUOTE_SENT',
           role: 'OWNER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(noti.content).toBe(`保母已報價 $ 2,000，請於 ${tpe(quote.dueAt)} 前完成付款`);
-        expect(noti.linkUrl).toBe(`/owner/orders/${orderId}`);
+        expect(noti.linkPath).toBe(`/owner/orders/${orderId}`);
         return { orderLogs: quoted, payments: ins.payments, ownerNotification: noti };
       }
     );
@@ -935,9 +935,9 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const noti = await awaitNotification(request, sitter.account, {
           type: 'PAYMENT_PROOF_SUBMITTED',
           role: 'SITTER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
-        expect(noti.linkUrl).toBe(`/sitter/orders/${orderId}`);
+        expect(noti.linkPath).toBe(`/sitter/orders/${orderId}`);
         return { logs, notifications: n, sitterNotification: noti };
       }
     );
@@ -1102,12 +1102,12 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const no = await awaitNotification(request, owner, {
           type: 'ORDER_ACTIVATED',
           role: 'OWNER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         const ns = await awaitNotification(request, sitter.account, {
           type: 'ORDER_ACTIVATED',
           role: 'SITTER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(`${no.title}${no.content}`).toContain('訂單啟動成功');
         expect(`${ns.title}${ns.content}`).toContain('訂單啟動成功');
@@ -1289,7 +1289,7 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const noti = await awaitNotification(request, owner, {
           type: 'PAYMENT_REJECTED',
           role: 'OWNER',
-          predicate: (x) => x.linkUrl.includes(orderId)
+          predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(noti.content).toContain('金額不符');
         return { logs, notifications: n, ownerNotification: noti };
@@ -1511,7 +1511,7 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const noti = await awaitNotification(request, sitter.account, {
           type: 'BOOKING_WITHDRAWN',
           role: 'SITTER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(noti.title).toBe('飼主已撤回預約');
         expect(noti.content).toContain(`（${p.F}）`);
@@ -1689,15 +1689,15 @@ test.describe('TS-JOURNEY-02 預約到付款成立', { tag: '@journey' }, () => 
         const no = await awaitNotification(request, owner, {
           type: 'BOOKING_DECLINED',
           role: 'OWNER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(no.content).toContain('預約已婉拒');
         expect(no.content).toContain('檔期已滿');
-        expect(no.linkUrl).toBe(`/owner/orders/${orderId}`);
+        expect(no.linkPath).toBe(`/owner/orders/${orderId}`);
         const ns = await awaitNotification(request, sitter.account, {
           type: 'BOOKING_DECLINED_SELF',
           role: 'SITTER',
-          predicate: (n) => n.linkUrl.includes(orderId)
+          predicate: (n) => n.linkPath.includes(orderId)
         });
         expect(ns.content).toContain('您已婉拒 旅程飼主 的預約');
         return {
