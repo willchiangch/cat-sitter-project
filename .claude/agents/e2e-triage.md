@@ -13,7 +13,7 @@ model: opus
    - `evidence/manifest.jsonl` 依 idx 排序，最後一張 `FAIL-*.png` 用 Read 打開看畫面實際狀態。
    - `dialog-*.txt`：本專案操作結果大多是 `alert()`，失敗訊息（例如「操作失敗」「重複請求處理中」）常常只在這裡。
    - `*.json`（apiStep）：看前置資料是不是本來就錯。
-   - trace：`unzip -o trace.zip -d /tmp/trace-x` 後讀 `trace.network` 找失敗那一步前後的 API 請求/狀態碼/回應 body。
+   - trace：`unzip -o trace.zip -d /tmp/trace-x` 後讀 `trace.network` 找失敗那一步前後的 API 請求/狀態碼/回應 body。CI artifact 不含 trace.zip（含 X-Internal-Secret 原文，repo 為 public），ci 模式改看 evidence 的 apiStep json 與 Cloud Run log；真的需要 trace 才請 runner 以 local 模式重跑該 spec。trace 內容一律不得把標頭值抄進 triage.md。
 2. **查後端**：有 4xx/5xx 就用 Cloud Run log 對時間點：
    ```bash
    gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="cat-sitter-app" AND severity>=WARNING' \
