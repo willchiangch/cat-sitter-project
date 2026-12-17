@@ -59,6 +59,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -1035,5 +1036,82 @@ class AuthControllerTest {
                             .content(googleBody)).andReturn());
             assertSingleSessionAfterRound(userId, results, "第 " + (round + 1) + " 輪 switch-role/Google");
         }
+    }
+
+    // --- 迴歸測試：switch-role CLIENT 的 token role claim（e2e-cycle 20261217 F1/F3/F4） ---
+
+    /** 解 JWT payload 的 role claim（不驗簽，只看簽了什麼）。 */
+    private String roleClaimOf(String jwt) throws Exception {
+        String payload = new String(java.util.Base64.getUrlDecoder().decode(jwt.split("\\.")[1]),
+                java.nio.charset.StandardCharsets.UTF_8);
+        return objectMapper.readTree(payload).get("role").asText();
+    }
+
+    private String switchRole(String accessToken, String targetRole) throws Exception {
+        return mockMvc.perform(post("/api/auth/switch-role")
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetRole\":\"" + targetRole + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    /** 飼主端點（hasRole('OWNER') 與 hasAnyRole('OWNER','SITTER')）用此 token 應 200，不得 403 ROLE_MISMATCH。 */
+    private void assertOwnerApisAccessible(String accessToken) throws Exception {
+        mockMvc.perform(get("/api/orders/owner?tab=ACTIVE").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/notifications/preferences").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("迴歸測試：switch-role CLIENT 簽出的 token role claim 應為 OWNER，飼主 API 不 403，refresh 後仍為 OWNER")
+    void should_SignOwnerClaim_When_SwitchRoleToClient() throws Exception {
+        String json = registerAndVerify("switchclient@test.com", "password123", "Switch Client", "OWNER");
+        UUID userId = UUID.fromString(com.jayway.jsonpath.JsonPath.read(json, "$.userId"));
+        String loginToken = com.jayway.jsonpath.JsonPath.read(json, "$.accessToken");
+
+        String sitterJson = switchRole(loginToken, "SITTER");
+        String sitterToken = com.jayway.jsonpath.JsonPath.read(sitterJson, "$.accessToken");
+        assertEquals("SITTER", roleClaimOf(sitterToken));
+
+        String ownerJson = switchRole(sitterToken, "CLIENT");
+        String ownerToken = com.jayway.jsonpath.JsonPath.read(ownerJson, "$.accessToken");
+        String ownerRefresh = com.jayway.jsonpath.JsonPath.read(ownerJson, "$.refreshToken");
+        assertEquals("OWNER", roleClaimOf(ownerToken), "switch-role CLIENT 的 access token claim 必須是 OWNER");
+        assertEquals("OWNER", com.jayway.jsonpath.JsonPath.read(ownerJson, "$.role"));
+        assertEquals("OWNER", refreshTokenRepository.findByToken(ownerRefresh).orElseThrow().getActiveRole());
+        // Profile.type 仍沿用 CLIENT 命名
+        assertTrue(profileRepository.findByUserIdAndType(userId, "CLIENT").isPresent());
+
+        assertOwnerApisAccessible(ownerToken);
+
+        String refreshed = mockMvc.perform(post("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + ownerRefresh + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andReturn().getResponse().getContentAsString();
+        String refreshedToken = com.jayway.jsonpath.JsonPath.read(refreshed, "$.accessToken");
+        assertEquals("OWNER", roleClaimOf(refreshedToken));
+        assertOwnerApisAccessible(refreshedToken);
+    }
+
+    @Test
+    @DisplayName("迴歸測試：修正前留下 active_role='CLIENT' 的舊 refresh token，refresh 後應拿到 OWNER claim")
+    void should_NormalizeLegacyClientActiveRole_When_Refresh() throws Exception {
+        String json = registerAndVerify("legacyclient@test.com", "password123", "Legacy Client", "OWNER");
+        String refreshToken = com.jayway.jsonpath.JsonPath.read(json, "$.refreshToken");
+        jdbcTemplate.update("UPDATE refresh_tokens SET active_role = 'CLIENT' WHERE token = ?", refreshToken);
+
+        String refreshed = mockMvc.perform(post("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + refreshToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = com.jayway.jsonpath.JsonPath.read(refreshed, "$.accessToken");
+        assertEquals("OWNER", roleClaimOf(accessToken));
+        assertOwnerApisAccessible(accessToken);
     }
 }

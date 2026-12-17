@@ -28,6 +28,7 @@ import {
   serverDate,
   sitterSetup,
   switchRole,
+  tokenRoleClaim,
   trackApiCalls,
   unwrap
 } from './helpers';
@@ -131,7 +132,7 @@ async function book(request: APIRequestContext, owner: Owner, sitter: Sitter, of
       ],
       expectedAmount: unitPrice
     }),
-    'E1 BOOK'
+    `E1 BOOK（owner token role claim=${tokenRoleClaim(owner.account.accessToken)}）`
   );
   await awaitOrderStatus(request, sitter.account, created.orderId, ['PENDING']);
   return created;

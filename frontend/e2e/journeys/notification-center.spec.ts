@@ -34,6 +34,7 @@ import {
   serverNowMs,
   sitterSetup,
   switchRole,
+  tokenRoleClaim,
   taipeiMidnightMs,
   tpe,
   trackApiCalls,
@@ -128,7 +129,12 @@ async function book(
     ],
     expectedAmount: unitPrice ?? 0
   });
-  expect(res.status, `BOOK E1 HTTP（code=${res.error?.code}）`).toBe(201);
+  // 失敗訊息附 owner.role 與 token 實際的 role claim（不印 token）：20261217 F1 的 403 ROLE_MISMATCH
+  // 是 switch-role 簽出 role=CLIENT，過去要翻 trace 解 JWT 才看得出來
+  expect(
+    res.status,
+    `BOOK E1 HTTP（code=${res.error?.code}；owner.role=${owner.role}；token role claim=${tokenRoleClaim(owner.accessToken)}）`
+  ).toBe(201);
   return res.body.orderId;
 }
 

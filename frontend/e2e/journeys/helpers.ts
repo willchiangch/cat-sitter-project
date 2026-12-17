@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
 import type { ApiErrorBody } from '../../src/api/apiError';
+import { withRedactedErrors } from '../support/redact';
 import type {
   AcceptedModification,
   BookingContext,
@@ -140,7 +141,10 @@ async function isNonJsonError(res: APIResponse, statuses: number[]): Promise<boo
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 前置用：GFE 冷啟 abort（429/503 非 JSON）與 gateway 錯誤頁（502/503/504 非 JSON）退避重送 */
-async function sendWithInfraRetry(send: () => Promise<APIResponse>): Promise<APIResponse> {
+async function sendWithInfraRetry(rawSend: () => Promise<APIResponse>): Promise<APIResponse> {
+  // Playwright 請求逾時 / 連線失敗的錯誤訊息 call log 會列出 X-Internal-Secret、Authorization 標頭值，
+  // 錯誤離開 helper 前先遮蔽（e2e-cycle 20261217 安全警示，redact.ts）
+  const send = () => withRedactedErrors(rawSend);
   let res = await send();
   for (const ms of COLD_START_DELAYS_MS) {
     if (!(await isNonJsonError(res, COLD_START_STATUSES))) break;
@@ -266,8 +270,26 @@ export async function provisionAndLogin(
 }
 
 /**
+ * 解 access token（JWT）payload 的 `role` claim，不驗簽、不印 token 本身；解不出來回 null。
+ * 證據 / 失敗訊息需要「這顆 token 到底簽成什麼角色」時用（e2e-cycle 20261217 F1）。
+ */
+export function tokenRoleClaim(accessToken: string | undefined): string | null {
+  try {
+    const payload = (accessToken ?? '').split('.')[1];
+    if (!payload) return null;
+    const claim = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))?.role;
+    return typeof claim === 'string' ? claim : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `POST /api/auth/switch-role`：雙角色帳號取得另一個 currentRole 的 token（SD-ORDER G4a 測試用）。
- * 後端只收 `CLIENT` / `SITTER`（AuthService.switchRole）；回傳的 TestAccount.role 換回 OWNER / SITTER 命名。
+ * 後端只收 `CLIENT` / `SITTER`（AuthService.switchRole），簽出的 token role claim 必須是 OWNER / SITTER（SD-001 §API 1）。
+ * TestAccount.role 直接取自 token claim，不自行改寫：過去這裡把 CLIENT 一律寫成 OWNER，蓋掉了後端
+ * 簽出 `role=CLIENT`（飼主 API 全部 403 ROLE_MISMATCH）的真實 bug（e2e-cycle 20261217 F1）。
+ * claim 與目標不符直接丟錯，錯誤訊息帶 claim，不帶 token。
  */
 export async function switchRole(
   request: APIRequestContext,
@@ -280,9 +302,16 @@ export async function switchRole(
   });
   if (!res.ok()) throw new Error(`switch-role ${res.status()}: ${await res.text()}`);
   const body = (await res.json()) as AuthBody;
+  const claim = tokenRoleClaim(body.accessToken);
+  const expected: AccountRole = targetRole === 'CLIENT' ? 'OWNER' : 'SITTER';
+  if (claim !== expected) {
+    throw new Error(
+      `switch-role ${targetRole} 簽出的 token role claim=${claim ?? '(無法解析)'}，預期 ${expected}`
+    );
+  }
   return {
     ...account,
-    role: targetRole === 'CLIENT' ? 'OWNER' : 'SITTER',
+    role: claim,
     accessToken: body.accessToken,
     refreshToken: body.refreshToken ?? account.refreshToken
   };
@@ -572,9 +601,10 @@ export async function inspectOrder(
   request: APIRequestContext,
   orderId: string
 ): Promise<OrderInspection> {
-  const res = await request.get(
-    `/api/internal/test-data/orders/${encodeURIComponent(orderId)}/inspect`,
-    { headers: internalHeaders() }
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/orders/${encodeURIComponent(orderId)}/inspect`, {
+      headers: internalHeaders()
+    })
   );
   if (!res.ok()) throw new Error(`inspect ${orderId} ${res.status()}: ${await res.text()}`);
   return (await res.json()) as OrderInspection;
@@ -782,6 +812,8 @@ interface SendOptions {
   /** 冪等端點：給字串用該 key；給 true 自動產生 */
   idempotencyKey?: string | true;
   headers?: Record<string, string>;
+  /** 單次請求逾時（ms）；未給時 multipart 用 120s，其餘吃 actionTimeout 30s。已知較慢的呼叫才放寬 */
+  timeout?: number;
 }
 
 async function send<T>(
@@ -798,13 +830,17 @@ async function send<T>(
     ...(key ? { 'Idempotency-Key': key } : {}),
     ...opts.headers
   };
-  const res = await request.fetch(url, {
-    method,
-    headers,
-    // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
-    ...(opts.multipart ? { multipart: opts.multipart, timeout: 120_000 } : {}),
-    ...(opts.data !== undefined ? { data: opts.data } : {})
-  });
+  // 錯誤（逾時等）的 call log 含標頭值，離開前遮蔽（redact.ts）
+  const res = await withRedactedErrors(() =>
+    request.fetch(url, {
+      method,
+      headers,
+      // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
+      ...(opts.multipart ? { multipart: opts.multipart } : {}),
+      ...(opts.timeout || opts.multipart ? { timeout: opts.timeout ?? 120_000 } : {}),
+      ...(opts.data !== undefined ? { data: opts.data } : {})
+    })
+  );
   const text = await res.text();
   let parsed: unknown = undefined;
   if (text) {
@@ -2246,11 +2282,16 @@ export const notifyTestApi = {
     if (!res.ok) return res as unknown as ApiResult<NotificationPage<NotificationItem>>;
     return { ...res, body: { ...res.body, content: res.body.content.map(toNotificationItem) } };
   },
-  /** NT2：經真實 `enqueue` 造通知，回 `{ notificationIds }` */
+  /**
+   * NT2：經真實 `enqueue` 造通知，回 `{ notificationIds }`。
+   * SD-NOTIFY §6.6 規定同一交易內逐筆 enqueue，正式站約 280ms/筆：NF-21 的 120 則約 34s，
+   * 超過預設 30s（e2e-cycle 20261217 F2，伺服器端其實都 200 完成），count > 20 放寬到 90s
+   */
   seed: (r: APIRequestContext, body: SeedNotificationInput) =>
     send<{ notificationIds: string[] }>(r, 'POST', '/api/internal/test-data/notifications', {
       internal: true,
-      data: body
+      data: body,
+      timeout: (body.count ?? 1) > 20 ? 90_000 : undefined
     }),
   /** NT3：平移 `created_at`（負值 = 提前） */
   shiftTime: (r: APIRequestContext, notificationId: string, minutes: number) =>
@@ -2674,9 +2715,11 @@ export async function inspectKyc(
   request: APIRequestContext,
   sitterId: string
 ): Promise<KycInspection> {
-  const res = await request.get(`/api/internal/test-data/kyc/sitters/${enc(sitterId)}/inspect`, {
-    headers: internalHeaders()
-  });
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/kyc/sitters/${enc(sitterId)}/inspect`, {
+      headers: internalHeaders()
+    })
+  );
   if (!res.ok()) throw new Error(`KT1 inspect ${sitterId} ${res.status()}: ${await res.text()}`);
   return (await res.json()) as KycInspection;
 }
@@ -2942,9 +2985,11 @@ export async function avatarObjects(
   request: APIRequestContext,
   sitterId: string
 ): Promise<{ objectKey: string; contentType: string; sizeBytes: number; createdAt: string }[]> {
-  const res = await request.get(`/api/internal/test-data/sitters/${enc(sitterId)}/avatar-objects`, {
-    headers: internalHeaders()
-  });
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/sitters/${enc(sitterId)}/avatar-objects`, {
+      headers: internalHeaders()
+    })
+  );
   if (!res.ok()) throw new Error(`ST1 ${sitterId} ${res.status()}: ${await res.text()}`);
   return ((await res.json()) as { objects?: [] }).objects ?? [];
 }
@@ -3201,9 +3246,10 @@ export async function keywordAudits(
   request: APIRequestContext,
   keywordId: string
 ): Promise<KeywordAudit[]> {
-  const res = await request.get(
-    `/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`,
-    { headers: internalHeaders() }
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`, {
+      headers: internalHeaders()
+    })
   );
   if (!res.ok()) throw new Error(`ST2 ${keywordId} ${res.status()}: ${await res.text()}`);
   return ((await res.json()) as { audits?: KeywordAudit[] }).audits ?? [];

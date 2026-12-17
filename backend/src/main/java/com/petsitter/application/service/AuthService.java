@@ -254,7 +254,9 @@ public class AuthService {
                         log.warn("[AuthService] Refresh token has no activeRole, falling back to user default role: {} for userId: {}", user.getRole(), user.getId());
                     }
                     // Null-safety fallback: 若 activeRole 欄位為 NULL，則 fallback 回退至 user.getRole()
-                    String role = token.getActiveRole() != null ? token.getActiveRole() : user.getRole();
+                    // 2026-12 修正前 switch-role CLIENT 會把 active_role 存成 'CLIENT'，正規化成 OWNER，
+                    // 否則 refresh 出來的 token 仍是 ROLE_CLIENT，飼主 API 全部 403 ROLE_MISMATCH（SD-001 §API 1）
+                    String role = toTokenRole(token.getActiveRole() != null ? token.getActiveRole() : user.getRole());
                     
                     java.util.Map<String, Object> extraClaims = new java.util.HashMap<>();
                     extraClaims.put("userId", user.getId().toString());
@@ -290,26 +292,37 @@ public class AuthService {
             throw com.petsitter.application.exception.LegacyBusinessException.invalidParameter("無效的目標角色");
         }
 
+        // Profile.type 沿用 CLIENT 命名；token role claim 一律 OWNER / SITTER（授權用 hasRole('OWNER')）
         ensureProfileExists(user.getId(), targetRole);
+        String tokenRole = toTokenRole(targetRole);
 
-        // 1+2. 註銷舊的 refresh token，建立新的並將 activeRole 寫入為 targetRole（單一 session）
-        RefreshToken newRefreshToken = replaceRefreshToken(user, targetRole);
+        // 1+2. 註銷舊的 refresh token，建立新的並將 activeRole 寫入為 tokenRole（單一 session）
+        RefreshToken newRefreshToken = replaceRefreshToken(user, tokenRole);
 
 
-        // 3. 簽發新的 access token (claims 塞入 userId 與 targetRole)
+        // 3. 簽發新的 access token (claims 塞入 userId 與 tokenRole)
         java.util.Map<String, Object> extraClaims = new java.util.HashMap<>();
         extraClaims.put("userId", user.getId().toString());
-        String accessToken = jwtUtils.generateToken(user.getEmail(), targetRole, extraClaims, ACCESS_TOKEN_EXPIRY);
+        String accessToken = jwtUtils.generateToken(user.getEmail(), tokenRole, extraClaims, ACCESS_TOKEN_EXPIRY);
         
-        log.info("[AuthService] Switched role successfully for userId: {} to role: {}", user.getId(), targetRole);
+        log.info("[AuthService] Switched role successfully for userId: {} to role: {}", user.getId(), tokenRole);
         return AuthResponse.builder()
                 .accessToken(accessToken)
                 .refreshToken(newRefreshToken.getToken())
                 .userId(user.getId())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
-                .role(targetRole)
+                .role(tokenRole)
                 .build();
+    }
+
+    /**
+     * switch-role 的 request 值與 Profile.type 用 CLIENT 代表飼主，但 JWT role claim 必須是 OWNER：
+     * {@code JwtAuthenticationFilter} 直接組 {@code "ROLE_" + role}，所有飼主端點都是 {@code hasRole('OWNER')}，
+     * CLIENT claim 會讓切回飼主後的每支 API 403 ROLE_MISMATCH。其他值（OWNER / SITTER / ADMIN）原樣回傳。
+     */
+    static String toTokenRole(String role) {
+        return "CLIENT".equals(role) ? "OWNER" : role;
     }
 
     /**

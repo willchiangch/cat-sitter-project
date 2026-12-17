@@ -256,6 +256,7 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 - 導頁後的落地頁也要 mock（例如 `mockOrderDetail()`、`mockOrderList()`（`frontend/e2e/support/mockApi.ts`）），並在截圖前斷言業務內容（如 `order-status-badge`）已渲染，不能只斷言 URL。
 - 尚未改用 mockSession 的舊 spec（不在上述機制內）見 `.e2e-runs/20261024-backlog/fix-batch6.md`「另外發現」。
 - **證據 JSON 的遮蔽（`e2e/support/evidence.ts` 的 `apiStep`，2026-10-25 驗收 A6）**：key 符合 `token|password|secret|authorization` 的值遞迴遮成 `"***"`，但 `null` / `undefined` / 空字串原樣保留，讓「token 已清成 null」看得出來（過去整個 `tokens` 物件被遮成 `"***"`）；巢狀物件 / 陣列裡每個非空葉值都遮，不會因為內層 key 不敏感而漏出。key 不敏感的字串中夾帶 JWT 形狀（`eyJ….….…`）的片段也遮成 `eyJ***`（例如 `authHeaders: ['Bearer eyJ…']`）；mock 的假 token 不是 JWT 形狀，保留可讀。
+- **錯誤訊息與證據的敏感標頭遮蔽（2026-12-17，e2e-cycle 20261217 安全警示）**：Playwright `APIRequestContext` 逾時 / 失敗的錯誤訊息 call log 會逐行列出送出的標頭（`- X-Internal-Secret: <值>`、`- Authorization: Bearer <JWT>`），曾原文寫進 `results.json`、HTML report、`error-context.md` 與 apiStep 的 FAIL json。規則集中在 `e2e/support/redact.ts`：依標頭名稱（`X-Internal-Secret` / `Authorization` / `Proxy-Authorization` / `Cookie` / `Set-Cookie`，call log 與 JSON 兩種形式）遮值，並把環境變數 `INTERNAL_CRON_SECRET` 的實際值出現處一律遮成 `***`。套用點：`step()` / `apiStep()` 失敗時錯誤離開步驟前就地遮蔽 message / stack（Playwright 之後序列化進報告的就是遮過的版本）、`record()` 落地的所有文字 / JSON 證據、`journeys/helpers.ts` 的 `send()`、`sendWithInfraRetry()` 與直接帶內部標頭的 inspect 類 GET（`withRedactedErrors`）。自檢：`scripts/check-e2e-redact.mjs`（`npm run e2e:lint` 的一部分）。已知限制：`trace: 'on'` 的 `trace.zip` 網路紀錄仍含完整請求標頭（Playwright 無遮蔽選項），CI 的 Playwright report / trace artifact 必須視同含 secret。
 
 ---
 
@@ -349,6 +350,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-17 | §4 證據規範補「錯誤訊息與證據的敏感標頭遮蔽」（`e2e/support/redact.ts`、`check-e2e-redact.mjs`）。測試工具實作細節，狀態維持 Approved | e2e-cycle 20261217 安全警示：NF-21 call log 洩漏 `X-Internal-Secret` |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.2 F-1 ~ F-5：§2.5 新增「API 回應決定的導頁須再以 `matchRoutes` 比對已知路由」與 `routes.tsx` 抽常數 `appRouteElements` + `createRoutesFromElements`（F-5）；新增 §2.12 角色前綴路由守衛（`RoleRouteGuard` + `roleRouteGuardLogic`，掛在 `RequireAuth` > `App` 下、所有 `RequireRole` 之外，只判定 `/owner/*`、`/sitter/*`；NA4 `retry: false`）（F-2）；§3 目錄新增 `components/auth`、`components/notifications`、通知與偏好頁、`routes.tsx`，註明 `AppHeader` 鈴鐺移除（F-4）；§3 BottomNav 由待辦改為現況表：依 SD-NOTIFY CQ-6 只放「通知」一項，其餘 4 項待定，偏好 / 帳號設定 / 角色切換入口暫放 `/demo`（F-1）；§4 登記不加角色前綴的 testid 例外（F-3） | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§6.4 KYC `REJECTED` 標籤改「未通過」（對齊 PRD-017 BR-14、SD-TRUST §9.2） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.7 保母頭像一律輸出 JPEG 品質 0.9、長邊 ≤ 1024 px、透明區白底（不適用「維持原格式」）；新增 §2.10 Text Clamp 共用規則（`ClampedText`、預設 5 行、`{testid}-toggle`「顯示更多」/「隱藏內容」、量測方式、恰好 5 行不顯示切換、Vitest stub 與 E2E 分工）；新增 §2.11 錯誤碼文案歸屬（模組錯誤碼文案由各模組 SD §9 定義，本文件只放共通碼）；§6.4 保母認證狀態來源欄改 `kyc_standings.kyc_status` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5、SD-TRUST §14 SD-FRONTEND-SPEC 列；PRD-018 §9.1 X-7） |

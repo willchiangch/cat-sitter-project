@@ -67,7 +67,7 @@ gh run download <databaseId> -n playwright-report -D $RUN_DIR
       "failedStep": "B-06 飼主上傳線下付款憑證",
       "error": "錯誤訊息前 30 行",
       "evidenceDir": "$RUN_DIR/test-results/<test-dir>/evidence",
-      "trace": "$RUN_DIR/test-results/<test-dir>/trace.zip"
+      "trace": "$RUN_DIR/test-results/<test-dir>/trace.zip（ci 模式不會有，填 null）"
     }
   ]
 }

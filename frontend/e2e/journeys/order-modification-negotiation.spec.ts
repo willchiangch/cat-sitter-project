@@ -229,7 +229,10 @@ const notiDelta = (before: OrderInspection, after: OrderInspection, t: string) =
   countNotifications(after, t) - countNotifications(before, t);
 
 test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, () => {
-  test.setTimeout(420_000);
+  // T1（主線 + 退款分支同一張單）在正式站實測約 380–430s：E2 單次 2–2.7s × 約 52 次是主要耗時，
+  // 加上 SD-NOTIFY 前端每頁多打的 NA4 / kyc summary。420s 已用到 90% 以上（e2e-cycle 20261217 F5
+  // J4-21 斷言途中被 test timeout 中斷），放寬到 600s。長期依 TS-JOURNEY-04 §5 把 T1 拆成兩個 test（需先改 TS）。
+  test.setTimeout(600_000);
 
   test('T1 主線（增加行程補款 → SETTLED）+ 退款分支（減少行程退款 → SETTLED）', async ({
     request,
