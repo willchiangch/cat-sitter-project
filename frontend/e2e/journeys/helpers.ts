@@ -807,6 +807,8 @@ interface SendOptions {
   /** 冪等端點：給字串用該 key；給 true 自動產生 */
   idempotencyKey?: string | true;
   headers?: Record<string, string>;
+  /** 單次請求逾時（ms）；未給時 multipart 用 120s，其餘吃 actionTimeout 30s。已知較慢的呼叫才放寬 */
+  timeout?: number;
 }
 
 async function send<T>(
@@ -827,7 +829,8 @@ async function send<T>(
     method,
     headers,
     // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
-    ...(opts.multipart ? { multipart: opts.multipart, timeout: 120_000 } : {}),
+    ...(opts.multipart ? { multipart: opts.multipart } : {}),
+    ...(opts.timeout || opts.multipart ? { timeout: opts.timeout ?? 120_000 } : {}),
     ...(opts.data !== undefined ? { data: opts.data } : {})
   });
   const text = await res.text();
@@ -2271,11 +2274,16 @@ export const notifyTestApi = {
     if (!res.ok) return res as unknown as ApiResult<NotificationPage<NotificationItem>>;
     return { ...res, body: { ...res.body, content: res.body.content.map(toNotificationItem) } };
   },
-  /** NT2：經真實 `enqueue` 造通知，回 `{ notificationIds }` */
+  /**
+   * NT2：經真實 `enqueue` 造通知，回 `{ notificationIds }`。
+   * SD-NOTIFY §6.6 規定同一交易內逐筆 enqueue，正式站約 280ms/筆：NF-21 的 120 則約 34s，
+   * 超過預設 30s（e2e-cycle 20261217 F2，伺服器端其實都 200 完成），count > 20 放寬到 90s
+   */
   seed: (r: APIRequestContext, body: SeedNotificationInput) =>
     send<{ notificationIds: string[] }>(r, 'POST', '/api/internal/test-data/notifications', {
       internal: true,
-      data: body
+      data: body,
+      timeout: (body.count ?? 1) > 20 ? 90_000 : undefined
     }),
   /** NT3：平移 `created_at`（負值 = 提前） */
   shiftTime: (r: APIRequestContext, notificationId: string, minutes: number) =>
