@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { test, expect, type Page, type Request } from '@playwright/test';
+import { redactError, redactSecrets } from './redact';
 
 /**
  * E2E 測試報告的「證據」統一出口。規則：
@@ -17,6 +18,9 @@ import { test, expect, type Page, type Request } from '@playwright/test';
  * 5. 截圖前會等可見的 <img> 載入完成（上限 5 秒）。逾時仍在載入的 src 記在 manifest 的
  *    note.imagesPending，載入失敗（404/無權限，naturalWidth=0）的記在 note.imagesBroken，
  *    驗收時看到截圖缺圖，先查這兩個欄位判斷是產品 bug 還是截太早。
+ * 6. 敏感標頭遮蔽（e2e-cycle 20261217）：step()/apiStep() 失敗時，錯誤離開步驟前先就地遮蔽 message/stack
+ *    （Playwright call log 會列出 `X-Internal-Secret`、`Authorization`、`Cookie` 標頭值），所以 results.json、
+ *    HTML report、error-context.md 與 FAIL json 都只看得到 `***`；所有文字/JSON 證據落地前也再遮一次。規則見 redact.ts。
  *
  * 所有附件依呼叫順序自動編號（01-、02-…），報告裡的順序 = 實際發生順序。
  * 檔案同時落地在 test-results/<test>/evidence/，並寫一份 manifest.jsonl（給驗收 agent 逐步比對 TS 文件用）。
@@ -168,7 +172,7 @@ async function record(
   const dir = info.outputPath('evidence');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${idx}-${safe}.${ext}`);
-  fs.writeFileSync(file, body);
+  fs.writeFileSync(file, typeof body === 'string' ? redactSecrets(body) : body);
   const contentType =
     ext === 'png' ? 'image/png' : ext === 'json' ? 'application/json' : 'text/plain';
   await info.attach(`${idx}-${label}`, { path: file, contentType });
@@ -207,8 +211,9 @@ export async function step<T>(label: string, page: Page, body: () => Promise<T>)
     try {
       result = await body();
     } catch (err) {
+      const safeErr = redactError(err);
       await snap(page, `FAIL-${label}`).catch(() => {});
-      throw err;
+      throw safeErr;
     }
     await snap(page, label);
     if (result !== undefined) {
@@ -286,12 +291,17 @@ export async function apiStep<T>(label: string, body: () => Promise<T>): Promise
     try {
       result = await body();
     } catch (err) {
-      // 失敗也要留證據：過去 apiStep 一失敗 evidence/ 什麼都沒有，只能翻 trace
-      const error = err instanceof Error ? { message: err.message, stack: err.stack } : String(err);
+      // 失敗也要留證據：過去 apiStep 一失敗 evidence/ 什麼都沒有，只能翻 trace。
+      // 先遮蔽再落地與重丟：call log 裡的 X-Internal-Secret 曾原文寫進 FAIL json 與 results.json（20261217）
+      const safeErr = redactError(err);
+      const error =
+        safeErr instanceof Error
+          ? { message: safeErr.message, stack: safeErr.stack }
+          : String(safeErr);
       await record('api', `FAIL-${label}`, 'json', JSON.stringify({ error }, null, 2)).catch(
         () => {}
       );
-      throw err;
+      throw safeErr;
     }
     await record('api', label, 'json', toEvidenceJson(result ?? null));
     return result;

@@ -10,7 +10,7 @@
     "test:unit": "vitest run",
     "preview": "vite preview",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,md}\"",
-    "e2e:lint": "node scripts/check-e2e-evidence.mjs"
+    "e2e:lint": "node scripts/check-e2e-evidence.mjs && node scripts/check-e2e-redact.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.6",

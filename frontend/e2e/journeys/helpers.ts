@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
 import type { ApiErrorBody } from '../../src/api/apiError';
+import { withRedactedErrors } from '../support/redact';
 import type {
   AcceptedModification,
   BookingContext,
@@ -140,7 +141,10 @@ async function isNonJsonError(res: APIResponse, statuses: number[]): Promise<boo
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 前置用：GFE 冷啟 abort（429/503 非 JSON）與 gateway 錯誤頁（502/503/504 非 JSON）退避重送 */
-async function sendWithInfraRetry(send: () => Promise<APIResponse>): Promise<APIResponse> {
+async function sendWithInfraRetry(rawSend: () => Promise<APIResponse>): Promise<APIResponse> {
+  // Playwright 請求逾時 / 連線失敗的錯誤訊息 call log 會列出 X-Internal-Secret、Authorization 標頭值，
+  // 錯誤離開 helper 前先遮蔽（e2e-cycle 20261217 安全警示，redact.ts）
+  const send = () => withRedactedErrors(rawSend);
   let res = await send();
   for (const ms of COLD_START_DELAYS_MS) {
     if (!(await isNonJsonError(res, COLD_START_STATUSES))) break;
@@ -597,9 +601,10 @@ export async function inspectOrder(
   request: APIRequestContext,
   orderId: string
 ): Promise<OrderInspection> {
-  const res = await request.get(
-    `/api/internal/test-data/orders/${encodeURIComponent(orderId)}/inspect`,
-    { headers: internalHeaders() }
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/orders/${encodeURIComponent(orderId)}/inspect`, {
+      headers: internalHeaders()
+    })
   );
   if (!res.ok()) throw new Error(`inspect ${orderId} ${res.status()}: ${await res.text()}`);
   return (await res.json()) as OrderInspection;
@@ -825,14 +830,17 @@ async function send<T>(
     ...(key ? { 'Idempotency-Key': key } : {}),
     ...opts.headers
   };
-  const res = await request.fetch(url, {
-    method,
-    headers,
-    // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
-    ...(opts.multipart ? { multipart: opts.multipart } : {}),
-    ...(opts.timeout || opts.multipart ? { timeout: opts.timeout ?? 120_000 } : {}),
-    ...(opts.data !== undefined ? { data: opts.data } : {})
-  });
+  // 錯誤（逾時等）的 call log 含標頭值，離開前遮蔽（redact.ts）
+  const res = await withRedactedErrors(() =>
+    request.fetch(url, {
+      method,
+      headers,
+      // multipart 可能是 20 MB 以上的大檔（KY-12），上傳時間不能受 actionTimeout 限制
+      ...(opts.multipart ? { multipart: opts.multipart } : {}),
+      ...(opts.timeout || opts.multipart ? { timeout: opts.timeout ?? 120_000 } : {}),
+      ...(opts.data !== undefined ? { data: opts.data } : {})
+    })
+  );
   const text = await res.text();
   let parsed: unknown = undefined;
   if (text) {
@@ -2707,9 +2715,11 @@ export async function inspectKyc(
   request: APIRequestContext,
   sitterId: string
 ): Promise<KycInspection> {
-  const res = await request.get(`/api/internal/test-data/kyc/sitters/${enc(sitterId)}/inspect`, {
-    headers: internalHeaders()
-  });
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/kyc/sitters/${enc(sitterId)}/inspect`, {
+      headers: internalHeaders()
+    })
+  );
   if (!res.ok()) throw new Error(`KT1 inspect ${sitterId} ${res.status()}: ${await res.text()}`);
   return (await res.json()) as KycInspection;
 }
@@ -2975,9 +2985,11 @@ export async function avatarObjects(
   request: APIRequestContext,
   sitterId: string
 ): Promise<{ objectKey: string; contentType: string; sizeBytes: number; createdAt: string }[]> {
-  const res = await request.get(`/api/internal/test-data/sitters/${enc(sitterId)}/avatar-objects`, {
-    headers: internalHeaders()
-  });
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/sitters/${enc(sitterId)}/avatar-objects`, {
+      headers: internalHeaders()
+    })
+  );
   if (!res.ok()) throw new Error(`ST1 ${sitterId} ${res.status()}: ${await res.text()}`);
   return ((await res.json()) as { objects?: [] }).objects ?? [];
 }
@@ -3234,9 +3246,10 @@ export async function keywordAudits(
   request: APIRequestContext,
   keywordId: string
 ): Promise<KeywordAudit[]> {
-  const res = await request.get(
-    `/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`,
-    { headers: internalHeaders() }
+  const res = await withRedactedErrors(() =>
+    request.get(`/api/internal/test-data/forbidden-keywords/${enc(keywordId)}/audits`, {
+      headers: internalHeaders()
+    })
   );
   if (!res.ok()) throw new Error(`ST2 ${keywordId} ${res.status()}: ${await res.text()}`);
   return ((await res.json()) as { audits?: KeywordAudit[] }).audits ?? [];
