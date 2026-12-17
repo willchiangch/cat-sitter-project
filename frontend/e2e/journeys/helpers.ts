@@ -266,8 +266,26 @@ export async function provisionAndLogin(
 }
 
 /**
+ * 解 access token（JWT）payload 的 `role` claim，不驗簽、不印 token 本身；解不出來回 null。
+ * 證據 / 失敗訊息需要「這顆 token 到底簽成什麼角色」時用（e2e-cycle 20261217 F1）。
+ */
+export function tokenRoleClaim(accessToken: string | undefined): string | null {
+  try {
+    const payload = (accessToken ?? '').split('.')[1];
+    if (!payload) return null;
+    const claim = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))?.role;
+    return typeof claim === 'string' ? claim : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `POST /api/auth/switch-role`：雙角色帳號取得另一個 currentRole 的 token（SD-ORDER G4a 測試用）。
- * 後端只收 `CLIENT` / `SITTER`（AuthService.switchRole）；回傳的 TestAccount.role 換回 OWNER / SITTER 命名。
+ * 後端只收 `CLIENT` / `SITTER`（AuthService.switchRole），簽出的 token role claim 必須是 OWNER / SITTER（SD-001 §API 1）。
+ * TestAccount.role 直接取自 token claim，不自行改寫：過去這裡把 CLIENT 一律寫成 OWNER，蓋掉了後端
+ * 簽出 `role=CLIENT`（飼主 API 全部 403 ROLE_MISMATCH）的真實 bug（e2e-cycle 20261217 F1）。
+ * claim 與目標不符直接丟錯，錯誤訊息帶 claim，不帶 token。
  */
 export async function switchRole(
   request: APIRequestContext,
@@ -280,9 +298,16 @@ export async function switchRole(
   });
   if (!res.ok()) throw new Error(`switch-role ${res.status()}: ${await res.text()}`);
   const body = (await res.json()) as AuthBody;
+  const claim = tokenRoleClaim(body.accessToken);
+  const expected: AccountRole = targetRole === 'CLIENT' ? 'OWNER' : 'SITTER';
+  if (claim !== expected) {
+    throw new Error(
+      `switch-role ${targetRole} 簽出的 token role claim=${claim ?? '(無法解析)'}，預期 ${expected}`
+    );
+  }
   return {
     ...account,
-    role: targetRole === 'CLIENT' ? 'OWNER' : 'SITTER',
+    role: claim,
     accessToken: body.accessToken,
     refreshToken: body.refreshToken ?? account.refreshToken
   };

@@ -70,6 +70,14 @@
 
 `order-eval.spec.ts`（SD-006 區塊）、`sitter-ledger.spec.ts` 每個測試都直接深連結進受保護頁面，改在 `beforeEach` 以 `addInitScript` 標記 `authMode=seed`（模擬「已從 Demo 入口進來過」）。
 
+**switch-role 切回飼主簽出 `role=CLIENT` claim（2026-12-17，e2e-cycle 20261217 F1/F3/F4）**：`POST /api/auth/switch-role {targetRole: CLIENT}` 把 `CLIENT` 原樣簽進 JWT `role` claim 並寫入 `refresh_tokens.active_role`，`JwtAuthenticationFilter` 組成 `ROLE_CLIENT`，所有 `hasRole('OWNER')` 端點 403 `ROLE_MISMATCH`；refresh 後仍是 `CLIENT`。從保母切回飼主的使用者所有飼主操作與通知 API 都失敗。E2E helper `switchRole()` 自行把角色寫成 `OWNER`，長期把這個 bug 藏住，直到 TS-014 旅程首次用切回飼主的 token 打飼主 API 才抓到。修法見 SD-001 技術設計決策 2。
+
+| 驗證 | 預期 | 自動化 |
+| :--- | :--- | :--- |
+| 保母 → `switch-role CLIENT` | access token `role` claim、回應 `role`、`active_role` 皆 `OWNER`；`GET /api/orders/owner`、`GET /api/notifications/preferences` 200；refresh 後 claim 仍 `OWNER` | `AuthControllerTest.should_SignOwnerClaim_When_SwitchRoleToClient` |
+| 修正前留下 `active_role='CLIENT'` 的 refresh token | refresh 後 claim `OWNER`、飼主 API 200 | `AuthControllerTest.should_NormalizeLegacyClientActiveRole_When_Refresh` |
+| E2E `switchRole()` helper | 角色取自 token claim，claim 與目標不符直接丟錯（帶 claim、不帶 token） | `frontend/e2e/journeys/helpers.ts` |
+
 **Demo 種子登入撞 409 被導去 /login（2026-10，Backlog 第 3 批 D4 / 第 2 批另外發現 #1）**：種子帳號是所有 Demo 訪客共用的，後端每次登入都會刪掉並重建該帳號唯一一組 refresh token，同時有兩個登入請求（dev `<StrictMode>` effect 雙呼叫、別的分頁、mock E2E 的平行 worker）就會撞樂觀鎖回 409 `MSG_DATA_CONCURRENCY_CONFLICT`。前端拿不到 token 仍結束 loading，`RequireAuth` 把人導去 `/login`。實測 trace：失敗那次瀏覽器只送出 1 個登入請求、回 409，衝突來自其他 worker，所以光靠瀏覽器內去重不夠。修法：`loginAsRole()` 模組層級 in-flight 去重 + 409 重送（SD-001「UX 設計」）。本機 vite 下 `dispute-and-completion.spec.ts` + `sitter-profile.spec.ts` `--repeat-each=5`（3 workers）：修前 4 輪每輪 2~3 支因被導去 `/login` 失敗，修後 4 輪 0 支；剩下的失敗都是 `sitter-profile.spec.ts` 自己的平行副本互改同一筆種子保母公開檔案（409「內容已被更新」、gated 名稱），與登入無關（`--workers=1` 15/15 通過）。
 
 | 驗證 | 預期 | 自動化 |

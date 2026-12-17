@@ -28,6 +28,7 @@
   - **Token 完整回傳**：`/api/auth/switch-role` 接口被修正為返回完整 `AuthResponse`（含新的 access + refresh token）。每次切換時，舊的 refresh token 會被強制註銷 (revoke)，並建立全新的一筆。
   - **Refresh Token 角色狀態化**：在 `refresh_tokens` 表中加入 `active_role` 欄位。當 switch-role 發生時，將切換後的核心角色寫入該 refresh token 的 `active_role` 中。
   - **Refresh 邏輯重構**：重構 `AuthService.refreshToken()` 邏輯。簽發新的 access token 時，其 role 欄位**不再**讀取 DB `User.getRole()`，而是從 `RefreshToken.getActiveRole()` 讀取，確保角色狀態跨 Token 週期性存續。
+  - **Token role claim 只會是 `OWNER` / `SITTER`（2026-12-17 修正）**：`switch-role` 的 request 值與 `Profile.type` 用 `CLIENT` 代表飼主，但簽進 JWT 的 `role` claim、寫入 `refresh_tokens.active_role`、回應的 `role` 欄位一律轉成 `OWNER`（`AuthService.toTokenRole()`）。`JwtAuthenticationFilter` 直接組 `"ROLE_" + role`，所有飼主端點都是 `hasRole('OWNER')` / `hasAnyRole('OWNER','SITTER')`，過去簽成 `CLIENT` 會讓「從保母切回飼主」之後的每支飼主 API 與通知 API 都回 403 `ROLE_MISMATCH`，refresh 後仍壞（`active_role` 存的就是 `CLIENT`）。`refreshToken()` 也把既存 `active_role='CLIENT'` 正規化成 `OWNER`，修正前留下的 refresh token 不需資料遷移。迴歸：`AuthControllerTest.should_SignOwnerClaim_When_SwitchRoleToClient`、`should_NormalizeLegacyClientActiveRole_When_Refresh`；E2E helper `switchRole()` 改為從 token 解 claim 並在不符時丟錯（不再自行把 CLIENT 改寫成 OWNER）。
 
 ### 3. 角色切換與 Lazy Initialization 的並發安全
 - **問題背景**：並發切換角色時，`check-then-act` 條件競爭可能在 DB 內產生兩筆重複的 Profile。
@@ -90,7 +91,7 @@ sequenceDiagram
     
     Service->>Controller: Profile (含當前身份)
     Note over Controller: 註銷舊 RefreshToken，建立新 RefreshToken 並記錄 activeRole
-    Note over Controller: 重新簽發 Access Token，Claim 寫入 userId 與當前 Active Role
+    Note over Controller: 重新簽發 Access Token，Claim 寫入 userId 與當前 Active Role（CLIENT 一律簽成 OWNER）
     Controller-->>FE: switchRoleResponse (含新 AccessToken & RefreshToken)
     
     FE->>FE: 覆寫 localStorage.accessToken 與 localStorage.refreshToken<br/>清除前端狀態，切換主題色 (Amber/Blue)，重導向首頁
@@ -296,6 +297,7 @@ ALTER TABLE refresh_tokens ADD COLUMN active_role VARCHAR(50);
   }
 }
 ```
+- **回傳 token 的 role claim**：一律 `OWNER` / `SITTER`。`targetRole=CLIENT` 時 access token `role` claim、`refresh_tokens.active_role`、回應 `role` 欄位皆為 `OWNER`；`CLIENT` 只是 request 值與 `Profile.type`。前端 `ROLE_CLAIM_TO_APP_ROLE` 同時認 `OWNER` / `CLIENT`（相容舊 token），不需配合修改。
 
 ### 2. 門禁規則 CRUD
 | Method | Path | 說明 | 權限 |
@@ -343,3 +345,11 @@ ALTER TABLE refresh_tokens ADD COLUMN active_role VARCHAR(50);
 - **Session 失效後的換頁行為（2026-10，C1 起；Backlog 第 4 批 E1 查證）**：`RequireAuth` 為了組 `redirect` 用了 `useLocation()`，因此**每次 client-side 換頁都會重新檢查** `localStorage.accessToken`。`axiosClient` 在 API 401 且 `POST /api/auth/refresh` 也失敗時會清掉 access/refresh token；C1 之前 `RequireAuth` 不隨 location 重新渲染，token 被清後頁面停在原地、所有 API 401，要整頁重新整理才導去登入；C1 起下一次換頁就導去 `/login?redirect=<原路徑>`，登入後回原頁。這是預期行為（refresh token 真的失效才會清 token）。mock E2E 以假 token 進站時，任何沒 mock 的 API（AppHeader 的通知 / KYC 狀態等）都會觸發這條路徑，所以 mock spec 必須用 `e2e/support/mockSession.ts` 的 `mockDemoSession()`。
 - **名單輸入 Email 格式校驗**：前端欄位輸入時需有正則表達式防呆。
 - **門禁衝突 Toast**：當後端拋出互斥限制 (400) 或查無帳號 (404) 時，頁面阻擋並展示對應 Toast。
+
+---
+
+## 變更紀錄
+
+| 日期 | 變更 | 原因 |
+|------|------|------|
+| 2026-12-17 | 技術設計決策 2 與 API 1 補「token role claim 只會是 OWNER / SITTER，CLIENT 只是 request 值與 Profile.type」；`refreshToken()` 將既存 `active_role='CLIENT'` 正規化成 `OWNER`。屬實作缺陷修正（授權規則本來就只認 `ROLE_OWNER`），不改 API 契約，狀態維持 Approved | e2e-cycle 20261217 F1/F3/F4：switch-role CLIENT 簽出 `role=CLIENT`，切回飼主後飼主 API 全部 403 ROLE_MISMATCH |

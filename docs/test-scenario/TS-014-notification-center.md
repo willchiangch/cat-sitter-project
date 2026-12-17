@@ -457,12 +457,14 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 |------|------|------|------------|
 | 2026-10 | 舊情境六（Backlog 第 3 批 D1） | 通知連結寫成不存在的路由：付款確認 / 退回、照護日誌通知連 `/client/orders`，影像到期提醒連 `/visits/report?orderId=`，前端只認 3 個寫死字串；影像到期與保母推薦點了沒反應。後端改寫真實路由、前端 `resolveNotificationLink()` 轉換舊路徑並拒絕非同源。新版迴歸：NL-02（舊路徑）、NL-01（`//` 等不安全連結）；後端連結必須存在於 `routes.tsx` 改由 `NotificationListenerLinkTest`（SD-NOTIFY §10.2 改寫為掃描所有 `enqueue` 呼叫點） | 見 git 歷史 |
 | 2026-10-24 | 舊情境六（驗收 R1，測試缺陷） | `notification-links.spec.ts` 自寫 session mock、未攔落地頁 API，截圖是「Refresh token 找不到或無效」但斷言只看 URL 而綠。改用 `mockDemoSession` 與落地頁 mock、截圖前斷言業務內容、`assertNoUnmockedApi`。新版 NL- 全部沿用此規範 | 見 git 歷史 |
+| 2026-12-17 | NF-01 前置 BOOK、NP-04、RG-01 前置 BOOK（e2e-cycle 20261217 F1/F3/F4） | `POST /api/auth/switch-role {targetRole: CLIENT}` 簽出的 JWT `role` claim 是 `CLIENT`（login 簽 `OWNER`），`JwtAuthenticationFilter` 組成 `ROLE_CLIENT`，所有 `hasRole('OWNER')` / `hasAnyRole('OWNER','SITTER')` 端點回 403 `ROLE_MISMATCH`：從保母切回飼主後 E1 下單、NA4 未讀數、NA7 偏好全部失敗（偏好頁顯示「載入失敗」），refresh 後仍壞。正式使用者在 `/demo` 或路由守衛切回飼主同樣受影響。E2E helper `switchRole()` 把回傳角色自行寫成 `OWNER`，把錯誤 claim 蓋掉。修法：`AuthService` CLIENT → `OWNER` claim（含 `active_role` 與 refresh 正規化，SD-001 技術設計決策 2）；helper 改從 token 解 claim、不符即丟錯；BOOK 失敗訊息附 token role claim。迴歸：`AuthControllerTest.should_SignOwnerClaim_When_SwitchRoleToClient`、`should_NormalizeLegacyClientActiveRole_When_Refresh` | 見 git 歷史（fix/e2e-cycle-20261217） |
 | 2026-10-25 | 驗收 A5 / N17 | 通知中心頁容器 `padding: '1.5rem 0'`，左右比其他頁寬 24px；改 `PAGE_PADDING`。新版迴歸：`ui-layout-contrast.spec.ts:864` 改量第一層新路由（§5.2） | 見 git 歷史 |
 
 ## 7. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-17 | §6 補 switch-role CLIENT 簽出 `role=CLIENT` claim 的真實 bug。測試步驟未改，狀態維持 Approved | e2e-cycle 20261217 F1/F3/F4 |
 | 2026-12-16 | §1.1 `U`（`Ug` 同）補飼主標準設定；RG-01 多 SEED `ng2b` 使 Ug 兩角色未讀數不同（SITTER 1、OWNER 2），RG-05 斷言切換後 NA4 `unreadCount=2`；表頭自動化狀態改「已撰寫、待正式站執行」。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | ND-07 婉拒改填原因「檔期已滿」（原寫「不填原因」與 SD-ORDER E7 `reason` 必填衝突）。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | NL-05 API 斷言改為「初次載入含全域自動重試不計次，點重試後恰好再 1 次」（使用者 2026-12-16 決定改 TS，不改產品重試行為）；§2.5 前言補 NL-10(b) 改用 manual session 的例外；NL-08 註明「未命名使用者」為防禦分支。狀態維持 Approved | /e2e-write 第一段回報 |
