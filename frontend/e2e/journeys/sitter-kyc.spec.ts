@@ -1336,7 +1336,7 @@ test.describe('TS-017 保母實名認證與資格審查（KYC）', { tag: '@jour
         return {
           k6: body,
           audit: kt1.audits.at(-1),
-          n1: { id: note.id, title: note.title, linkPath: note.linkPath }
+          n1: { id: note.id, title: note.title, content: note.content, linkPath: note.linkPath }
         };
       }
     );
