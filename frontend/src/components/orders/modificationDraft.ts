@@ -1,5 +1,6 @@
 import type {
   ModificationAddItem,
+  ModificationContent,
   OrderDetail,
   QuoteModificationRequest
 } from '../../api/orderApi';
@@ -30,6 +31,26 @@ export const orderPlansAndPets = (detail: OrderDetail) => {
     for (const p of g.pets) if (!p.deleted) pets.set(p.petId, { petId: p.petId, name: p.name });
   }
   return { plans: [...plans.values()], pets: [...pets.values()] };
+};
+
+/** 解析不到行程時的顯示文字；不得退回顯示 visitId（TS-JOURNEY-04 J4-16） */
+export const UNKNOWN_VISIT_LABEL = '已移除的行程';
+
+/**
+ * 協商頁「減少」清單文字：「{服務日期} {方案名稱}」。
+ * 先取 E19 removeVisits（含已取消行程），再退回 E2 visits[] / groups[]（只含有效行程），都找不到才顯示固定文字。
+ */
+export const removedVisitLabels = (content: ModificationContent, detail: OrderDetail): string[] => {
+  const resolved = new Map((content.removeVisits ?? []).map((v) => [v.visitId, v]));
+  const visits = new Map((detail.visits ?? []).map((v) => [v.visitId, v]));
+  const plans = new Map((detail.groups ?? []).map((g) => [g.planId, g.planTitle]));
+  return (content.removeVisitIds ?? []).map((id) => {
+    const r = resolved.get(id);
+    const v = r ?? visits.get(id);
+    if (!v) return UNKNOWN_VISIT_LABEL;
+    const title = r?.planTitle ?? plans.get(v.planId);
+    return title ? `${v.serviceDate} ${title}` : v.serviceDate;
+  });
 };
 
 export const diffText = (diff: number | undefined): string => {

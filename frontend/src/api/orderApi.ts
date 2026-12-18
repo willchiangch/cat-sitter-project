@@ -460,8 +460,17 @@ export interface ModificationPreview {
   computedAt: string;
 }
 
+/** E19 解析後的減少目標（含已取消的行程；同意後目標已不在 E2 visits[]） */
+export interface ModificationRemoveVisit {
+  visitId: string;
+  serviceDate: string;
+  planId: string;
+  planTitle?: string;
+}
+
 export interface ModificationContent {
   removeVisitIds?: string[];
+  removeVisits?: ModificationRemoveVisit[];
   addItems?: ModificationAddItem[];
 }
 

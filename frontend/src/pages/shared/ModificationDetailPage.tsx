@@ -17,6 +17,7 @@ import {
   adjustmentBody,
   diffText,
   isDraftValid,
+  removedVisitLabels,
   type AdjustmentDraft,
   type ModificationDraft
 } from '../../components/orders/modificationDraft';
@@ -60,24 +61,22 @@ const ContentView: React.FC<{
   title: string;
   content?: ModificationContent;
   detail: OrderDetail;
-}> = ({ title, content, detail }) => {
+  testId: string;
+}> = ({ title, content, detail, testId }) => {
   if (!content) return null;
-  const visits = new Map((detail.visits ?? []).map((v) => [v.visitId, v]));
   const plans = new Map((detail.groups ?? []).map((g) => [g.planId, g.planTitle]));
-  const removed = content.removeVisitIds ?? [];
+  const removed = removedVisitLabels(content, detail);
   const added = content.addItems ?? [];
   return (
-    <div className="stack" style={{ gap: '0.25rem' }}>
+    <div className="stack" style={{ gap: '0.25rem' }} data-testid={testId}>
       <strong style={{ fontSize: '0.875rem' }}>{title}</strong>
       {removed.length > 0 && (
-        <span className="muted" style={{ overflowWrap: 'anywhere' }}>
-          減少：
-          {removed
-            .map((id) => {
-              const v = visits.get(id);
-              return v ? `${v.serviceDate} ${plans.get(v.planId) ?? ''}` : id.slice(0, 8);
-            })
-            .join('、')}
+        <span
+          className="muted"
+          style={{ overflowWrap: 'anywhere' }}
+          data-testid={`${testId}-removed`}
+        >
+          減少：{removed.join('、')}
         </span>
       )}
       {added.length > 0 && (
@@ -258,8 +257,18 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
         )}
         {mod.endedAt && <KV label="結束時間">{formatDateTime(mod.endedAt)}</KV>}
         {mod.rejectReason && <KV label="拒絕原因">{mod.rejectReason}</KV>}
-        <ContentView title="期望內容" content={mod.requestedContent} detail={detail} />
-        <ContentView title="報價內容" content={mod.quotedContent} detail={detail} />
+        <ContentView
+          title="期望內容"
+          content={mod.requestedContent}
+          detail={detail}
+          testId="modification-detail-requested-content"
+        />
+        <ContentView
+          title="報價內容"
+          content={mod.quotedContent}
+          detail={detail}
+          testId="modification-detail-quoted-content"
+        />
       </SectionCard>
 
       {mod.newTotalAmount !== undefined && (

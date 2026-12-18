@@ -1103,6 +1103,13 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
     const e17sCalls = trackApiCalls(sitterPage, 'POST', `/api/orders/${orderId}/modifications`);
     t0 = await serverMs(request, owner, orderId);
     let mod2 = '';
+    // O1（acceptance 20261217-round2）：報價內容的減少目標一律顯示「日期 方案名稱」，同意後也不得退回 visitId 前綴
+    const n1RemovedLabel = `減少：${addDaysYmd(D, 7)} 到府照護`;
+    const expectN1RemovedLabel = async (page: Page) => {
+      const removed = page.getByTestId('modification-detail-quoted-content-removed');
+      await expect(removed).toHaveText(n1RemovedLabel);
+      await expect(removed).not.toContainText(N1.slice(0, 8));
+    };
     await step(
       'J4-14 保母提出變更：四個行程可勾、勾 N1、原因「該日無法服務」送出 → 應退款 $ 800、只有撤回',
       sitterPage,
@@ -1122,6 +1129,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         await expect(sitterPage.getByTestId('modification-detail-diff')).toContainText(
           `應退款 ${money(800)}`
         );
+        await expectN1RemovedLabel(sitterPage);
         await expect(sitterPage.getByTestId('modification-btn-withdraw')).toBeVisible();
         for (const id of [
           'modification-btn-accept',
@@ -1177,6 +1185,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
       await expect(ownerPage.getByTestId('modification-detail-diff')).toContainText(
         `應退款 ${money(800)}`
       );
+      await expectN1RemovedLabel(ownerPage);
       await expect(ownerPage.getByTestId('modification-btn-accept')).toBeVisible();
       await expect(ownerPage.getByTestId('modification-btn-reject')).toBeVisible();
       await expect(ownerPage.getByTestId('modification-btn-withdraw')).toHaveCount(0);
@@ -1218,6 +1227,8 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         await expect(ownerPage.getByTestId(`payment-block-${refundId}`)).toBeVisible();
         await expect(ownerPage.getByTestId('btn-verify-payment')).toHaveCount(0);
         await expect(ownerPage.getByTestId(`payment-block-${suppId}`)).toHaveCount(0);
+        // N1 已 CANCELLED、不在 E2 visits[]：仍顯示日期 + 方案名稱（取 E19 removeVisits）
+        await expectN1RemovedLabel(ownerPage);
       }
     );
     await apiStep(
@@ -1461,6 +1472,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
       );
       await expectNoModActions(ownerPage);
       await expect(ownerPage.getByTestId('btn-verify-payment')).toHaveCount(0);
+      await expectN1RemovedLabel(ownerPage);
     });
     t1 = await serverMs(request, owner, orderId);
     await apiStep('J4-20 頁面 E14 恰一次 200 VERIFIED、SETTLED、CONFIRMED', async () => {

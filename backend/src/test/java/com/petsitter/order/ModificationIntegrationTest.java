@@ -327,6 +327,33 @@ class ModificationIntegrationTest extends OrderIntegrationTestBase {
             assertThat(expired.get("allowedActions").size()).isZero();
             mvc.perform(getAs("/api/orders/{o}/modifications", bearer(admin, "ADMIN"), orderId)).andExpect(status().isForbidden());
         }
+
+        @Test
+        @DisplayName("E19 removeVisits：同意後減少目標已 CANCELLED（E2 visits[] 不再列出），協商頁仍回該行程的日期與方案名稱（TS-JOURNEY-04 J4-16 迴歸）")
+        void removeVisitsResolvedAfterAccept() throws Exception {
+            UUID orderId = order3();
+            UUID v1 = visitIds(orderId, "PENDING").get(0);
+            LocalDate v1Date = jdbc.queryForObject("SELECT service_date FROM visits WHERE id = ?", LocalDate.class, v1);
+            UUID modId = sitterProposes(orderId, List.of(v1), List.of());
+            JsonNode before = body(mvc.perform(getAs("/api/orders/{o}/modifications/{m}", ownerToken(), orderId, modId)));
+            assertThat(before.get("quotedContent").get("removeVisits").get(0).get("serviceDate").asString())
+                    .isEqualTo(v1Date.toString());
+            accept(orderId, modId).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("AWAITING_REFUND"));
+            assertThat(jdbc.queryForObject("SELECT status FROM visits WHERE id = ?", String.class, v1)).isEqualTo("CANCELLED");
+            JsonNode detail = body(mvc.perform(getAs("/api/orders/{o}", ownerToken(), orderId)));
+            assertThat(detail.get("visits").toString()).doesNotContain(v1.toString());
+            for (String token : List.of(ownerToken(), sitterToken())) {
+                JsonNode after = body(mvc.perform(getAs("/api/orders/{o}/modifications/{m}", token, orderId, modId))
+                        .andExpect(status().isOk()));
+                JsonNode rv = after.get("quotedContent").get("removeVisits");
+                assertThat(rv.size()).isEqualTo(1);
+                assertThat(rv.get(0).get("visitId").asString()).isEqualTo(v1.toString());
+                assertThat(rv.get(0).get("serviceDate").asString()).isEqualTo(v1Date.toString());
+                assertThat(rv.get(0).get("planId").asString()).isEqualTo(planA.toString());
+                assertThat(rv.get(0).get("planTitle").asString()).isEqualTo("到府餵食");
+                assertThat(after.get("quotedContent").get("removeVisitIds").get(0).asString()).isEqualTo(v1.toString());
+            }
+        }
     }
 
     @Nested
