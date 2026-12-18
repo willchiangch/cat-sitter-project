@@ -924,7 +924,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
       }
     );
 
-    const N1 = await apiStep(
+    const { N1 } = await apiStep(
       'J4-12 E19 SETTLED；F1 新行程 N1；E2 adjustments 1 列、總額 2300；E10 補款 VERIFIED；log / 通知',
       async () => {
         const m = unwrap(await orderApi.getModification(request, owner, orderId, mod), 'E19');
@@ -974,7 +974,8 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const supp = pays.find((x) => x.paymentId === suppId);
         expect(supp?.status).toBe('VERIFIED');
         expectBetween(supp?.verifiedAt, t0, t1, 'verifiedAt');
-        expect(logDelta(ins, after, 'PAYMENT_VERIFIED')).toBe(1);
+        const pvDelta = logDelta(ins, after, 'PAYMENT_VERIFIED');
+        expect(pvDelta).toBe(1);
         expect(
           businessLogs(after)
             .filter((l) => l.actionType === 'PAYMENT_VERIFIED')
@@ -985,21 +986,46 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         });
         expect(countLogs(after, 'ORDER_STARTED')).toBe(0);
         const sv = after.notifications.filter((n) => n.type === 'SUPPLEMENT_VERIFIED');
-        expect(sv.map((n) => n.recipientRole).sort()).toEqual(['OWNER', 'SITTER']);
-        expect(notiDelta(ins, after, 'ORDER_ACTIVATED')).toBe(0);
+        const svRecipients = sv.map((n) => n.recipientRole).sort();
+        expect(svRecipients).toEqual(['OWNER', 'SITTER']);
+        const svDelta = notiDelta(ins, after, 'SUPPLEMENT_VERIFIED');
+        expect(svDelta).toBe(2);
+        const orderActivatedDelta = notiDelta(ins, after, 'ORDER_ACTIVATED');
+        expect(orderActivatedDelta).toBe(0);
         const emails = await awaitEmailSuppressed(request, orderId, ['SUPPLEMENT_VERIFIED']);
-        expect(
-          emails.notifications
-            .filter((n) => n.type === 'SUPPLEMENT_VERIFIED')
-            .every((n) => n.emailStatus === 'SUPPRESSED_TEST')
-        ).toBe(true);
+        const svEmails = emails.notifications
+          .filter((n) => n.type === 'SUPPLEMENT_VERIFIED')
+          .map((n) => ({ recipientRole: n.recipientRole, emailStatus: n.emailStatus }));
+        expect(svEmails.every((n) => n.emailStatus === 'SUPPRESSED_TEST')).toBe(true);
         const n = await awaitNotification(request, owner, {
           type: 'SUPPLEMENT_VERIFIED',
           role: 'OWNER',
           predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(n.content).toContain('補款已確認，變更已生效');
-        return n1?.visitId ?? '';
+        // 回傳斷言過的欄位當證據（acceptance 20261217-round2 A3：只回 ID 無法驗收）
+        return {
+          N1: n1?.visitId ?? '',
+          modification: { status: m.status, endedAt: m.endedAt },
+          n1,
+          order: {
+            status: d.status,
+            quote: d.quote,
+            netPaid: d.netPaid,
+            inspectTotalAmount: after.totalAmount
+          },
+          supplement: { status: supp?.status, verifiedAt: supp?.verifiedAt },
+          logDelta: { PAYMENT_VERIFIED: pvDelta },
+          notifications: {
+            SUPPLEMENT_VERIFIED: {
+              delta: svDelta,
+              recipients: svRecipients,
+              emails: svEmails
+            },
+            ORDER_ACTIVATED: { delta: orderActivatedDelta }
+          },
+          ownerNotification: { type: n.type, content: n.content, linkPath: n.linkPath }
+        };
       }
     );
 
@@ -1486,7 +1512,7 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
       return res;
     });
 
-    const e18 = await apiStep(
+    const { e18 } = await apiStep(
       'J4-21 E19 SETTLED；E2 adjustments 2 列、總額 1500；F1；E10 三筆 VERIFIED；E18；log / REFUND_VERIFIED ×2',
       async () => {
         const m = unwrap(await orderApi.getModification(request, owner, orderId, mod2), 'E19');
@@ -1516,7 +1542,8 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         ).toBe(true);
         expect(f1.find((v) => v.visitId === N1)?.status).toBe('CANCELLED');
         const pays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
-        expect(pays.map((x) => `${x.purpose}:${x.amount}:${x.status}`)).toEqual([
+        const payRows = pays.map((x) => `${x.purpose}:${x.amount}:${x.status}`);
+        expect(payRows).toEqual([
           'INITIAL:1500:VERIFIED',
           'SUPPLEMENT:800:VERIFIED',
           'MODIFICATION_REFUND:800:VERIFIED'
@@ -1524,7 +1551,8 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
         const list = unwrap(await orderApi.listModifications(request, owner, orderId), 'E18');
         expect(list).toHaveLength(2);
         expect(list.every((x) => x.status === 'SETTLED')).toBe(true);
-        expect(logDelta(ins, after, 'PAYMENT_VERIFIED')).toBe(1);
+        const pvDelta = logDelta(ins, after, 'PAYMENT_VERIFIED');
+        expect(pvDelta).toBe(1);
         expect(
           businessLogs(after)
             .filter((l) => l.actionType === 'PAYMENT_VERIFIED')
@@ -1533,20 +1561,48 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
           operatorRole: 'OWNER',
           payload: { purpose: 'MODIFICATION_REFUND', newTotalAmount: 1500 }
         });
-        expect(countLogs(after, 'ORDER_CANCELLED_BY_MODIFICATION')).toBe(0);
-        expect(
-          after.notifications
-            .filter((n) => n.type === 'REFUND_VERIFIED')
-            .map((n) => n.recipientRole)
-            .sort()
-        ).toEqual(['OWNER', 'SITTER']);
+        const cancelledByModLogs = countLogs(after, 'ORDER_CANCELLED_BY_MODIFICATION');
+        expect(cancelledByModLogs).toBe(0);
+        const rvRecipients = after.notifications
+          .filter((n) => n.type === 'REFUND_VERIFIED')
+          .map((n) => n.recipientRole)
+          .sort();
+        expect(rvRecipients).toEqual(['OWNER', 'SITTER']);
+        const rvDelta = notiDelta(ins, after, 'REFUND_VERIFIED');
+        expect(rvDelta).toBe(2);
         const n = await awaitNotification(request, owner, {
           type: 'REFUND_VERIFIED',
           role: 'OWNER',
           predicate: (x) => x.linkPath.includes(orderId)
         });
         expect(n.content).toContain('退款已確認，變更已完成');
-        return list.map((x) => x.modificationId);
+        // 回傳斷言過的欄位當證據（acceptance 20261217-round2 A3：只回 ID 無法驗收）
+        return {
+          e18: list.map((x) => x.modificationId),
+          modification: { status: m.status, endedAt: m.endedAt },
+          order: {
+            status: d.status,
+            adjustments: d.quote?.adjustments,
+            totalAmount: d.quote?.totalAmount,
+            inspectTotalAmount: after.totalAmount,
+            netPaid: d.netPaid
+          },
+          refund: pays.find((x) => x.purpose === 'MODIFICATION_REFUND'),
+          payments: payRows,
+          visits: f1.map((v) => ({ visitId: v.visitId, status: v.status })),
+          modifications: list.map((x) => ({ modificationId: x.modificationId, status: x.status })),
+          logDelta: {
+            PAYMENT_VERIFIED: pvDelta,
+            ORDER_CANCELLED_BY_MODIFICATION: cancelledByModLogs
+          },
+          notifications: {
+            REFUND_VERIFIED: {
+              delta: rvDelta,
+              recipients: rvRecipients
+            }
+          },
+          ownerNotification: { type: n.type, content: n.content, linkPath: n.linkPath }
+        };
       }
     );
     await step(
