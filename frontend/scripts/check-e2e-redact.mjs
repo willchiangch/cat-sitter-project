@@ -36,6 +36,12 @@ const cases = [
       error: { message: JSON.stringify({ 'x-internal-secret': HEADER_ONLY_SECRET }) }
     })
   ],
+  // FAIL json / results.json：整段 call log 被 JSON.stringify 成一行（換行變成跳脫的 \n）
+  ['call log 序列化成 JSON 字串', JSON.stringify({ error: { message: callLog } })],
+  [
+    'call log 兩層 JSON 跳脫',
+    JSON.stringify({ e: JSON.stringify({ error: { message: callLog } }) })
+  ],
   ['只有值（不帶標頭名稱）', `secret 被印出：${FAKE_SECRET}`]
 ];
 
@@ -54,13 +60,41 @@ for (const [name, input] of cases) {
   }
 }
 
-// 非敏感內容不能被誤遮
-const benign =
-  '  -   content-type: application/json\nJ3-E6 owner token、不帶 X-Internal-Secret 呼叫 C7';
-if (redactSecrets(benign) !== benign) {
+// 非敏感內容不能被誤遮（反例：業務文字裡出現標頭名稱，但不是 call log 標頭行、也不是 JSON 標頭鍵）
+const benignCases = [
+  [
+    'call log 其他標頭與說明文字',
+    '  -   content-type: application/json\nJ3-E6 owner token、不帶 X-Internal-Secret 呼叫 C7'
+  ],
+  [
+    '通知內文含「Cookie:」',
+    '通知內文：請勿在訊息中貼上 Cookie: session 或 Authorization: Bearer 等資訊'
+  ],
+  ['行首的「Cookie:」說明', 'Cookie: 本站只用於登入狀態\nauthorization=由後端簽發'],
+  ['一般文字的 key=value', '說明 cookie=已停用、authorization=none'],
+  [
+    'JSON 業務欄位值含「Cookie:」',
+    JSON.stringify({ title: '安全提醒', content: 'Cookie: 已過期，Authorization: 請重新登入' })
+  ],
+  [
+    '序列化 JSON 內的業務文字',
+    JSON.stringify({ error: { message: 'expected "通知 Cookie: x" to equal "y"\n  - 第 2 行' } })
+  ]
+];
+for (const [name, text] of benignCases) {
+  const out = redactSecrets(text);
+  if (out !== text) {
+    failed++;
+    console.error(`FAIL 非敏感內容被誤遮（${name}）：\n${out}`);
+  } else console.log(`ok  非敏感內容保留：${name}`);
+}
+
+// call log 標頭行之後的非敏感標頭不能被一起吃掉（遮蔽只到該行結尾）
+const tailKept = redactSecrets(JSON.stringify({ error: { message: callLog } }));
+if (!tailKept.includes('content-type: application/json')) {
   failed++;
-  console.error(`FAIL 非敏感內容被誤遮：\n${redactSecrets(benign)}`);
-} else console.log('ok  非敏感內容保留');
+  console.error(`FAIL 敏感標頭後面的 call log 行被一起遮掉：\n${tailKept}`);
+} else console.log('ok  敏感標頭後的 call log 行保留');
 
 // redactError 就地改寫 message / stack；withRedactedErrors 丟出的錯誤已遮蔽
 const err = redactError(new Error(callLog));

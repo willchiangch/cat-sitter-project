@@ -44,7 +44,14 @@ public final class ModificationResponses {
                            Integer totalAmount) {
     }
 
-    public record Content(List<UUID> removeVisitIds, List<AddItem> addItems) {
+    /**
+     * {@code removeVisits}：{@code removeVisitIds} 逐筆解析出的行程日期與方案名稱（含已取消的行程，同意後目標行程會變
+     * {@code CANCELLED}、E2 {@code visits[]} 不再列出），順序同 {@code removeVisitIds}。
+     */
+    public record Content(List<UUID> removeVisitIds, List<RemoveVisit> removeVisits, List<AddItem> addItems) {
+    }
+
+    public record RemoveVisit(UUID visitId, LocalDate serviceDate, UUID planId, String planTitle) {
     }
 
     public record AddItem(String date, UUID planId, int dailyCount, List<UUID> petIds) {

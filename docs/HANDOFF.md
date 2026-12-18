@@ -1,13 +1,13 @@
 # 交接文件（換電腦接手用）
 
-最後更新：2026-12-16。分支：`feature/sd-notify`
+最後更新：2026-12-18。分支：`main`（待合併：`fix/e2e-followup-20261218`）
 
 ## 1. 新電腦環境準備
 
 ```bash
 git clone https://github.com/willchiangch/cat-sitter-project.git
 cd cat-sitter-project
-git checkout feature/sd-notify
+git checkout main
 ```
 
 | 工具 | 版本 / 說明 |
@@ -80,20 +80,27 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 |------|------|
 | SD-ORDER、SD-FULFILL | 已實作上線（PR #1） |
 | SD-TRUST（PRD-017 KYC）、SD-SUPPLY（PRD-018 公開檔案） | 已實作上線（PR #26–29，main `b67e9bf`），正式站 E2E 全過 |
-| SD-NOTIFY（PRD-014） | PRD、SD Approved 2026-12-12；**TS-014 Approved 2026-12-15**；前後端與 E2E 已完成（feature/sd-notify），未部署 |
+| SD-NOTIFY（PRD-014） | 已實作上線（PR #33 `1225d34`、PR #34 `308194d`），正式站 E2E 455 passed / 0 failed，驗收 ACCEPT_WITH_GAPS（2026-12-18） |
 | SD-IDENTITY、SD-CARE、SD-BILLING | 未開始（PRD-001/019/020/010 待重審） |
 
-### 3.1 分支 `feature/sd-notify`（2026-12-16，已 push，PR 待合併）
+### 3.1 SD-NOTIFY 上線紀錄（2026-12-16 ~ 18）
 
-- 含 PRD-014 / SD-NOTIFY / TS-014 核准文件，以及 SD-NOTIFY 前後端實作（後端全套 859 測試綠、前端 vitest 181 綠）。
-- 審查：code-reviewer 實作審查（`reports/code-review/SD-NOTIFY-impl-review.md`）、`/code-review high`、`/security-review`（無漏洞），問題皆已修。
-- 使用者決定（2026-12-15 / 16）：前端 6 項設計決定照收；NA1 查詢 6–7 句接受；通知保母名稱維持 SD-SUPPLY DN-1，僅保留「依對象角色選查法」；TS-014 NL-05 改 TS 不改重試行為；BottomNav 其餘 4 項之後再談。
-- E2E：NL mock spec 本機綠；NF / RG / ND / NP 四支 journey 已寫（lint / tsc 過，未跑）；5 支既有 journey 改用 NT1，**必須與新後端同批部署**。
+- PR #33 部署後正式站 E2E 444 / 5 失敗 → `/e2e-cycle`：
+  - 產品 bug：`POST /api/auth/switch-role {targetRole: CLIENT}` 簽出 role claim=CLIENT，飼主 API 全部 403 ROLE_MISMATCH（重建以來就有，E2E helper 自行改寫 role 而掩蓋）。已改簽 OWNER，refresh 正規化舊 CLIENT。
+  - NF-21 NT2 造 120 則實測 34s → helper 逾時 90s；TS-JOURNEY-04 T1 test timeout 600s。兩項 timeout 放寬由使用者豁免。
+- **安全**：Playwright trace / call log 曾把 `X-Internal-Secret` 原文寫進 CI artifact（repo 為 public）。已刪 artifact、`deploy.yml` 不再上傳 `trace.zip`、E2E 證據寫出前遮蔽敏感標頭（`frontend/e2e/support/redact.ts`）。使用者選擇暫不輪替 secret，舊值視為已外洩。
+- PR #34 部署後 455 passed / 0 failed。驗收報告在本機 `.e2e-runs/20261217-round2/acceptance.md`（gitignored）。
+
+### 3.2 分支 `fix/e2e-followup-20261218`（驗收後續，未 push）
+
+- 協商頁同意後「報價內容」顯示行程 UUID 前綴：E19 `requestedContent` / `quotedContent` 加 `removeVisits[]`（含已取消行程的日期與方案名），前端改用它。
+- J4-12 / J4-21 / KY-24 證據補斷言欄位；redact 限縮到 call log 標頭行並補反例；NF-06 截圖標籤修正。
+- 3 支打真後端的 journey（order-modification-negotiation、notification-center、sitter-kyc）要部署後由 CI 驗證。
 
 ## 4. 下一步（依序）
 
-1. PR 合併進 main（問使用者）。
-2. `/ship`：先確認 deploy.yml 注入 `RESEND_API_KEY`（prod 缺 key 啟動失敗）；觸發部署要另外問。部署會跑全部 E2E（約 2 小時），失敗走 `/e2e-cycle`。
+1. `fix/e2e-followup-20261218` push → PR → 合併 → 部署（每步問使用者），部署後確認 3 支 journey 綠燈。
+2. 驗收未處理項：RG-06 無角色前綴路由停在 `/demo`（原因未查）；NA4 失敗時打 2 次（推測徽章與路由守衛各掛一次查詢）；E2 `groups[]` 不扣已取消行程（J4-17）；T1 拆成兩個 test（先改 TS-JOURNEY-04）；16 支舊 spec 無 `step()` 證據；`login()` 的 `toAccountRole` 也把 CLIENT 轉 OWNER 可能掩蓋同類 bug。
 3. **第二次發布（同一批）**：`_20` notify contract → `_30` SUPPLY contract（`db/pending/V20261212_30__supply_public_profile_contract.sql.next`）→ `_40` TRUST contract（**還沒寫**）。發布前先跑 `backend/src/main/resources/db/ops/notify_contract_precheck.sql`（唯讀，c0–c14），並確認舊 revision 無流量。contract step-0 規則順序：R1 → R8 → R2 → R3 → P1 → P2 → R4 → R5 → R7 → R6 → 刪 `type IS NULL` → R9 → constraints。
 4. 待辦（PRD-010 / 019 重建時）：`TrustCircleService`、`ReferralService`、`FavoriteSitterService` 的 `displayName` 直接回帳號名稱，未照 DN-1 先取公開名稱。
 

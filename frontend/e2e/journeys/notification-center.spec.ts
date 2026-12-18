@@ -462,8 +462,10 @@ test.describe('TS-014 §2.1 通知中心', { tag: '@journey' }, () => {
       };
     });
 
+    // step() 結束時的截圖以 step 標籤命名：第二層與返回後的第一層拆成兩個 step，
+    // 標籤才會對上畫面（acceptance 20261217-round2 O4：舊版第 10 張標「第二層」實為第一層）
+    const na5From = na5Calls.length;
     await step('NF-06 進入對象 A 第二層：依時間新到舊、未讀圓點、不標已讀', page, async () => {
-      const na5From = na5Calls.length;
       const na2Calls = trackApiCalls(page, 'GET', `/api/notifications/groups/${a.userId}/items`);
       await page.goto('/sitter/notifications');
       await group(a.userId).click();
@@ -487,8 +489,10 @@ test.describe('TS-014 §2.1 通知中心', { tag: '@journey' }, () => {
       const na2Body = na2.responseBody as NotificationItemsView;
       expect(na2Body.content.map((n) => n.id)).toEqual([ids.nA1, ids.nA2]);
       expect(na2Body.content.map((n) => n.isRead)).toEqual([false, false]);
-      await snap(page, 'NF-06 第二層 A');
+      return { times, na2: na2Body };
+    });
 
+    await step('NF-06 點返回：回到第一層群組列表、期間無 NA5、nA1 / nA2 仍未讀', page, async () => {
       await page.getByTestId('notification-detail-btn-back').click();
       await expect(page).toHaveURL((url) => url.pathname === '/sitter/notifications');
       await expect(group(a.userId)).toBeVisible();
@@ -497,7 +501,10 @@ test.describe('TS-014 §2.1 通知中心', { tag: '@journey' }, () => {
       const read = (id: string) => rows.find((n) => n.id === id)?.isRead;
       expect(read(ids.nA1)).toBe(false);
       expect(read(ids.nA2)).toBe(false);
-      return { times, na2: na2Body, na5Count: na5Calls.length - na5From };
+      return {
+        na5Count: na5Calls.length - na5From,
+        nt1: { nA1: read(ids.nA1), nA2: read(ids.nA2) }
+      };
     });
 
     let na5ReadAt = '';
