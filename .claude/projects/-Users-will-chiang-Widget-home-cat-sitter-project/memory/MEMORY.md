@@ -11,5 +11,5 @@
 - [E2E 證據與 agent 分工](project_e2e_evidence_agents.md) — evidence.ts 截圖規範 + runner/triage/fixer/acceptance 4 agent、/e2e-cycle
 - [不做容量控管](project_no_capacity_control.md) — dailyCapacity 移除，接單由保母判斷；只保留單張訂單併發保護
 - [不處理同人多裝置競爭](feedback_no_same_user_multi_device_race.md) — 同一使用者自我併發不修，只處理跨角色或資料錯誤
-- [全面重建 2026-11](project_rebuild_2026_11.md) — 未上線、逐層重審；最新：SD-NOTIFY 已部署驗收（2026-12-18），follow-up 分支修 UI bug 中
+- [全面重建 2026-11](project_rebuild_2026_11.md) — 未上線、逐層重審；最新：第二次發布完成（contract _20/_30/_40 已上正式站，2026-12-19）
 - [Agent token 節制](feedback_agent_token_budget.md) — 同時最多 2 個背景 agent，能合併就合併
