@@ -39,3 +39,53 @@
 | CQ-12 | 行程日期沒有上限，FREE / BASIC 可以預約好幾年後，`PENDING` 會一直掛著 | 最後一個行程日期 ≤ 今天（Asia/Taipei）+ 365 天；超過 → 422 `INVALID_VISIT_DATE`（payload 帶日期）；日期選擇器停用超過範圍的日期 |
 | CQ-13 | `base_amount` 沒有上限，與 PRD-006 `total_amount ≤ 999,999` 衝突，會產生無法報價的訂單 | O1 後端重算 `base_amount` > 999,999 → 400 `VALIDATION_FAILED`（payload `field=baseAmount`、`max=999999`），前端試算超過時停用送出並顯示「單筆預約金額不可超過 NT$999,999，請拆成多筆預約」 |
 | CQ-14 | ADMIN 停權保母時，預約頁走 KYC `SUSPENDED`（文案「尚未完成實名認證」）還是 baseline 的訂閱停權（403 `SUBSCRIPTION_LOCKED`）？ | baseline §2.2 的「ADMIN 停權」就是 KYC / 帳號停權：送單 403 `SUBSCRIPTION_LOCKED`、文案「保母目前暫停接受新預約」（不揭露停權）；步驟 1.1 只處理 `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED`；PRD-017 同步改寫 |
+
+---
+
+# 審查：PRD-005（第 2 輪，2026-12-19）
+
+受審：`docs/sa/fr/PRD-005-public-booking.md`（Approved → In Review，2026-12-19 核准後修訂「熟客名單（保母登錄）」，PRD-001 §9.3 X-2；分支 `docs/prd-001-rewrite` HEAD 2c13338）。AC 8 / 8 / 8 = 24 條。與 PRD-001、baseline X-1、PRD-006 X-3 同批審查。
+
+結論：需修正（1 項重要，改 AC-3.7 情境 1 的 Given 即可，不需產品決定）
+
+說明：本輪審查環境無法執行 git，改以變更紀錄、PRD-001 §9.3 X-2 與 TS-005（仍為修訂前版本，PB-86~PB-91、第 217 行）比對修訂前內容。
+
+## 修訂範圍檢查
+
+只動了熟客名單相關段落：表頭（狀態、核准、相依、引用基準）、§3 揭露、US-9、§4.3 步驟 1 / 3、§4.4 步驟 4.1、BR-13、BR-20、AC-3.5、AC-3.6 Given、AC-3.7、§9 讀取 / 卡外依賴 / 現況差異、CQ-2、變更紀錄。其他 BR、EX、子模組 1 / 2 未動。與 PRD-001（BR-22、BR-24、BR-25、BR-28~30、CQ-20 / 22 / 25）、baseline §3.5 / §6 的寫法一致。
+
+## AC 承接核對
+
+**原 AC-3.7 情境 1~3 → 新 AC-3.5 情境 2~4**（依 TS-005 PB-86~PB-89 還原原情境）：熟客送單仍帶答案 → 不顯示問卷、`REGULAR_OWNER`、答案不存（PB-86 / 87）→ 情境 2，完整；保母無啟用題目 → `NO_ACTIVE_QUESTIONS`（PB-88）→ 情境 3，完整；熟客且保母無題目 → `REGULAR_OWNER`（PB-89）→ 情境 4，完整。原情境 4「只有 `CANCELLED` 不算熟客」（PB-90 / 91）改由新 AC-3.7 情境 5 間接驗證（結果是 `SITTER_LISTED` 而不是 `REGULAR_OWNER`），語意仍在，但見 P5-2。
+
+**原 PRD-001 AC-3.4（4 情境）/ AC-3.5 → 新 AC-3.7**：推測原文不在 git 中（見 PRD-001 審查第 4 輪說明），改依第 2 輪審查紀錄與 CQ 對照：
+
+| 原要求（出處） | 新 AC-3.7 | 結果 |
+|---|---|---|
+| 名單上的飼主預約頁不出現問卷、送單 `NOT_REQUIRED` + `SITTER_LISTED`（R2-B1、R2-I5「AC-3.4 情境 1」） | 情境 1 | 承接；另驗大小寫正規化、FREE 等級 |
+| E31 / E2 照實回 `SITTER_LISTED`（CQ-25） | 情境 1 | 承接 |
+| 優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`（CQ-22） | 情境 2 | 承接，兩段都有 |
+| 只影響新預約、既有 `PENDING` 不變、移出名單後恢復要填（CQ-20） | 情境 3 | 承接 |
+| 名單不解除門禁（CQ-18、BR-25） | 情境 4 | 承接黑名單；白名單沒驗（P5-5） |
+| 舊 `NO_QUESTIONNAIRE` 遷移後免填（R2-I2、BR-29） | 情境 5 | 承接，但驗收層級見 P5-2 |
+| 「先加入未註冊的 Email，對方註冊後免填」（US-6 / US-9 核心；BR-14） | 無 | **缺**（P5-1） |
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| P5-1 | 重要 | AC-3.7 情境 1 | US-6「先登錄 LINE 上的老客戶，讓他們**第一次**在平台送單時免填」與 US-9 的核心路徑沒有 AC：情境 1 的 L 加入名單前就已有帳號。PRD-001 AC-3.1 只驗「未註冊 Email 回 201」，不驗效果。實作若在新增時把 Email 解析成帳號 id（未註冊就存空值、或之後不再比對），PRD-001 與本卡的 AC 全部會通過，但 US-6 不成立。BR-14 / §4.3 步驟 1.2「以飼主帳號**當下**的正規化 Email 比對」已有規則，只缺驗收 | 情境 1 的 Given 改為：S 以 `L@Example.com` 加入名單時該 Email **尚未註冊**；L 之後以 `l@example.com` 註冊（PRD-000）並與 S 沒有 `COMPLETED` 訂單。Then 不變。這樣同時驗正規化與「先加入、後註冊」，不增加情境數 |
+| P5-2 | 建議 | AC-3.7 情境 5 | (1) 需要 BR-29 遷移前的舊資料，E2E 造不出來（TS-005 第 217 行同樣情況已記為只能用 `BookingQuestionnaireIntegrationTest`），TS-005 寫不出能跑的步驟。(2) 修訂前 PB-90 / 91 在 E2E 驗「只有 `CANCELLED` 不算熟客 → 要填問卷」，改寫後這個 E2E 覆蓋會跟著消失 | 情境 5 拆開驗收層級：保留「Z 與 S 只有 `CANCELLED` 訂單且 Z 在 S 的熟客名單 → `SITTER_LISTED`（不是 `REGULAR_OWNER`）」作為 E2E 可驗部分（名單以 PRD-001 API 新增）；遷移本身註明由 PRD-001 BR-29 的 SD-IDENTITY 遷移整合測試驗收（同 PRD-001 審查第 4 輪 R4-S1） |
+| P5-3 | 建議 | AC-3.1、AC-3.5 情境 3 | 第三種免填加入後，AC-3.1「飼主非熟客、保母無啟用題目 → `NO_ACTIVE_QUESTIONS`」與 AC-3.5 情境 3「新飼主 Y」沒排除「在熟客名單」，依優先序會變成 `SITTER_LISTED`。共用 fixture 時可能造成斷言不穩 | 兩處 Given 補「不在該保母的熟客名單（保母登錄）」 |
+| P5-4 | 建議 | AC-3.7 情境 3 | (1) 「訂單 A（`COMPLETED`、…、狀態 `PENDING`）」的 `COMPLETED` 是問卷狀態，與訂單主狀態 `COMPLETED` 同字，容易讀錯。(2) 情境 2 讓 L 與 S 有了 `COMPLETED` 訂單，情境 3 沿用 L、S 時結果會是 `REGULAR_OWNER`，不是斷言的 `SITTER_LISTED` | (1) 寫成 `questionnaire_status = COMPLETED`。(2) 情境 3 Given 補「L 與 S 沒有 `COMPLETED` 訂單」，或註明各情境資料獨立 |
+| P5-5 | 建議 | AC-3.7 情境 4 | BR-25 / §4.3 步驟 3 寫「在黑名單、**或不在生效中的白名單**」都不解除，情境 4 只驗黑名單 | 可接受（白名單的通用行為已由 AC-1.5 驗）；若要補，在情境 4 加一句「ULTIMATE 保母設全域白名單且 L 只在熟客名單 → 同樣 403 `SITTER_NOT_BOOKABLE`」 |
+
+## 跨文件一致性
+
+- 與 PRD-001 / baseline / PRD-006 的 `SITTER_LISTED`、優先序、CQ-25 揭露、CQ-26 名詞、BR-30 同批發布一致。
+- §9 卡外依賴對 SD-ORDER 的要求與 PRD-001 §9.3 X-4 一致；SD-ORDER（Approved）的 M23「資料保留但無效果」、`ck_orders_questionnaire`、E31 / E2 列舉仍是舊值，依 §9.3 順序在本卡核准後修訂，不列為本卡問題。
+- TS-005 PB-86~PB-91、第 217 行仍對應舊 AC 編號，依 X-6 在核准後修訂。
+
+## 待使用者回答
+
+無新增 CQ。
