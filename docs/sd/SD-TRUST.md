@@ -437,6 +437,12 @@ ALTER TABLE kyc_records VALIDATE CONSTRAINT ck_kyc_records_reject_reason;
   3. `AdminOrderService` / `OrderCancellationApplier` 的 `isOpen()` 是 `Payment` / `ModificationRequest` 的方法，與本欄無關（已核對，不需改）。
   4. 舊 revision 無流量（T-D1）。
 - `V20260707_01` 種子檔寫 `is_open` 屬已上線遷移，不修改（Flyway 不重跑）。
+- **實作**（2026-12-19，`db/pending/V20261212_40__trust_kyc_contract.sql.next`，第二次發布移回 `db/migration`）：
+  - 整檔在 Flyway 單一交易內執行（PostgreSQL DDL 可交易），開頭 `SET lock_timeout = '10s'`；任一句失敗（含 `VALIDATE`、鎖逾時）全部回滾，欄位不刪、重新同步不生效、不記版號，修正後可直接重跑。
+  - 第一段（`-- BEGIN RESYNC` / `-- END RESYNC`）內嵌 `db/ops/kyc_standings_resync.sql` 全部語句（去掉檔頭說明與 `SET LOCAL lock_timeout`，由檔頭 `SET` 涵蓋），不用 `\i` 引用；暫存表 `kyc_resync_scope ON COMMIT DROP` 依賴交易內執行。`KycMigrationIntegrationTest` 逐句比對兩檔，任一邊修改都要同步。第一段讀 `profiles.kyc_status` 與 `kyc_records.is_deleted`，不讀 `is_open`。
+  - 第二段（`-- BEGIN CONTRACT` / `-- END CONTRACT`）即上方 SQL 的 DROP / VALIDATE，全部 `IF EXISTS` / 冪等，欄位與索引都已不存在時重跑不失敗。
+  - 部署前唯讀預檢 `db/ops/trust_contract_precheck.sql`（`BEGIN READ ONLY` … `ROLLBACK`）：c0 前置（expand 已套用、contract 未套用、`profiles.kyc_status` / `kyc_records.is_deleted` 仍存在）、c01 違反 `ck_kyc_records_status` 筆數、c02 違反 `ck_kyc_records_reject_reason` 筆數、c03 參考：重新同步範圍 (a)(b)(c) 保母數、c04 參考：規則 (d) 待補 `account_closed_at` 保母數。c01 / c02 正常必為 0：expand B1 對 `kyc_records` 全表 `UPDATE`，每列已通過兩個 `NOT VALID` 約束（違規列會讓 expand 失敗），之後寫入也受檢查；非 0 表示約束曾被手動改動，`VALIDATE` 會失敗、整檔回滾，資料修正規則本 SD 未定義，須另行決定後再部署。
+  - 前置條件 2 核對（2026-12-19）：`Profile` 實體無 `kyc_status` / `is_open` 映射、`KycRecord` 繼承 `AuditedEntity` 不映射 4 個舊欄；`backend/src/main`、`backend/src/test`（含 `E2eJourneyDataCleanupService`、`KycTestSupport`、`OrderFixtures`、`DatabaseCleanupListener`）與 `e2e/` 均無讀寫 `profiles.kyc_status` / `is_open` 或 `kyc_records.is_deleted` / `created_by` / `updated_by` / `version`；唯一例外為遷移測試在 expand 前後以舊欄位造樣本（模擬舊 schema / 舊 revision，屬預期）。
 
 ### 5.4 約束與索引理由
 
@@ -864,7 +870,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `SitterStandingQueryIntegrationTest` | 無列 → `UNVERIFIED`；`SUSPENDED` 原值；`getAll` 單一查詢、> 200 拋 `IllegalStateException` |
 | `KycTestDataEndpointsIntegrationTest` | KT1 形狀、KT1 對已註銷測試保母仍 200 且 `accountClosedAt` 有值（KY-55）、KT2、KC1 / KC2 `sitterId` 範圍與非測試帳號 404、cleanup 刪稽核列與物件；cleanup 遇非測試保母引用測試 ADMIN 時清空 `reviewed_by` / `suspended_by`、稽核列引用時跳過該帳號 |
 | `NotificationEmailDispatchScopeIntegrationTest`（已移交 SD-NOTIFY §10.2 AC-1.7，2026-12-15，T-4；檔案現位於 `backend/src/test/java/com/petsitter/trust/`） | C11 `?recipientUserId=`：只處理該收件者；非測試帳號 404；與 `orderId` 交集；KYC mandatory 通知 → `SUPPRESSED_TEST` |
-| `KycMigrationIntegrationTest` | expand 遷移回填（樣本見 §5.1 回填說明，含兩種不一致狀態、`is_deleted`、大寫副檔名）後 §3.2 不變式成立且可提交；§5.1.1 重新同步可重跑且不覆寫有稽核者、規則 (d) 補齊舊路徑註銷的 `account_closed_at`；**從空 DB 依版號跑完全部遷移**（含 `V20261207_10`、`V20261207_20`、`V20261212_10`、`V20261212_20`、`V20261212_30`、`V20261212_40`）成功，且 SD-SUPPLY `_20` 回填時 `is_open` 仍存在（`V20261212_40` 排在 `V20261207_20` 之後）；contract 在 `is_open` 已不存在時不失敗 |
+| `KycMigrationIntegrationTest` | expand 遷移回填（樣本見 §5.1 回填說明，含兩種不一致狀態、`is_deleted`、大寫副檔名）後 §3.2 不變式成立且可提交；§5.1.1 重新同步可重跑且不覆寫有稽核者、規則 (d) 補齊舊路徑註銷的 `account_closed_at`；**從空 DB 依版號跑完全部遷移**（含 `V20261207_10`、`V20261207_20`、`V20261212_10`、`V20261212_20`、`V20261212_30`、`V20261212_40`）成功，且 SD-SUPPLY `_20` 回填時 `is_open` 仍存在（`V20261212_40` 排在 `V20261207_20` 之後）；contract 在 `is_open` 已不存在時不失敗。contract `V20261212_40`（pending 檔以 `ScratchDatabase.migrateWithPending` 複製到暫存目錄去掉 `.next`、真 Flyway 依版號執行）：第一段與 `kyc_standings_resync.sql` 逐句相同且在任何 DROP 之前；空 DB 跑到第一次發布 → 舊 revision 寫入（舊路徑停權、提交、註銷）→ 唯讀預檢計數 → 套 pending 三支 → 重新同步生效（`SUSPENDED` 只能來自 DROP 前的 `profiles.kyc_status`）、舊欄與舊索引刪除、`profiles.version` 保留、兩約束 `convalidated`；約束被改動而有違規列時預檢 c01 / c02 計數、`VALIDATE` 失敗整檔回滾（欄位、索引、`kyc_standings` 不變、不記版號），修正資料後重跑成功；第二段在欄位已不存在時重跑兩次不失敗 |
 | ArchUnit `TrustModuleBoundaryArchTest` | `kyc_*` Repository 只准本模組使用；`KycTestSupport` 只准 test-data / cleanup 呼叫；全域 `AuditAppendOnlyArchTest` 涵蓋 `KycAuditLogRepository` |
 | `LogRedactionIntegrationTest`（GLOBAL 既有，補案例） | K2 / K4 簽名後 log 不含 `X-Goog-Signature=` |
 
@@ -996,6 +1002,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | 2026-12-16 | 飼主停權通知 `SITTER_SUSPENDED_OWNER` 的保母名稱維持 SD-SUPPLY DN-1（`UserDisplayQuery.sitterDisplayNames`，TS-J05 Q-2、CQ-4 不變），內容無變更（狀態不變）。同日曾改為「只用公開名稱」，已撤回 | 使用者 2026-12-16 改決定，維持 DN-1 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.5 T-1 ~ T-4：§2.4 SD-NOTIFY 介面列與 §7.2 前註改用新 `NotificationCommand`（`SITTER_SUSPENDED_OWNER` 的 `subjectUserId = sitterId`）、範本改引用 SD-NOTIFY §7.3 第 3 組（T-1、T-2）；§9.1 `/sitter/kyc` 補雙角色以 OWNER 開啟先出現 BR-25 切換提示（T-3）；§10.2 `emailPreferences` 400 欄位名改 `emailPreferences.{類別}`、`NotificationEmailDispatchScopeIntegrationTest` 移交 SD-NOTIFY、Email 派送觸發改引用 NC1；§12 CQ-2 改已決；§14 SD-NOTIFY 列改已接手（T-4） | SD-NOTIFY 同批文件回寫（實作審查 #2） |
 | 2026-12-15 | 引用更新（狀態維持 Approved）：§10.3 `N1` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）的舊平鋪列表改為 SD-NOTIFY NT1 / NA2 / NA3，對齊 TS-017 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
+| 2026-12-19 | 實作回饋（狀態維持 Approved）：§5.3 補 contract `V20261212_40` 實作細節（放 `db/pending/*.sql.next`、單一交易、第一段內嵌重新同步並以測試比對 ops 檔、第二段冪等）、唯讀預檢 `db/ops/trust_contract_precheck.sql`（c0–c04；c01 / c02 正常必為 0 的理由）、前置條件 2 核對結果；§13 `KycMigrationIntegrationTest` 補 contract 測試項目 | 後端 feature/trust-contract-40 |
 | 2026-12-12 | 核准後措辭修訂（狀態維持 Approved）：§5.3 補 contract 檔放置規則（第一次發布前放 `db/pending/V20261212_40__trust_kyc_contract.sql.next`，第二次發布移回 `db/migration`），比照 SD-SUPPLY §5.2 | SD-NOTIFY 第 2 輪審查跨 SD Y2（`docs/reviews/_sd-cross-check.md`） |
 | 2026-12-12 | 核准後修訂（狀態維持 Approved）：依 SD-NOTIFY CQ-4 使用者 2026-12-12 決定改號。contract `V20261207_30` → `V20261212_40`、SD-SUPPLY contract `V20261207_21` → `V20261212_30`；第二次發布改為與 SD-NOTIFY contract `V20261212_20` 同批，順序 `_20` → `_30` → `_40`；同步 §5.1 版號說明與規則、§5.1.1 位置 (2)、§5.3 標題與版號說明（補三支 contract 無欄位相依）、T-D1、`KycMigrationIntegrationTest`、決策 21、CQ-8、CQ-9 | SD-NOTIFY expand `V20261212_10` 先上線，原 contract 版號會小於已套用最大版號（Flyway `outOfOrder=false`） |
 | 2026-12-11 | 實作回饋（狀態維持 Approved）：§10.2 通知偏好列明列可關閉類別 4 類，`ACCOUNT_AUTH` 不在可關閉範圍 | 正式站 E2E `sitter-setup` 400（TS-017 §6） |

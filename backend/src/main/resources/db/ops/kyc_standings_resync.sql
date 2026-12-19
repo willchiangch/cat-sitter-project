@@ -2,7 +2,9 @@
 -- 執行時機：部署清單 T-D4（新 revision 接 100% 流量後），執行需使用者當次同意。
 -- 執行方式（單一交易，任何錯誤整批回滾後可重跑）：
 --   psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f kyc_standings_resync.sql
--- contract 遷移 V20261212_40（原 V20261207_30，SD-NOTIFY CQ-4 改號；尚未建立，第二次發布）第一段會再執行同一份規則（任何 DROP 之前）。
+-- contract 遷移 V20261212_40（原 V20261207_30，SD-NOTIFY CQ-4 改號；已建立於 db/pending/V20261212_40__trust_kyc_contract.sql.next，
+--   第二次發布移入 db/migration）第一段內嵌本檔全部語句（不含 SET LOCAL），在任何 DROP 之前執行；
+--   KycMigrationIntegrationTest 逐句比對兩檔，修改本檔須同步修改 contract。
 --
 -- 範圍（規則 a/b/c）：kyc_audit_logs 0 列（新程式從未處理過）、非 @e2e-journey.test 帳號、
 --   profiles.updated_at 或任一 kyc_records.created_at ≥ expand 遷移（version 20261207.10）套用時間。

@@ -101,7 +101,7 @@ mkdir -p "$DST" && cp "$SRC"/*.md "$DST"/
 
 1. `fix/e2e-followup-20261218` push → PR → 合併 → 部署（每步問使用者），部署後確認 3 支 journey 綠燈。
 2. 驗收未處理項：RG-06 無角色前綴路由停在 `/demo`（原因未查）；NA4 失敗時打 2 次（推測徽章與路由守衛各掛一次查詢）；E2 `groups[]` 不扣已取消行程（J4-17）；T1 拆成兩個 test（先改 TS-JOURNEY-04）；16 支舊 spec 無 `step()` 證據；`login()` 的 `toAccountRole` 也把 CLIENT 轉 OWNER 可能掩蓋同類 bug。
-3. **第二次發布（同一批）**：`_20` notify contract → `_30` SUPPLY contract（`db/pending/V20261212_30__supply_public_profile_contract.sql.next`）→ `_40` TRUST contract（**還沒寫**）。發布前先跑 `backend/src/main/resources/db/ops/notify_contract_precheck.sql`（唯讀，c0–c14），並確認舊 revision 無流量。contract step-0 規則順序：R1 → R8 → R2 → R3 → P1 → P2 → R4 → R5 → R7 → R6 → 刪 `type IS NULL` → R9 → constraints。
+3. **第二次發布（同一批）**：`_20` notify contract → `_30` SUPPLY contract（`db/pending/V20261212_30__supply_public_profile_contract.sql.next`）→ `_40` TRUST contract（已寫，pending：`db/pending/V20261212_40__trust_kyc_contract.sql.next`，第一段內嵌 KYC 重新同步）。發布前先跑 `backend/src/main/resources/db/ops/notify_contract_precheck.sql`（唯讀，c0–c14）與 `db/ops/trust_contract_precheck.sql`（唯讀，c0–c04；c01 / c02 必須為 0），並確認舊 revision 無流量。contract step-0 規則順序：R1 → R8 → R2 → R3 → P1 → P2 → R4 → R5 → R7 → R6 → 刪 `type IS NULL` → R9 → constraints。
 4. 待辦（PRD-010 / 019 重建時）：`TrustCircleService`、`ReferralService`、`FavoriteSitterService` 的 `displayName` 直接回帳號名稱，未照 DN-1 先取公開名稱。
 
 ## 5. 延後 / 上線前清單
