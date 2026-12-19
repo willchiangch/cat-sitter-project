@@ -30,7 +30,7 @@ class BookingSideEffectIntegrationTest extends OrderIntegrationTestBase {
         assertThat(favorites()).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ? AND type = 'NEW_BOOKING_REQUEST' AND email_status = 'PENDING'", sitter))
                 .isEqualTo(2);
-        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', true, false)",
+        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                 UUID.randomUUID(), sitter);
         book(today().plusDays(4));
         assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ? AND email_status = 'SKIPPED_PREFERENCE'", sitter)).isEqualTo(1);

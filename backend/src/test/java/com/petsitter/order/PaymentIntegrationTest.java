@@ -390,7 +390,7 @@ class PaymentIntegrationTest extends OrderIntegrationTestBase {
         @Test
         @DisplayName("PRD-007 AC-2.8 Email 偏好關閉不影響轉移（站內必寫）")
         void notificationPreferenceDoesNotBlock() throws Exception {
-            jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', true, false)",
+            jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                     UUID.randomUUID(), owner);
             UUID orderId = quotedOrder();
             UUID paymentId = initialPayment(orderId);

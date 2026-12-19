@@ -27,7 +27,7 @@ class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-SUPPLY §5.1 回填：is_visible AND is_open 且名稱合法 → PUBLIC，其餘 HIDDEN；名稱只含 U+2002 / U+3000 → NULL 且 HIDDEN；超長名稱 / 自介 → NULL；去頭尾空白；標籤 / 區域不回填；第一次發布保留舊欄與舊表；第二次發布 _21（db/pending）可套用")
+    @DisplayName("SD-SUPPLY §5.1 回填：is_visible AND is_open 且名稱合法 → PUBLIC，其餘 HIDDEN；名稱只含 U+2002 / U+3000 → NULL 且 HIDDEN；超長名稱 / 自介 → NULL；去頭尾空白；標籤 / 區域不回填；第一次發布保留舊欄與舊表；第二次發布 V20261212_30 可套用")
     void backfill() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
             db.migrate("20261207.10");
@@ -49,9 +49,9 @@ class SupplyMigrationIntegrationTest extends SupplyIntegrationTestBase {
                     .contains("is_visible", "display_name", "bio", "avatar_url");
             assertThat(j.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",
                     Integer.class)).isEqualTo(2);
-            // 第二次發布的收縮腳本（db/pending，不在 Flyway 路徑）可在 _20 之後套用
+            // 第二次發布的收縮腳本 V20261212_30 可在 _20 之後套用
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(db.dataSource().getConnection(),
-                    new org.springframework.core.io.ClassPathResource("db/pending/V20261212_30__supply_public_profile_contract.sql.next"));
+                    new org.springframework.core.io.ClassPathResource("db/migration/V20261212_30__supply_public_profile_contract.sql"));
             List<String> cols = j.queryForList("SELECT column_name FROM information_schema.columns WHERE table_name = 'profiles'", String.class);
             assertThat(cols).doesNotContain("is_visible", "display_name", "bio", "avatar_url").contains("is_open", "kyc_status", "version");
             assertThat(j.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('sitter_tags', 'sitter_service_areas')",
