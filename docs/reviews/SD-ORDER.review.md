@@ -47,3 +47,46 @@
 - **SD-IDENTITY（尚未撰寫）**：須接住 I2（R2 不得讓 R1 讀不到 `gatekeeper_rules`、匿名 NULL 比對）、S2（介面套件、正規化比對不假設 `users.email` 已正規化）、S3（名單 API 供 E2E 造資料、`provision-account` 正規化）、§10.4 cleanup 加入熟客名單項目，以及版號必須大於 `V20261220_10`。
 - **TS-005（X-6）/ TS-006（X-7）**：尚未修訂。PB-86~91 仍對應舊的 AC-3.7 情境，第 217 行仍寫「舊 `NO_QUESTIONNAIRE` 規則無效」，都必須在 R2 發布前依修訂後的 PRD-005 / PRD-006 改寫（PRD-001 §9.3 第 4 點）。
 - **前端**：I1 的修正會改到 `PublicBookingPage.tsx`，與 R1 一起發布（M34 擴充）。
+
+---
+
+## 第 2 輪（2026-12-20，複審 commit `6498550`）
+
+> 範圍：`git diff 00b1e1f..6498550 -- docs/sd`（SD-ORDER 29 行、SD-ERD 1 行）。Q1 由使用者 2026-12-20 決定維持 PRD-005 BR-24。
+> 補查：`application-prod.yml` 的 `spring.flyway.url`（Flyway 走自己的 Session Pooler 連線，不經 Hikari）；`V20261122_01` 第 1 行與 SD-ORDER §5.1 第 937 行的「必須用 LOCAL」；§13 2026-11-22「§5.1 遷移第 0 行改 `SET LOCAL lock_timeout`」（使用者核准的實作回饋）。
+
+### 結論
+
+**需修正**：0 項阻擋、1 項重要、2 項建議。第 1 輪的 I1、I2、S1~S6、Q1 都已解決。N1 是第 1 輪 S7 (1) 給錯建議造成的文件自相矛盾，**由審查方撤回該建議**。N1 改完即可核准，N2、N3 不擋核准。
+
+### 第 1 輪逐項確認
+
+| # | 狀態 | 確認內容 |
+|---|------|---------|
+| I1 | 已解決 | §9.2 新增「409 `QUESTIONNAIRE_CHANGED` 的處理」：以 `payload.questions` 渲染、一律視為需填、保留有效答案、EX-25 文案、不自動重送、新 key 帶 `answers`、不能只依重抓的 E31。§3.4 改成引用 §9.2。M34 與 §8.5 R1 列入 `PublicBookingPage.tsx`。§10.3 新增 `PublicBookingPage.test.tsx` 三個案例（`SITTER_LISTED`、`NO_ACTIVE_QUESTIONS`、不自動重送），與現況程式的缺口（第 107、227、489 行）逐一對上 |
+| I2 | 已解決（附 N2） | §8.5 新增「R2 對 `gatekeeper_rules` 只能擴張」：不刪不改 `target_user_id`、contract 至少晚 R2 一次部署、BR-31 不同批時同樣適用。R1 修正 `TransitionalGatekeeperQuery` 的 `viewerId = null` 比對（M34、§8.5 R1）。匿名在白名單模式下仍被擋（`whiteMode` 不依檢視者判斷），行為不變。關於「NULL 列在 R1 上不生效」的描述不夠精確，見 N2 |
+| S1 | 已解決 | §10.3 `OrderAggregateArchTest` 新增規則：`application.service.order..` 不得依賴 `GatekeeperRuleRepository`、`GatekeeperRule` 與 R2 的名單 Repository / 實體，過渡套件除外，並註明 BR-28 |
+| S2 | 已解決 | 介面放在 `application/port/RegularListQuery`，SD-IDENTITY 實作 port；比對寫明「套用同一個正規化函式、不假設 `users.email` 已正規化」，做法交給 SD-IDENTITY 決定 |
+| S3 | 已解決 | §10.4 新增一列：用保母 token 呼叫名單 API 造資料，`sitter-setup` 不新增參數，`provision-account` 的 Email 要正規化 |
+| S4 | 已解決 | SD-ERD 措辭改為「待隨 SD-ORDER 核准；核准時由主流程改為完成式」 |
+| S5 | 已解決 | §3.4 新增「與名單異動同時發生」：只讀一次、不加鎖、不重試，且禁止實作加鎖 |
+| S6 | 已解決 | §4.1 兩個 COUNT 移到前面，並加註「以下三步於問卷步驟（`INVALID_VISIT_DATE` 之後）才讀取」；內文也同步，與 `BookingOrchestrator.java:219` 一致 |
+| S7 | (2) 已解決；(1) **撤回**，見 N1 | 鎖等待最多延遲 10 秒的影響已補上。(1)「改用 `SET lock_timeout`」是第 1 輪的錯誤建議 |
+| Q1 | 已解決 | §3.4 新增一段：送單前被移出名單、且題目全為非必填 → 201 `COMPLETED`、答案全空，屬預期行為，`NO_ACTIVE_QUESTIONS` 加非必填題的情況同此；標註「已決（使用者 2026-12-20）」 |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| N1 | 重要 | §5.1.1b SQL 第 1353 行 `SET lock_timeout = '10s';` 與第 1363 行「與 2026-12 之後的遷移檔一致（…與 `SET LOCAL` 效果相同）」；§11.4 第 2419 行；對照 §5.1 第 937 行與 §13 2026-11-22 | 這是第 1 輪 S7 (1) 的錯誤建議造成的。同一份 SD 的 §5.1 第 937 行明訂「必須用 LOCAL，否則 commit 後設定留在連線上被連線池重用」，§13 也記錄了使用者 2026-11-22 核准把遷移第一行改成 `SET LOCAL`。現在 §5.1.1b 改成 session 級 `SET`，文件內部互相矛盾。實際風險：prod 的 Flyway 走 Supabase Session Pooler（`application-prod.yml` 的 `spring.flyway.url`，port 5432），session 級設定在 Flyway 連線關閉後，是否會隨 pooler 的 server connection 留給下一個 client，取決於 Supavisor 的 reset 行為（推測性，未查證）。`SET LOCAL` 隨交易結束失效，不受這點影響。其他模組 2026-12 的遷移檔用 `SET`，是那些 SD 自己的選擇，不構成本 SD 改寫規則的理由 | §5.1.1b SQL 改回 `SET LOCAL lock_timeout = '10s';`，刪除第 1363 行「`SET lock_timeout` 與 2026-12 之後的遷移檔一致…」這句，改寫成「依 §5.1 使用 `SET LOCAL`」。§11.4 第 2419 行「遷移第一行 `SET lock_timeout`」改成 `SET LOCAL`。§13 第 1 輪修正紀錄的 S7 一併更正 |
+| N2 | 建議 | §8.5「R2 對 `gatekeeper_rules` 只能擴張」中「代價是 R1 上這些新規則不生效」 | 對黑名單來說，「不生效」的描述正確；對**白名單**來說不精確。R1 判斷白名單模式用的是 `anyMatch(global && WHITE)`，與 `target_user_id` 無關。所以 R2 新增的只有 Email 的全域白名單規則，在 R1 上**會啟用白名單模式**，卻不會讓任何人符合，結果是白名單上的飼主在 R1 期間被擋，而不是「規則不生效」。如果某位保母的全域白名單全是 R2 之後新增的，R1 期間所有登入飼主都會被擋。影響只在切換期間或退回 R1 時，可以接受，但文件應該寫清楚 | 把那句改成：「黑名單的 NULL 列在 R1 上不生效；白名單的 NULL 列會讓 R1 進入白名單模式、但無人符合，名單上的飼主在 R1 期間被擋（偏嚴格）」。如果要兩者都偏寬鬆，R1 的過渡類別可以先濾掉 `target_user_id IS NULL` 的列再判斷，二選一並寫明 |
+| N3 | 建議 | M34、§8.5 R1（`TransitionalGatekeeperQuery` 的 `viewerId = null` 修正）；§10.3 | R1 修改了門禁判斷的程式，但 §10.3 沒有對應的測試。現況 `target_user_id` 是 NOT NULL，正常流程造不出 NULL 列，這個修正在 R2 之前無法用 E2E 驗證 | §10.3 在 `BookingContextIntegrationTest`（或新增一個單元測試）補一條：以原生 SQL 放寬約束、插入 `target_user_id` 為 NULL 的全域黑名單列 → 匿名 E31 仍為 `BOOKABLE`，登入飼主也不受影響。若不想在測試中改約束，可以用 mock Repository 的單元測試 |
+
+### 待使用者回答
+
+無。
+
+### 跨 SD / 交接（更新）
+
+- SD-IDENTITY 交接清單已寫在 SD-ORDER §8.5、§2.4.2、§10.4，第 1 輪列的項目都有落點；N2 的白名單行為一併交給 SD-IDENTITY 決定。
+- TS-005（X-6）/ TS-006（X-7）仍未修訂，狀態同第 1 輪。
