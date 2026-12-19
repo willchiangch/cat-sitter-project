@@ -2,13 +2,13 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
-| 核准 | 使用者，2026-11-22 |
+| 狀態 | In Review |
+| 核准 | 使用者，2026-11-22（2026-12-19 核准後修訂：熟客名單（保母登錄），待與 PRD-001 同批核准） |
 | 建立日期 | 2026-05-09 |
 | 歸屬 SD | SD-ORDER（見 `docs/sd/00-SD-PLAN.md` §0） |
 | 測試情境 | TS-006 |
-| 相依 PRD | PRD-005（訂單建立 O1：`review_expires_at`、`questionnaire_status`、`questionnaire_exempt_reason` 與問卷答案快照、毛孩綁定）；PRD-026（飼主撤回 O3 OWNER / O6）；PRD-004（問卷題目設定）；PRD-002（毛孩資料、邏輯刪除）；PRD-007（付款：首次收款 payment 的規則、付款提醒排程、O5 核對與月額度計數）；PRD-012（訂閱等級與鎖定）；PRD-014（通知偏好）；PRD-025（保母收款帳號設定）；PRD-027（婉拒 O3 SITTER、評估逾期 O4、付款前保母取消 O7，自本卡拆出）；PRD-020（ADMIN 讀取訂單的入口） |
-| 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1、§1.2（角色、`ROLE_MISMATCH`、資源歸屬）；§2.1、§2.2（手動調價 PRO+、快照、訂閱鎖定、每月接單上限）；§3.1、§3.2 O1 / O2（主狀態與報價前置條件，含 CQ-62 月額度、CQ-63 收款帳號）；§3.3（首次收款 payment）；§3.5（問卷送單時填寫、答案快照、免填原因 CQ-67）；§3.6（鎖、版本 / `PRICE_CHANGED`、稽核、通知與不可關閉類別 CQ-73、冪等）；§3.7（錯誤碼、判斷順序 CQ-70、payload 共通欄位 CQ-71、缺 `Idempotency-Key`）；§4（金額公式、整數 TWD、上限 CQ-74）；§5（`review_expires_at`、`due_at`、`escalate_at`、付款提醒、時區）；§6（熟客、首日） |
+| 相依 PRD | PRD-005（訂單建立 O1：`review_expires_at`、`questionnaire_status`、`questionnaire_exempt_reason` 與問卷答案快照、毛孩綁定）；PRD-001（熟客名單（保母登錄），免填原因 `SITTER_LISTED` 的來源）；PRD-026（飼主撤回 O3 OWNER / O6）；PRD-004（問卷題目設定）；PRD-002（毛孩資料、邏輯刪除）；PRD-007（付款：首次收款 payment 的規則、付款提醒排程、O5 核對與月額度計數）；PRD-012（訂閱等級與鎖定）；PRD-014（通知偏好）；PRD-025（保母收款帳號設定）；PRD-027（婉拒 O3 SITTER、評估逾期 O4、付款前保母取消 O7，自本卡拆出）；PRD-020（ADMIN 讀取訂單的入口） |
+| 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1、§1.2（角色、`ROLE_MISMATCH`、資源歸屬）；§2.1、§2.2（手動調價 PRO+、快照、訂閱鎖定、每月接單上限）；§3.1、§3.2 O1 / O2（主狀態與報價前置條件，含 CQ-62 月額度、CQ-63 收款帳號）；§3.3（首次收款 payment）；§3.5（問卷送單時填寫、答案快照、免填原因 CQ-67、熟客名單（保母登錄）CQ-59 2026-12-19 修訂）；§3.6（鎖、版本 / `PRICE_CHANGED`、稽核、通知與不可關閉類別 CQ-73、冪等）；§3.7（錯誤碼、判斷順序 CQ-70、payload 共通欄位 CQ-71、缺 `Idempotency-Key`）；§4（金額公式、整數 TWD、上限 CQ-74）；§5（`review_expires_at`、`due_at`、`escalate_at`、付款提醒、時區）；§6（熟客、熟客名單（保母登錄）、首日） |
 
 > 一張 PRD = 一個可獨立驗收的功能。子模組 AC ≤ 8 條，子模組 > 3 個就拆卡。
 > 共用概念（角色、SaaS 額度、訂單狀態、時間起算點）只能**引用** DOMAIN-BASELINE，不得在這裡重新定義；要改就改 baseline。
@@ -25,7 +25,7 @@
 ## 2. 使用者故事
 
 - **US-1** 身為保母，我希望在一個頁面看到預約的行程、方案、毛孩資料與評估期限，以便判斷是否接單。
-- **US-2** 身為保母，我希望在評估頁看到飼主送單時填的問卷答案，或看到這筆為何免填（熟客 / 我沒有設定題目），以便不必另外詢問飼主。
+- **US-2** 身為保母，我希望在評估頁看到飼主送單時填的問卷答案，或看到這筆為何免填（熟客 / 我登錄的熟客名單 / 我沒有設定題目），以便不必另外詢問飼主。
 - **US-3** 身為保母，我希望以原價一鍵接單，以便快速成立訂單。
 - **US-4** 身為 PRO / ULTIMATE 保母，我希望在報價時加價或折扣並寫下原因，以便反映車馬費、餵藥等非標準服務。
 - **US-5** 身為飼主，我希望看到報價明細（原始試算、加價、折扣、原因、付款期限），以便決定是否付款。
@@ -57,9 +57,9 @@
 
 ### 4.2 問卷區塊（唯讀）
 
-1. 問卷由飼主在送單時填寫（PRD-005 O1），`questionnaire_status` 與 `questionnaire_exempt_reason` 在 O1 寫入後不再改變（baseline §3.5、CQ-58、CQ-67）。本卡沒有「要求填寫問卷」「改為免填」「飼主事後填答」的流程，也沒有保母自訂的永久免填名單（baseline CQ-59）。
+1. 問卷由飼主在送單時填寫（PRD-005 O1），`questionnaire_status` 與 `questionnaire_exempt_reason` 在 O1 寫入後不再改變（baseline §3.5、CQ-58、CQ-67）。本卡沒有「要求填寫問卷」「改為免填」「飼主事後填答」的流程。保母自訂的免填名單是熟客名單（保母登錄），在 PRD-001 設定、由 PRD-005 於送單時判斷（baseline §3.5、CQ-59 2026-12-19 修訂）；本卡只顯示送單時寫入的結果。
 2. `questionnaire_status = COMPLETED` → 在 `sitter-order-eval-questionnaire-answers` 依題目順序顯示送單時快照的題目文字、題型與答案；保母之後在 PRD-004 修改、停用或刪除題目不影響此顯示。
-3. `questionnaire_status = NOT_REQUIRED` → 在 `sitter-order-eval-questionnaire-exempt-label` 依 `questionnaire_exempt_reason` 顯示「免填：熟客」（`REGULAR_OWNER`）或「免填：保母無題目」（`NO_ACTIVE_QUESTIONS`）。
+3. `questionnaire_status = NOT_REQUIRED` → 在 `sitter-order-eval-questionnaire-exempt-label` 依 `questionnaire_exempt_reason` 顯示「免填：熟客」（`REGULAR_OWNER`）、「免填：熟客名單」（`SITTER_LISTED`）或「免填：保母無題目」（`NO_ACTIVE_QUESTIONS`）。
 4. 問卷不是報價前置條件（baseline O2）。
 
 ### 4.3 報價（O2）
@@ -96,9 +96,9 @@
 
 | # | 規則 | 出處 |
 |---|------|------|
-| BR-1 | `questionnaire_status`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaire_exempt_reason` 與答案快照由 PRD-005 於 O1 寫入，之後不變；本卡只顯示，不提供要求、改為免填、補填或修改答案的操作；問卷不是報價前置條件 | baseline §3.5、O2、CQ-58、CQ-59、CQ-67；使用者決定 2026-11-21 |
-| BR-2 | 評估頁問卷區塊：`COMPLETED` → 顯示送單時的題目文字、題型與答案快照；`NOT_REQUIRED` → 依 `questionnaire_exempt_reason` 顯示「免填：熟客」（`REGULAR_OWNER`）或「免填：保母無題目」（`NO_ACTIVE_QUESTIONS`），不事後重算 | baseline §3.5、CQ-67；使用者決定 2026-11-21（CQ-10） |
-| BR-3 | 熟客 = 與該保母有過 `COMPLETED` 訂單的飼主；評估頁的「熟客」標記於讀取時即時判定，與白名單（ULTIMATE 門禁）無關。問卷是否免填以送單時判定為準（BR-2），兩者可能不同（例：送單後另一筆訂單才結案），不回頭改問卷狀態 | baseline §3.5、§6、CQ-6 |
+| BR-1 | `questionnaire_status`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaire_exempt_reason` 與答案快照由 PRD-005 於 O1 寫入，之後不變；本卡只顯示，不提供要求、改為免填、補填或修改答案的操作；問卷不是報價前置條件。保母登錄的熟客名單（PRD-001）只在送單時影響免填（PRD-005 BR-13），評估頁不提供從本頁加入或移除名單的操作 | baseline §3.5、O2、CQ-58、CQ-59（2026-12-19 修訂）、CQ-67；使用者決定 2026-11-21；使用者 2026-12-19（熟客名單） |
+| BR-2 | 評估頁問卷區塊：`COMPLETED` → 顯示送單時的題目文字、題型與答案快照；`NOT_REQUIRED` → 依 `questionnaire_exempt_reason` 顯示「免填：熟客」（`REGULAR_OWNER`）、「免填：熟客名單」（`SITTER_LISTED`）或「免填：保母無題目」（`NO_ACTIVE_QUESTIONS`），不事後重算（飼主之後被移出名單，已送出訂單的標籤不變） | baseline §3.5、CQ-67；使用者決定 2026-11-21（CQ-10）；`SITTER_LISTED` 文案為 PRD-001 CQ-26（使用者 2026-12-19） |
+| BR-3 | 熟客 = 與該保母有過 `COMPLETED` 訂單的飼主；評估頁的「熟客」標記於讀取時即時判定，與白名單（ULTIMATE 門禁）無關，也與熟客名單（保母登錄）無關：名單上的飼主若沒有 `COMPLETED` 訂單，不顯示「熟客」標記（PRD-001 CQ-26，使用者 2026-12-19）。問卷是否免填以送單時判定為準（BR-2），兩者可能不同（例：送單後另一筆訂單才結案），不回頭改問卷狀態 | baseline §3.5、§6、CQ-6 |
 | BR-4 | 問卷答案保存題目文字與題型快照；保母之後修改、停用或刪除題目不影響此訂單的答案顯示 | baseline §3.5；PRD-004「歷史隔離」 |
 | BR-5 | 報價金額：`total_amount = base_amount + surcharge_amount − discount_amount`，`1 ≤ total_amount ≤ 999,999`；`surcharge_amount`、`discount_amount` 為 0–999,999 的整數 TWD，可同時填；任一 > 0 時 `pricing_notes`（原因）必填，去除前後空白後 1–200 字；計算中途 BigDecimal，入庫為整數。`total_amount < 1` → 422 `INVALID_QUOTE_AMOUNT`；加價 / 折扣欄位超出範圍 → 400 `VALIDATION_FAILED`（格式階段）；總額 > 999,999 → 400 `VALIDATION_FAILED`（`field=totalAmount`），因需重算 `base_amount`，與 `INVALID_QUOTE_AMOUNT` 一起在業務規則階段檢查 | baseline §4、O2、CQ-26、CQ-74；BR §5.1；上限為使用者決定 2026-11-21（CQ-7）；檢查位置為審查第 1 輪 #9 |
 | BR-6 | FREE / BASIC 只能原價（`surcharge_amount = discount_amount = 0`）；PRO / ULTIMATE 可調整。方案以報價當下的訂閱狀態即時判定 | baseline §2.1、§2.2；SAAS「定價權限」 |
@@ -153,7 +153,7 @@
 
 - [ ] **AC-1.1 (評估頁內容)**：情境 1：Given SITTER A 的 `PENDING` 訂單（2 個日期群組，各綁定 1 隻不同毛孩），When A 開啟評估頁，Then 顯示每個行程的日期、每日次數、方案名稱與單價、原始試算 `base_amount`、飼主名稱、各日期群組的 `sitter-order-eval-pet-{petId}`、`sitter-order-eval-review-expires-at`（Asia/Taipei `YYYY-MM-DD HH:mm`）；頁面無任何工項清單 / SOP 欄位。情境 2：Given 同上，飼主送單後在 PRD-002 邏輯刪除第 1 群組的貓 M，When A 開啟評估頁，Then 200，仍出現 `sitter-order-eval-pet-{M}` 與 `sitter-order-eval-pet-deleted-label-{M}`「已刪除」，報價按鈕可用。對應：BR-15、BR-21、EX-23
 - [ ] **AC-1.2 (問卷答案快照)**：Given 訂單 `questionnaire_status = COMPLETED`，飼主送單時回答 3 題。情境 1：When A 開啟評估頁，Then `sitter-order-eval-questionnaire-answers` 依題目順序顯示這 3 題送單時的題目文字與答案，頁面沒有「要求填寫問卷」「改為免填」或任何編輯問卷的按鈕。情境 2：Given A 之後在 PRD-004 修改第 1 題文字、停用第 2 題，When A 再開啟評估頁，Then 仍顯示送單時的題目文字與答案。對應：BR-1、BR-4
-- [ ] **AC-1.3 (免填顯示與熟客標記)**：情境 1：Given 訂單 `NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`（飼主 O 送單時已與 A 有 1 筆 `COMPLETED` 訂單），When A 開啟評估頁，Then `sitter-order-eval-questionnaire-exempt-label` 顯示「免填：熟客」，出現 `sitter-order-eval-regular-badge`「熟客」。情境 2：Given 訂單 `NOT_REQUIRED`、`questionnaire_exempt_reason = NO_ACTIVE_QUESTIONS`、O 非熟客，When A 開啟，Then 顯示「免填：保母無題目」、無 `sitter-order-eval-regular-badge`。情境 3：Given O 與 A 只有 `CANCELLED` 訂單，When A 開啟，Then 無 `sitter-order-eval-regular-badge`。對應：BR-2、BR-3
+- [ ] **AC-1.3 (免填顯示與熟客標記)**：情境 1：Given 訂單 `NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`（飼主 O 送單時已與 A 有 1 筆 `COMPLETED` 訂單），When A 開啟評估頁，Then `sitter-order-eval-questionnaire-exempt-label` 顯示「免填：熟客」，出現 `sitter-order-eval-regular-badge`「熟客」。情境 2：Given 訂單 `NOT_REQUIRED`、`questionnaire_exempt_reason = NO_ACTIVE_QUESTIONS`、O 非熟客，When A 開啟，Then 顯示「免填：保母無題目」、無 `sitter-order-eval-regular-badge`。情境 3：Given O 與 A 只有 `CANCELLED` 訂單，When A 開啟，Then 無 `sitter-order-eval-regular-badge`。情境 4：Given 訂單 `NOT_REQUIRED`、`questionnaire_exempt_reason = SITTER_LISTED`（飼主 L 在 A 的熟客名單（保母登錄）上、與 A 沒有 `COMPLETED` 訂單），When A 開啟評估頁，Then `sitter-order-eval-questionnaire-exempt-label` 顯示「免填：熟客名單」、無 `sitter-order-eval-regular-badge`；When A 之後在 PRD-001 把 L 移出名單再開啟，Then 仍顯示「免填：熟客名單」。對應：BR-2、BR-3
 - [ ] **AC-1.4 (評估頁越權)**：Given 訂單屬於 SITTER A。情境 1：When SITTER B 讀取，Then 403 `FORBIDDEN`。情境 2：When A 以 OWNER 角色讀取，Then 403 `ROLE_MISMATCH`。情境 3：When ADMIN 讀取，Then 403 `ROLE_MISMATCH`。情境 4：When 未登入，Then 401 `UNAUTHENTICATED`。情境 5：When 訂單 id 不存在，Then 404 `NOT_FOUND`。對應：EX-1–EX-5
 - [ ] **AC-1.5 (報價預檢提示)**：情境 1：Given A 訂閱已鎖定，When 開啟評估頁，Then 200、`sitter-order-eval-precheck-banner` 顯示「您的訂閱已到期或遭停權，暫時無法接新訂單」。情境 2：Given FREE 保母 A 本月（Asia/Taipei）已有 3 筆訂單進入 `CONFIRMED`，When 開啟，Then 200、banner 顯示「本月額度已滿」並出現升級入口 `sitter-order-eval-precheck-upgrade-link`。情境 3：Given A 沒有收款帳號，When 開啟，Then 200、banner 顯示「請先設定收款帳號」與設定頁連結。三個情境中 `sitter-order-eval-btn-quote-original`、`sitter-order-eval-btn-quote-adjust`、`sitter-order-eval-btn-quote-submit` 三顆皆停用，「婉拒預約」可用；FREE / BASIC 保母時 `sitter-order-eval-btn-quote-adjust` 同樣是停用，點擊不出現「手動調價為專業版功能」（預檢阻擋優先於 AC-3.2）。對應：BR-6、BR-12、BR-14、BR-20
 
@@ -187,14 +187,14 @@
 | 通知 | 報價 → OWNER → 站內 + Email（依 PRD-014 偏好）；附付款提醒時屬付款提醒類，Email 不可關閉（baseline CQ-73） |
 | 排程 | 本卡無。評估逾期（O4）在 PRD-027；付款逾期 / 提醒 / 待核對升級在 PRD-007，以本卡寫入的 `due_at`、`escalate_at`、`quoted_at` 為基準（提醒排程以 `quoted_at < 首日 − 48h` 判斷是否另發） |
 | API | 讀評估頁、報價（原價與調價同一端點，調整欄位為 0 即原價），皆為保母角色專用端點。不提供要求問卷、改為免填、送出問卷答案的端點。契約在 SD-ORDER |
-| 相容性 | 現況送單時填問卷（PRD-005 Step 2）與 baseline CQ-58 一致；ULTIMATE 門禁規則 `NO_QUESTIONNAIRE` 依 baseline CQ-59 移除（PRD-005 處理）；現況報價未檢查月額度與收款帳號，需新增。既有交易資料依 baseline CQ-36 清空，不做對映 |
+| 相容性 | 現況送單時填問卷（PRD-005 Step 2）與 baseline CQ-58 一致；ULTIMATE 門禁規則 `NO_QUESTIONNAIRE` 依 baseline CQ-59（2026-12-19 修訂）由 PRD-001 BR-29 遷移成熟客名單（保母登錄），免填原因新增 `SITTER_LISTED`（PRD-005 寫入、本卡顯示；SD-ORDER 評估頁文案對照依 PRD-001 §9.3 X-4 修訂）；現況報價未檢查月額度與收款帳號，需新增。既有交易資料依 baseline CQ-36 清空，不做對映 |
 
 ## 10. 待釐清事項
 
 | CQ | 問題 | 建議預設值 / 決定 | 狀態 |
 |----|------|-----------|------|
 | CQ-1 | baseline §3.5 只給三個值，沒定義送單時初始值，也沒說熟客能不能被要求問卷 | （原建議：送單一律 `NOT_REQUIRED`、熟客不可被要求）。決定：問卷於送單時填寫，`questionnaire_status` 由 O1 寫入且之後不變，無「要求問卷」流程（BR-1）；由 baseline CQ-58 取代 | 已決（使用者 2026-11-21） |
-| CQ-2 | 原 PRD-006「加入免填清單」（保母把某飼主設為永久免填）沒有需求出處；程式現有 ULTIMATE 門禁規則 `NO_QUESTIONNAIRE` | 決定：不做；免填只有熟客與保母無題目兩種（baseline §3.5、CQ-59）。`NO_QUESTIONNAIRE` 規則隨 PRD-005 門禁改寫移除 | 已決（使用者 2026-11-21） |
+| CQ-2 | 原 PRD-006「加入免填清單」（保母把某飼主設為永久免填）沒有需求出處；程式現有 ULTIMATE 門禁規則 `NO_QUESTIONNAIRE` | 決定：不做；免填只有熟客與保母無題目兩種（baseline §3.5、CQ-59）。`NO_QUESTIONNAIRE` 規則隨 PRD-005 門禁改寫移除。**2026-12-19 推翻**：保母可維護熟客名單（保母登錄，PRD-001 §6.3），名單上的飼主送單免填、記 `SITTER_LISTED`；評估頁仍不提供「加入免填清單」操作，名單只在 PRD-001 的預約名單頁設定；舊 `NO_QUESTIONNAIRE` 規則由 PRD-001 BR-29 遷移（baseline CQ-59 修訂；BR-1、BR-2、AC-1.3） | 已決（使用者 2026-11-21；2026-12-19 使用者推翻） |
 | CQ-3 | 保母要求問卷後能否改回免填（`PENDING_OWNER → NOT_REQUIRED`） | 決定：沒有事後要求問卷，`PENDING_OWNER` 狀態與「改為免填」一併刪除；由 baseline CQ-58 取代 | 已決（使用者 2026-11-21） |
 | CQ-4 | 問卷題目取哪個時點的題目；保母無啟用題目時能否要求 | 決定：取送單當下的啟用題目並快照（PRD-005）；保母無啟用題目 → 送單時 `NOT_REQUIRED`，評估頁顯示「免填：保母無題目」（BR-2）；由 baseline CQ-58 取代 | 已決（使用者 2026-11-21） |
 | CQ-5 | `PENDING` 期間保母改方案單價，報價時 `base_amount` 用送單時的值還是當下單價重算 | 決定：報價時以當下單價重算並覆寫 `base_amount`；與畫面不符 → 409 `PRICE_CHANGED`；方案在 `PENDING` 期間被停用仍以其單價計算（BR-7、AC-3.7） | 已決（使用者 2026-11-21） |
@@ -202,13 +202,14 @@
 | CQ-7 | 加價 / 折扣與原因的上限 | 決定：加價、折扣各 0–999,999 的整數；`total_amount` ≤ 999,999；原因 1–200 字（BR-5、AC-3.3） | 已決（使用者 2026-11-21） |
 | CQ-8 | 評估頁顯示哪些毛孩 | 決定：只顯示各日期群組綁定的毛孩；baseline CQ-60 規定每群組至少綁定 1 隻，原預設值「未綁定時顯示全部」不再發生（BR-21、AC-1.1） | 已決（使用者 2026-11-21） |
 | CQ-9 | BR §3.6「送單時不填問卷」與 BR §4.5 Step 2「填寫問卷」矛盾（第 1 輪衝突 #7） | （原建議以 BR §3.6 為準）。決定：以 BR §4.5 為準，送單時填寫；由 baseline CQ-58 取代 | 已決（使用者 2026-11-21） |
-| CQ-10 | 評估頁要分辨「免填：熟客」與「免填：保母無題目」，但 baseline §3.5 兩者都只寫 `questionnaire_status = NOT_REQUIRED`，沒有記錄免填原因 | 決定：PRD-005 於 O1 一併寫入 `questionnaire_exempt_reason`（`REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS`；`COMPLETED` 時為 null），評估頁只讀此欄；兩者同時成立時記 `REGULAR_OWNER`（baseline CQ-67；BR-2、AC-1.3） | 已決（使用者 2026-11-21） |
+| CQ-10 | 評估頁要分辨「免填：熟客」與「免填：保母無題目」，但 baseline §3.5 兩者都只寫 `questionnaire_status = NOT_REQUIRED`，沒有記錄免填原因 | 決定：PRD-005 於 O1 一併寫入 `questionnaire_exempt_reason`（`REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS`；`COMPLETED` 時為 null），評估頁只讀此欄；兩者同時成立時記 `REGULAR_OWNER`（baseline CQ-67；BR-2、AC-1.3）。2026-12-19 補：新增 `SITTER_LISTED`（熟客名單（保母登錄）），優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`（baseline §3.5、PRD-001 CQ-22） | 已決（使用者 2026-11-21；補充使用者 2026-12-19） |
 | CQ-11 | 送單時綁定的毛孩之後被飼主邏輯刪除（PRD-002），評估頁與飼主訂單詳情怎麼顯示？（審查第 1 輪 #6） | 決定：照樣顯示該毛孩的基本資料，並標示「已刪除」；baseline §1.2 保母可讀「有過訂單的飼主的毛孩」，包含已刪除者；不另做毛孩快照（BR-21、EX-23、AC-1.1 情境 2） | 已決（使用者 2026-11-21） |
 
 ## 11. 變更紀錄
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-19 | 核准後修訂：熟客名單（保母登錄），依 PRD-001 CQ-21~28 / 使用者 2026-12-19 決定，待與 PRD-001 同批核准。狀態 Approved → In Review。表頭相依 PRD 加 PRD-001、引用基準（CQ-59 修訂、§6 熟客名單）；US-2；§4.2 步驟 1 改寫（免填名單由 PRD-001 設定、PRD-005 判斷）、步驟 3 新增 `SITTER_LISTED`「免填：熟客名單」；BR-1（出處、評估頁不提供名單操作）；BR-2（第三種免填標籤、移出名單不改標籤）；BR-3（熟客標記仍只依 `COMPLETED` 訂單，名單上的飼主不顯示，PRD-001 CQ-26）；§9 相容性；CQ-2 註明 2026-12-19 推翻、CQ-10 補第三種免填原因；AC-1.3 新增情境 4（`SITTER_LISTED`）。AC 數不變（5 / 7 / 8 = 20） | 使用者 2026-12-19 決定（推翻 baseline CQ-59）；PRD-001 CQ-26；PRD-001 審查第 3 輪 R3-I1 |
 | 2026-12-12 | 核准後修訂，依 PRD-014 2026-12-12（狀態維持 Approved）：AC-2.1 情境 1 與 AC-2.5 的「1 筆 Email 投遞紀錄」改為「Email 投遞狀態為待寄送」（PRD-014 D2 之下偏好關閉也有紀錄，原斷言分不出開關）。行為與 AC 數不變 | 核准後修訂，依 PRD-014 2026-12-12（審查第 2 輪 R2-S3） |
 | 2026-12-11 | 核准後修訂，依 PRD-014 2026-12-11（狀態維持 Approved）：AC-2.1 情境 2「無 Email 投遞紀錄」改為「Email 投遞狀態為不寄送（偏好），不呼叫 Resend」（PRD-014 D2：偏好關閉仍寫入通知列）。行為與 AC 數不變 | 核准後修訂，依 PRD-014 2026-12-11（審查第 1 輪 I7） |
 | 2026-11-22 | 核准後回寫，使用者已同意 2026-11-22：journey TS 回饋。(1) BR-16 報價明細改為三段：「原報價」（基本價、加價、折扣、原因、原總額）、每筆 `SETTLED` 變更的差額列（日期、增減內容、差額；補款逾時重算也列一列，系統建立的退款變更不列）、「目前總額」，雙方訂單詳情都顯示（同一元件）；新增 testid `order-detail-quote-original-total`、`order-detail-quote-modification-{modificationId}`、`order-detail-quote-current-total`（AC-2.2、§9 同步）；(2) §3 ADMIN 可讀範圍用詞改「曾有任何 ADMIN 待辦」（baseline CQ-84）。AC 數不變，狀態維持 Approved | 使用者決定 2026-11-22 |

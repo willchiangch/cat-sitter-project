@@ -2,13 +2,13 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
-| 核准 | 使用者，2026-11-22 |
+| 狀態 | In Review |
+| 核准 | 使用者，2026-11-22（2026-12-19 核准後修訂：熟客名單（保母登錄），待與 PRD-001 同批核准） |
 | 建立日期 | 2026-05-09 |
 | 歸屬 SD | SD-ORDER（見 `docs/sd/00-SD-PLAN.md` §0） |
 | 測試情境 | TS-005 |
-| 相依 PRD | PRD-001（門禁名單的設定）；PRD-002（毛孩資料、邏輯刪除）；PRD-003（方案、適用寵物、可預約日期區間）；PRD-004（問卷題目 CRUD、必填、啟用 / 停用、排序）；PRD-017（KYC 狀態與 ADMIN 停權；停權定義的改寫屬 PRD-017，本卡依賴 CQ-14 的結果）；PRD-018（公開 / 隱藏狀態、頁首資料）；PRD-012（訂閱狀態與等級）；PRD-019（我的最愛）；PRD-014（通知投遞與偏好）；PRD-006（接手 `PENDING` 訂單：評估、檢視問卷答案、報價）；PRD-027（評估逾期 O4）；PRD-026（飼主撤回 O3 OWNER、O6，自本卡拆出） |
-| 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1 角色、§1.2 資源歸屬（毛孩、問卷）、§2.1 方案矩陣（每月接單上限、特定日期才開放預約 CQ-68、黑名單、白名單）、§2.2 方案規則（即時查詢、每月接單上限、訂閱逾期 / 停權）、§3.1 主狀態、§3.2 O1（CQ-60 毛孩綁定、CQ-74 日期與金額上限）、§3.5 事前問卷（CQ-58、CQ-59、CQ-67）、§3.6 轉移規則（稽核、通知與不可關閉類別 CQ-73、冪等、版本 / `PRICE_CHANGED`）、§3.7 錯誤碼、判斷順序（CQ-70）、缺 `Idempotency-Key`、§4 預約試算、§5 時間規則（首日、`URGENT_WINDOW_HOURS`、`review_expires_at`）、§6 熟客；`docs/sa/nfr/03-SECURITY.md`（NFR-003）CQ-43、§15 U-13（待評估訂單上限） |
+| 相依 PRD | PRD-001（門禁名單的設定；熟客名單（保母登錄）的設定、查詢介面與舊 `NO_QUESTIONNAIRE` 規則遷移 §6.3、BR-24、BR-28、BR-29、BR-30）；PRD-002（毛孩資料、邏輯刪除）；PRD-003（方案、適用寵物、可預約日期區間）；PRD-004（問卷題目 CRUD、必填、啟用 / 停用、排序）；PRD-017（KYC 狀態與 ADMIN 停權；停權定義的改寫屬 PRD-017，本卡依賴 CQ-14 的結果）；PRD-018（公開 / 隱藏狀態、頁首資料）；PRD-012（訂閱狀態與等級）；PRD-019（我的最愛）；PRD-014（通知投遞與偏好）；PRD-006（接手 `PENDING` 訂單：評估、檢視問卷答案、報價）；PRD-027（評估逾期 O4）；PRD-026（飼主撤回 O3 OWNER、O6，自本卡拆出） |
+| 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1 角色、§1.2 資源歸屬（毛孩、問卷）、§2.1 方案矩陣（每月接單上限、特定日期才開放預約 CQ-68、黑名單、白名單）、§2.2 方案規則（即時查詢、每月接單上限、訂閱逾期 / 停權）、§3.1 主狀態、§3.2 O1（CQ-60 毛孩綁定、CQ-74 日期與金額上限）、§3.5 事前問卷（CQ-58、CQ-59（2026-12-19 修訂：熟客名單（保母登錄））、CQ-67；免填優先序）、§3.6 轉移規則（稽核、通知與不可關閉類別 CQ-73、冪等、版本 / `PRICE_CHANGED`）、§3.7 錯誤碼、判斷順序（CQ-70）、缺 `Idempotency-Key`、§4 預約試算、§5 時間規則（首日、`URGENT_WINDOW_HOURS`、`review_expires_at`）、§6 熟客、熟客名單（保母登錄）；`docs/sa/nfr/03-SECURITY.md`（NFR-003）CQ-43、§15 U-13（待評估訂單上限） |
 
 > 一張 PRD = 一個可獨立驗收的功能。子模組 AC ≤ 8 條，子模組 > 3 個就拆卡。
 > 共用概念（角色、SaaS 額度、訂單狀態、時間起算點）只能**引用** DOMAIN-BASELINE，不得在這裡重新定義；要改就改 baseline。
@@ -31,7 +31,7 @@
 - **US-6** 身為飼主，我希望送單後該保母自動出現在我的保母清單，以便之後追蹤與再次預約。
 - **US-7** 身為保母，我希望不符合我門禁、方案區間或接單額度的預約根本送不進來，以便只處理可以接的單。
 - **US-8** 身為飼主，我希望每個日期群組預設帶入我全部的毛孩，只需取消不需要照顧的，以便快速指定照護對象。
-- **US-9** 身為保母，我希望新客戶送單時就已填好我的事前問卷，熟客則免填，以便評估時直接看答案。
+- **US-9** 身為保母，我希望新客戶送單時就已填好我的事前問卷，熟客與我登錄在熟客名單（保母登錄）上的舊客戶則免填，以便評估時直接看答案。
 
 ## 3. 角色與權限
 
@@ -44,7 +44,7 @@
 
 - 呼叫者身分一律取自 token；送單端點要求 `currentRole=OWNER`，不自動切換（baseline §1.1）。
 - 同一帳號以 OWNER 身分預約自己的 SITTER 頁面 → 422 `SELF_BOOKING_NOT_ALLOWED`（baseline §1.1、CQ-25）。
-- 方案、問卷題目、公開檔案是公開資訊，匿名可讀（baseline §1.2）；門禁名單本身不公開。
+- 方案、問卷題目、公開檔案是公開資訊，匿名可讀（baseline §1.2）；門禁名單本身不公開。熟客名單（保母登錄）不向第三人揭露；名單上的飼主本人可從「送單時不顯示問卷」以及預約頁 / 訂單回應的免填原因 `SITTER_LISTED` 得知自己在名單上（PRD-001 CQ-25）。
 - 毛孩只能綁定本人的：他人的毛孩 → 403 `FORBIDDEN`；不存在或已刪除 → 404 `NOT_FOUND`（baseline §1.2、O1、CQ-60）。
 
 ## 4. 主流程
@@ -71,10 +71,11 @@
 
 1. 飼主登入後，系統依 baseline §3.5 判斷是否需填問卷：
    1. 飼主是熟客（與該保母有過 `COMPLETED` 訂單，baseline §6、CQ-6）→ 不顯示問卷。
-   2. 保母沒有啟用中的題目（PRD-004）→ 不顯示問卷。
-   3. 其他 → 顯示保母全部啟用中的題目（`public-booking-question-{questionId}`；依 PRD-004 排序，不依寵物種類過濾，CQ-11），必填題加註「必填」。
+   2. 飼主帳號當下的正規化 Email 在該保母的熟客名單（保母登錄）上（baseline §3.5、§6；名單設定見 PRD-001 §6.3，以 SD-IDENTITY 提供的查詢介面判斷，PRD-001 BR-28）→ 不顯示問卷。不看保母方案等級、不看保母是否鎖定（PRD-001 BR-22）。
+   3. 保母沒有啟用中的題目（PRD-004）→ 不顯示問卷。
+   4. 其他 → 顯示保母全部啟用中的題目（`public-booking-question-{questionId}`；依 PRD-004 排序，不依寵物種類過濾，CQ-11），必填題加註「必填」。
 2. 需填時，全部必填題作答前「送出預約」停用；非必填題可留空。答案格式規則見 BR-22，畫面過期規則見 BR-24。
-3. 沒有保母自訂的永久免填名單；舊門禁規則 `NO_QUESTIONNAIRE` 不再有任何效果（baseline §3.5、CQ-59）。
+3. 免填名單由 PRD-001 熟客名單（保母登錄）提供；舊門禁規則 `NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移成熟客名單，門禁 API 不再接受該類型（PRD-001 BR-12）。熟客名單只決定免填，不解除門禁：在黑名單、或不在生效中的白名單的飼主，仍依 §4.1 被擋（PRD-001 BR-25）（baseline §3.5、CQ-59 2026-12-19 修訂）。
 
 ### 4.4 送出預約（O1）
 
@@ -99,7 +100,7 @@
       8. 後端重算 `base_amount` 與 `expectedAmount` 不符 → 409 `PRICE_CHANGED`（payload `baseAmount` = 目前值）。
    9. 保母訂閱逾期或被 ADMIN 停權 → 403 `SUBSCRIPTION_LOCKED`。
 4. 全部通過後，同一交易內：
-   1. 建立訂單：`status=PENDING`、`base_amount`（後端重算值）、`questionnaire_status`（需填 → `COMPLETED`；免填 → `NOT_REQUIRED`）與 `questionnaire_exempt_reason`（熟客 → `REGULAR_OWNER`；保母無啟用題目 → `NO_ACTIVE_QUESTIONS`；兩者皆成立記 `REGULAR_OWNER`；作答時為 null，baseline §3.5 / CQ-67）、`review_expires_at = max(首日, 送單時間 + URGENT_WINDOW_HOURS)`（baseline §5）。
+   1. 建立訂單：`status=PENDING`、`base_amount`（後端重算值）、`questionnaire_status`（需填 → `COMPLETED`；免填 → `NOT_REQUIRED`）與 `questionnaire_exempt_reason`（熟客 → `REGULAR_OWNER`；在熟客名單（保母登錄）→ `SITTER_LISTED`；保母無啟用題目 → `NO_ACTIVE_QUESTIONS`；多者同時成立依優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`；作答時為 null，baseline §3.5 / CQ-67）、`review_expires_at = max(首日, 送單時間 + URGENT_WINDOW_HOURS)`（baseline §5）。
    2. 建立群組明細與毛孩綁定：每群組一列（方案、日期清單、每日次數、送單時方案單價），並記錄所綁定的毛孩。送單時單價只用來計算 `base_amount`；報價後一律以 PRD-006 的快照單價為準，欄位如何區分由 SD-ORDER 決定（BR-3）。
    3. 需填問卷時寫入答案快照：每題取**送單當下**的題目文字、題型與答案（選擇題存所選選項文字）；非必填未答的題目存空答案（baseline §3.5、BR-22）。
    4. 建立行程：每個群組的每個日期 × 每日次數各一個行程，狀態 `PENDING`，帶日期（Asia/Taipei 日期）與方案（行程實體歸 SD-FULFILL，透過其 Service 建立）。
@@ -133,14 +134,14 @@
 | BR-10 | 保母訂閱到期日隔天 00:00（Asia/Taipei）未續訂，或被 ADMIN 停權（PRD-017 的帳號 / KYC 停權即 baseline §2.2 的「ADMIN 停權」）→ 送單 403 `SUBSCRIPTION_LOCKED`，飼主端文案「保母目前暫停接受新預約」（不揭露停權）；不影響該保母既有訂單 | baseline §2.2、CQ-19；本卡 CQ-14（使用者 2026-11-21） |
 | BR-11 | 保母 KYC 為 `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED` → 預約頁不顯示方案，送單 403 `SITTER_NOT_BOOKABLE`（`reason=NOT_VERIFIED`）。ADMIN 停權不適用本條，依 BR-10 | 沿用原 PRD-005（KYC 封鎖）；PRD-017；本卡 CQ-14（使用者 2026-11-21） |
 | BR-12 | 不做接單容量 / 檔期控管：同一日期已有其他訂單不阻擋送單；要不要接由保母於 PRD-006 判斷 | 既有產品決策（doc-conventions「已定案產品決策」）；沿用原 PRD-005 |
-| BR-13 | 問卷於送單時填寫：熟客（與該保母有過 `COMPLETED` 訂單）→ `NOT_REQUIRED` + `REGULAR_OWNER`；保母沒有啟用中題目 → `NOT_REQUIRED` + `NO_ACTIVE_QUESTIONS`；兩者皆成立 → `REGULAR_OWNER`；其他 → 必須作答全部必填題，`COMPLETED`，`questionnaire_exempt_reason = null`。是否需填以送單當下後端判斷為準 | baseline §3.5、§6、CQ-6、CQ-58、CQ-67；BR §4.5 Step 2（BR §3.6「送單不填」不採用） |
+| BR-13 | 問卷於送單時填寫：熟客（與該保母有過 `COMPLETED` 訂單）→ `NOT_REQUIRED` + `REGULAR_OWNER`；飼主帳號當下的正規化 Email 在該保母的熟客名單（保母登錄）上 → `NOT_REQUIRED` + `SITTER_LISTED`；保母沒有啟用中題目 → `NOT_REQUIRED` + `NO_ACTIVE_QUESTIONS`；多者同時成立依優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`；其他 → 必須作答全部必填題，`COMPLETED`，`questionnaire_exempt_reason = null`。是否需填以送單當下後端判斷為準：名單只影響之後的新預約，名單變動不回頭改既有訂單的問卷狀態（PRD-001 CQ-20） | baseline §3.5、§6、CQ-6、CQ-58、CQ-59（2026-12-19 修訂）、CQ-67；BR §4.5 Step 2（BR §3.6「送單不填」不採用）；PRD-001 CQ-20、CQ-22（使用者 2026-12-19） |
 | BR-14 | 送單成功後，若飼主的保母清單尚無此保母，自動加入；加入不通知保母；以冪等插入執行，已存在或清單已達 PRD-019 上限（50 位）時略過，訂單照常建立，不提示；加入失敗不得讓訂單回滾（SD 可改為 commit 後執行，失敗只記 log） | BR §5.5；PRD-019 單向隱私；CQ-6（使用者 2026-11-21）；審查第 1 輪 #15 |
 | BR-15 | 送單須帶 `Idempotency-Key`（缺少 → 400 `VALIDATION_FAILED`，`field=Idempotency-Key`）；範圍、回放、`IDEMPOTENCY_KEY_REUSED`、`IDEMPOTENCY_IN_PROGRESS`、有效期 24h 依 baseline；request hash 含毛孩與問卷答案 | baseline §3.6、§3.7、§5 `IDEMPOTENCY_KEY_TTL_HOURS` |
 | BR-16 | O1 的 `order_logs`（`ORDER_CREATED`）、問卷答案快照、通知 enqueue 與建立訂單同一交易；「新預約申請」站內通知必寫，Email 依 PRD-014 偏好（不屬 baseline CQ-73 不可關閉類別），由排程寄送，失敗不回滾訂單 | baseline §3.6、CQ-33、CQ-52、CQ-73；BR §4.5 |
 | BR-17 | 每個日期群組至少綁定 1 隻本人未刪除（PRD-002 邏輯刪除）的毛孩；畫面預設全選飼主名下毛孩，飼主可取消勾選。送出時群組 `petIds` 為空 → 400 `VALIDATION_FAILED`（`field=petIds`、payload 帶 `groupIndex`）；毛孩不存在或已刪除 → 404 `NOT_FOUND`；他人的毛孩 → 403 `FORBIDDEN` | baseline O1、§1.2、§3.7、CQ-60（使用者 2026-11-21）；本卡 CQ-3；`PET_REQUIRED` 已移除（主流程一致性決定 2026-11-21） |
 | BR-18 | 數量上限：每日服務次數 1–3；單張訂單 ≤ 10 個群組、日期總數（各群組日期數加總）≤ 60；群組清單、群組日期清單、群組 `petIds` 皆不得為空；同一方案同一日期只能出現在一個群組，不同方案可同日；違反 → 400 `VALIDATION_FAILED`（payload 指出欄位） | CQ-5（使用者 2026-11-21） |
 | BR-19 | 問卷答案快照：寫入每題**送單當下**的題目文字、題型與答案（題目文字可能與飼主開啟頁面時看到的不同，接受）；之後保母修改、停用或刪除題目，不影響既有訂單顯示的題目與答案 | baseline §3.5；PRD-004「歷史隔離」；本卡 CQ-9（使用者 2026-11-21） |
-| BR-20 | 不提供保母自訂的永久免填名單；舊門禁規則 `NO_QUESTIONNAIRE` 移除，免填只有熟客與保母無啟用題目兩種 | baseline §3.5、CQ-59（使用者 2026-11-21） |
+| BR-20 | 免填名單改由 PRD-001 熟客名單（保母登錄）提供（四個方案等級都可用，鎖定期間照常可設定）；舊門禁規則 `NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移成熟客名單；`ruleType=NO_QUESTIONNAIRE` 的門禁 API 輸入一律 400（PRD-001 BR-12）。免填原因共三種：`REGULAR_OWNER`、`SITTER_LISTED`、`NO_ACTIVE_QUESTIONS`。熟客名單不解除門禁（§4.3 步驟 3）。名單上的飼主本人可從預約頁與訂單回應得知免填原因 `SITTER_LISTED`（§3） | baseline §3.5、CQ-59（2026-12-19 修訂，原 2026-11-21 決定被推翻）；PRD-001 CQ-21、CQ-25（使用者 2026-12-19） |
 | BR-21 | 送出前顯示評估期限「保母需於 {review_expires_at} 前回覆，逾時將自動取消」（Asia/Taipei）；緊急單另加「距服務日很近，保母可能來不及回覆」 | CQ-7（使用者 2026-11-21） |
 | BR-22 | 問卷答案格式：每個答案先去除前後空白（含全形空白，定義見 SD-GLOBAL-SPEC）；「沒有答案」= 未送該題、去空白後為空字串、或多選為空陣列；簡答 ≤ 200 字、詳答 ≤ 1000 字，以去空白後的 Unicode 字元（code point）計，超過 → 400 `VALIDATION_FAILED`（payload 帶 `questionId`）；同一 `questionId` 在請求中出現 2 次以上 → 400 `VALIDATION_FAILED`（payload 帶 `questionId`）；非必填題沒有答案時快照存空答案（保母看得出該題未答）；免填時送來的答案全部忽略、不存 | 本卡 CQ-10（使用者 2026-11-21，含審查第 1 輪補充） |
 | BR-23 | 不可送單時的飼主端文案：訂閱鎖定、ADMIN 停權與每月額度已滿都顯示「保母目前暫停接受新預約」（不揭露保母的訂閱 / 額度 / 停權狀況）；預約自己顯示「這是您自己的預約頁，無法預約」 | CQ-1、CQ-14（使用者 2026-11-21） |
@@ -213,28 +214,28 @@
 - [ ] **AC-3.2 (評估期限：一般單與緊急單)**：情境 1：Given 送單時間 2026-11-21 10:00（Asia/Taipei）、首個行程日期 11/25，When 開啟確認區，Then `public-booking-review-expires-at` 顯示「保母需於 2026/11/25 00:00 前回覆，逾時將自動取消」、無 `public-booking-urgent-hint`；When 送單，Then `review_expires_at = 2026-11-24T16:00:00Z`，回應 `reviewExpiresAt` 相同。情境 2：Given 送單時間 11/21 23:00、首個行程日期 11/22，When 開啟確認區並送單，Then 出現 `public-booking-urgent-hint`「距服務日很近，保母可能來不及回覆」，`review_expires_at = 2026-11-21T17:00:00Z`（= 11/22 01:00 台北，送單 + 2h）。情境 3：Given 送單時間 11/21 10:00、首個行程日期 11/21，When 開啟確認區並送單，Then 出現 `public-booking-urgent-hint`，`review_expires_at = 2026-11-21T04:00:00Z`（= 11/21 12:00）。對應：BR-4、BR-5、BR-21
 - [ ] **AC-3.3 (後端重算、畫面過期與金額上限)**：情境 1：Given 飼主開啟頁面時 P1 單價 500，保母之後改為 600，When 飼主以 `expectedAmount=3000`（G1）送單，Then 409 `PRICE_CHANGED`、payload `baseAmount=3600`，無新訂單；When 以 `expectedAmount=3600` 重送（新 key），Then 201、`baseAmount=3600`。情境 2：Given 單價未變，When 前端竄改 `expectedAmount=1`，Then 409 `PRICE_CHANGED`。情境 3：Given 方案 P9 單價 6,000，飼主建一群組 60 天 × 每日 3 次（試算 1,080,000），Then `public-booking-btn-submit` 停用、`public-booking-amount-limit-message` 顯示「單筆預約金額不可超過 $ 999,999，請拆成多筆預約」；When 直接呼叫 API，Then 400 `VALIDATION_FAILED`、`field=baseAmount`、`max=999999`，無新訂單。情境 4：Given 方案單價 333,333、1 天 × 每日 3 次（= 999,999），When 送單，Then 201。對應：BR-3、EX-10、EX-29、CQ-13
 - [ ] **AC-3.4 (冪等重送)**：情境 1：Given 飼主以 key K 送單成功得到 `orderId=A`，When 24 小時內以 K 與相同內容重送，Then 201、body 的 `orderId=A`，資料庫訂單數不變、`ORDER_CREATED` log 仍 1 筆、保母站內通知仍 1 則。情境 2：When 以 K 但不同日期、不同毛孩或不同問卷答案重送，Then 422 `IDEMPOTENCY_KEY_REUSED`。情境 3：When 第一次仍在處理時以 K 重送，Then 409 `IDEMPOTENCY_IN_PROGRESS`。情境 4：When 不帶 `Idempotency-Key` 送單，Then 400 `VALIDATION_FAILED`、`field=Idempotency-Key`。對應：BR-15、EX-11~EX-14
-- [ ] **AC-3.5 (新客戶填寫問卷)**：Given 飼主 O 與保母 S 沒有 `COMPLETED` 訂單，S 有啟用題目 Q1（必填單選，選項「是 / 否」）、Q2（必填簡答）、Q3（非必填詳答）與停用題目 Q4，When O 登入後進入預約頁，Then 依序出現 `public-booking-question-{Q1}`、`-{Q2}`、`-{Q3}`（無 Q4），Q1、Q2 標「必填」，Q1、Q2 未答時 `public-booking-btn-submit` 停用；When O 答 Q1「是」、Q2「每天餵兩次」、Q3 留空送出，Then 201、`questionnaireStatus=COMPLETED`、`questionnaire_exempt_reason = null`，訂單答案快照有 3 筆（含題目文字、題型、答案，Q3 為空）；When S 之後修改 Q1 題目文字並停用 Q2，Then 該訂單仍顯示送出時的題目文字與答案。對應：BR-13、BR-19、US-9
-- [ ] **AC-3.6 (問卷畫面過期與格式)**：Given AC-3.5 的 S 與 O。情境 1：When 直接呼叫送單 API 缺 Q2 答案，Then 409 `QUESTIONNAIRE_CHANGED`（payload 含 Q1、Q2、Q3），無新訂單。情境 2：When Q2 答案只有空白字元，Then 409 `QUESTIONNAIRE_CHANGED`。情境 3：Given O 開啟頁面後 S 新增必填題 Q5，When O 依原畫面送出，Then 409 `QUESTIONNAIRE_CHANGED`，畫面顯示「保母的問卷已更新，請確認後再送出」並重新載入問卷、保留 Q1–Q3 已填答案；When 補答 Q5 後送出，Then 201。情境 4：Given O 開啟頁面後 S 停用 Q2，When O 依原畫面（含 Q2 答案）送出，Then 201，答案快照只有 Q1、Q3。情境 5：Given O 選了 Q1「否」後 S 把 Q1 的「否」選項刪除（或把 Q1 改成簡答），When O 送出，Then 409 `QUESTIONNAIRE_CHANGED`（不是 400）。情境 6：Given O 開啟頁面後 S 只改 Q1 題目文字，When O 送出，Then 201，快照存送單當下的新題目文字。情境 7：When Q2 去除前後空白後為 201 個中文字，Then 400 `VALIDATION_FAILED`（payload `questionId` = Q2）；When 為 200 個中文字加前後空白，Then 201。情境 8：When 請求中 Q1 出現兩次，Then 400 `VALIDATION_FAILED`（payload `questionId` = Q1）。對應：BR-19、BR-22、BR-24、EX-25、EX-26、EX-28
-- [ ] **AC-3.7 (熟客與無題目免填)**：情境 1：Given 飼主 X 與保母 S 有 1 張 `COMPLETED` 訂單、S 有啟用題目，When X 進入預約頁並送單（請求仍帶答案），Then 無 `public-booking-question-*`，201、`questionnaireStatus=NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`、無答案快照（帶來的答案被忽略不存）。情境 2：Given 保母 T 的題目全部停用，When 新飼主 Y 送單，Then 無問卷，`NOT_REQUIRED`、`questionnaire_exempt_reason = NO_ACTIVE_QUESTIONS`。情境 3：Given X 與 T 也有 1 張 `COMPLETED` 訂單（熟客且 T 無啟用題目），When X 對 T 送單，Then `NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`。情境 4：Given 飼主 Z 與 S 只有 `CANCELLED` 訂單，且 S 的舊門禁資料有對 Z 的 `NO_QUESTIONNAIRE` 規則，When Z 進入預約頁，Then 仍出現問卷，作答後送單 `COMPLETED`、`questionnaire_exempt_reason = null`。對應：BR-13、BR-20、BR-22
+- [ ] **AC-3.5 (新客戶填寫問卷；熟客與無題目免填)**：情境 1：Given 飼主 O 與保母 S 沒有 `COMPLETED` 訂單、O 不在 S 的熟客名單（保母登錄），S 有啟用題目 Q1（必填單選，選項「是 / 否」）、Q2（必填簡答）、Q3（非必填詳答）與停用題目 Q4，When O 登入後進入預約頁，Then 依序出現 `public-booking-question-{Q1}`、`-{Q2}`、`-{Q3}`（無 Q4），Q1、Q2 標「必填」，Q1、Q2 未答時 `public-booking-btn-submit` 停用；When O 答 Q1「是」、Q2「每天餵兩次」、Q3 留空送出，Then 201、`questionnaireStatus=COMPLETED`、`questionnaire_exempt_reason = null`，訂單答案快照有 3 筆（含題目文字、題型、答案，Q3 為空）；When S 之後修改 Q1 題目文字並停用 Q2，Then 該訂單仍顯示送出時的題目文字與答案。情境 2（熟客）：Given 飼主 X 與保母 S 有 1 張 `COMPLETED` 訂單、S 有啟用題目，When X 進入預約頁並送單（請求仍帶答案），Then 無 `public-booking-question-*`，201、`questionnaireStatus=NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`、無答案快照（帶來的答案被忽略不存）。情境 3（無題目）：Given 保母 T 的題目全部停用，When 新飼主 Y 送單，Then 無問卷，`NOT_REQUIRED`、`questionnaire_exempt_reason = NO_ACTIVE_QUESTIONS`。情境 4：Given X 與 T 也有 1 張 `COMPLETED` 訂單（熟客且 T 無啟用題目），When X 對 T 送單，Then `NOT_REQUIRED`、`questionnaire_exempt_reason = REGULAR_OWNER`。對應：BR-13、BR-19、BR-22、US-9
+- [ ] **AC-3.6 (問卷畫面過期與格式)**：Given AC-3.5 情境 1 的 S 與 O。情境 1：When 直接呼叫送單 API 缺 Q2 答案，Then 409 `QUESTIONNAIRE_CHANGED`（payload 含 Q1、Q2、Q3），無新訂單。情境 2：When Q2 答案只有空白字元，Then 409 `QUESTIONNAIRE_CHANGED`。情境 3：Given O 開啟頁面後 S 新增必填題 Q5，When O 依原畫面送出，Then 409 `QUESTIONNAIRE_CHANGED`，畫面顯示「保母的問卷已更新，請確認後再送出」並重新載入問卷、保留 Q1–Q3 已填答案；When 補答 Q5 後送出，Then 201。情境 4：Given O 開啟頁面後 S 停用 Q2，When O 依原畫面（含 Q2 答案）送出，Then 201，答案快照只有 Q1、Q3。情境 5：Given O 選了 Q1「否」後 S 把 Q1 的「否」選項刪除（或把 Q1 改成簡答），When O 送出，Then 409 `QUESTIONNAIRE_CHANGED`（不是 400）。情境 6：Given O 開啟頁面後 S 只改 Q1 題目文字，When O 送出，Then 201，快照存送單當下的新題目文字。情境 7：When Q2 去除前後空白後為 201 個中文字，Then 400 `VALIDATION_FAILED`（payload `questionId` = Q2）；When 為 200 個中文字加前後空白，Then 201。情境 8：When 請求中 Q1 出現兩次，Then 400 `VALIDATION_FAILED`（payload `questionId` = Q1）。對應：BR-19、BR-22、BR-24、EX-25、EX-26、EX-28
+- [ ] **AC-3.7 (熟客名單（保母登錄）免填)**：本條在 PRD-001 BR-30 的同一次發布後驗收。情境 1：Given FREE 保母 S 有啟用題目、飼主 L（帳號 Email `l@example.com`）與 S 沒有 `COMPLETED` 訂單，S 以 `L@Example.com` 把 L 加入熟客名單（保母登錄），When L 進入 S 的預約頁並送單（請求仍帶答案），Then 無 `public-booking-question-*`，預約頁回應的免填原因為 `SITTER_LISTED`；201、`questionnaireStatus=NOT_REQUIRED`、`questionnaire_exempt_reason = SITTER_LISTED`、無答案快照；L 的訂單詳情回應的免填原因為 `SITTER_LISTED`（PRD-001 CQ-25）。情境 2（優先序）：Given L 也與 S 有 1 張 `COMPLETED` 訂單，When L 對 S 送單，Then `questionnaire_exempt_reason = REGULAR_OWNER`；Given L 在保母 T 的熟客名單上、T 的題目全部停用、L 與 T 沒有 `COMPLETED` 訂單，When L 對 T 送單，Then `questionnaire_exempt_reason = SITTER_LISTED`。情境 3（送單當下判定）：Given L 不在 S 的名單時已送出訂單 A（`COMPLETED`、`questionnaire_exempt_reason = null`、狀態 `PENDING`），When S 之後把 L 加入名單，Then 訂單 A 的 `questionnaire_status`、`questionnaire_exempt_reason` 與答案快照不變，L 之後新送的訂單為 `NOT_REQUIRED` + `SITTER_LISTED`；When S 再把 L 從名單刪除後 L 送單，Then 出現問卷，作答後 `COMPLETED`、`questionnaire_exempt_reason = null`。情境 4（不解除門禁）：Given PRO 保母 S2 的全域黑名單與熟客名單都有 L，When L 開啟 S2 的預約頁並送單，Then `public-booking-unavailable-message` 顯示「保母目前不開放預約」、送單 403 `SITTER_NOT_BOOKABLE`（`reason=UNAVAILABLE`），無新訂單。情境 5（舊 `NO_QUESTIONNAIRE` 規則遷移後，取代原情境 4）：Given 飼主 Z 與 S 只有 `CANCELLED` 訂單，且 S 在 PRD-001 BR-29 遷移前有對 Z 的 `NO_QUESTIONNAIRE` 門禁規則，When 遷移完成後 Z 進入預約頁並送單，Then 無問卷、`NOT_REQUIRED`、`questionnaire_exempt_reason = SITTER_LISTED`；S 的門禁列表不含 `NO_QUESTIONNAIRE` 規則、熟客名單含 Z 的 Email（門禁 API 拒絕 `NO_QUESTIONNAIRE` 的驗收屬 PRD-001 AC-2.6，本條不重驗）。對應：BR-13、BR-20、BR-22、BR-7、EX-5、US-9
 - [ ] **AC-3.8 (送單附帶：我的最愛與通知)**：情境 1：Given 飼主的保母清單沒有保母 S、S 的 PRD-014「訂單事務」（`ORDER_AFFAIR`）Email 偏好為開啟，When 對 S 送單成功，Then 清單出現 S、S 沒有收到「被收藏」通知，S 有 1 則站內通知「新預約申請」（含訂單連結），Email 投遞狀態為待寄送。情境 2：Given S 的「訂單事務」Email 偏好為關閉，When 送單成功，Then S 有 1 則站內通知、Email 投遞狀態為不寄送（偏好），不呼叫 Resend。情境 3：Given 清單已有 S，When 再對 S 送第二張單，Then 201，清單中 S 仍只有 1 筆。情境 4：Given 清單已有 50 位保母且不含保母 R，When 對 R 送單，Then 201、清單仍 50 位、不含 R、無提示。情境 5：Given S 的 Email 偏好開啟、Resend 回 5xx，When 送單，Then 201、訂單 `PENDING`、站內通知存在；C11 執行後 Email 投遞狀態為待寄送、嘗試次數 1（PRD-014 D4），由排程重試（總嘗試最多 5 次）。對應：BR-14、BR-16、EX-16、EX-18
 
 ## 9. 影響範圍
 
 | 面向 | 內容 |
 |------|------|
-| 資料 | `orders`：新增時寫 `status`、`base_amount`、`questionnaire_status`、`questionnaire_exempt_reason`、`review_expires_at`（新欄位，現況未實作）、owner / sitter；`order_items`：每群組一列（方案、日期清單、每日次數、送單時單價，報價後以 PRD-006 快照為準）；群組 × 毛孩綁定（新關聯，例 `order_item_pets`）；`order_answers`：題目 id、送單當下題目文字快照、題型快照、答案；`order_logs`：`ORDER_CREATED`；`idempotency_keys`。行程（`visits`，歸 SD-FULFILL）以 `PENDING` 建立，日期以 Asia/Taipei 日期儲存；我的最愛（歸 SD-SUPPLY）冪等新增關聯；通知（`notifications`，歸 SD-NOTIFY）。讀取：KYC 與停權狀態（SD-TRUST）、公開狀態 / 方案 / 問卷題目（SD-SUPPLY）、毛孩（SD-CARE）、門禁名單（SD-IDENTITY）、訂閱等級與鎖定（SD-BILLING）、當月 `CONFIRMED` 計數、熟客判斷與同一飼主對此保母的 `PENDING` 訂單數（BR-26，SD-ORDER） |
+| 資料 | `orders`：新增時寫 `status`、`base_amount`、`questionnaire_status`、`questionnaire_exempt_reason`、`review_expires_at`（新欄位，現況未實作）、owner / sitter；`order_items`：每群組一列（方案、日期清單、每日次數、送單時單價，報價後以 PRD-006 快照為準）；群組 × 毛孩綁定（新關聯，例 `order_item_pets`）；`order_answers`：題目 id、送單當下題目文字快照、題型快照、答案；`order_logs`：`ORDER_CREATED`；`idempotency_keys`。行程（`visits`，歸 SD-FULFILL）以 `PENDING` 建立，日期以 Asia/Taipei 日期儲存；我的最愛（歸 SD-SUPPLY）冪等新增關聯；通知（`notifications`，歸 SD-NOTIFY）。讀取：KYC 與停權狀態（SD-TRUST）、公開狀態 / 方案 / 問卷題目（SD-SUPPLY）、毛孩（SD-CARE）、門禁名單與熟客名單（保母登錄）查詢（SD-IDENTITY，PRD-001 BR-28）、訂閱等級與鎖定（SD-BILLING）、當月 `CONFIRMED` 計數、熟客判斷與同一飼主對此保母的 `PENDING` 訂單數（BR-26，SD-ORDER） |
 | 畫面 | 保母對外預約網頁（匿名 / OWNER，隱藏底部導覽，BR §5.5）：可預約狀態提示、方案清單、日期群組編輯（含毛孩勾選，預設全選）、方案選擇視窗、寵物種類提示、問卷步驟（需填時）、試算區、送出前確認區（評估期限）、送出；送出後導向飼主訂單詳情。testid：`public-booking-unavailable-message`、`public-booking-plan-card-{planId}`、`public-booking-group-{index}`、`public-booking-group-{index}-pet-checkbox-{petId}`、`public-booking-no-pet-message`、`public-booking-pet-type-warning`、`public-booking-estimate-amount`、`public-booking-amount-limit-message`、`public-booking-question-{questionId}`、`public-booking-review-expires-at`、`public-booking-urgent-hint`、`public-booking-btn-submit`（命名依 SD-FRONTEND-SPEC §4，`public` 表示匿名與 OWNER 共用頁面） |
 | 通知 | 送出預約 → SITTER → 站內「新預約申請」；Email 依 PRD-014 偏好（不屬 baseline CQ-73 不可關閉類別） |
 | 排程 | 無（`review_expires_at` 到期的 O4 由 PRD-027 處理） |
-| 卡外依賴 | SD-ORDER（Approved）須補 BR-26：E1 判斷步驟、錯誤碼表新增 422 `PENDING_ORDER_LIMIT_REACHED`、AC 對應表 AC-2.7 情境 2–6、計數查詢索引（NFR-003 §15 U-13）；本卡不改 SD。PRD-017 須把「ADMIN 停權」定義為 baseline §2.2 的停權（送單 403 `SUBSCRIPTION_LOCKED`），KYC 未通過只含 `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED`（CQ-14）；本卡不改 PRD-017 |
-| 現況差異（2026-11-21 程式碼，只作證據） | 送單時已填問卷並驗必填（保留，改為依熟客 / 無題目判斷免填，並補題型快照與免填原因）；ULTIMATE 門禁規則 `NO_QUESTIONNAIRE`（要移除）；毛孩欄位為選填（改為每群組必選 ≥ 1）；無 `review_expires_at`；無每月接單上限、訂閱鎖定、自我預約、日期上限、金額上限檢查；門禁未依方案等級判斷；未自動加入我的最愛；錯誤碼為舊格式（`MSG_DATA_INVALID_STATUS`、`PLAN_NOT_IN_RANGE`）；行程日期以 UTC 00:00 存放 |
+| 卡外依賴 | SD-ORDER（Approved）須補 BR-26：E1 判斷步驟、錯誤碼表新增 422 `PENDING_ORDER_LIMIT_REACHED`、AC 對應表 AC-2.7 情境 2–6、計數查詢索引（NFR-003 §15 U-13）；本卡不改 SD。PRD-017 須把「ADMIN 停權」定義為 baseline §2.2 的停權（送單 403 `SUBSCRIPTION_LOCKED`），KYC 未通過只含 `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED`（CQ-14）；本卡不改 PRD-017。熟客名單（保母登錄，2026-12-19 修訂）：SD-ORDER 須在 O1 / 預約頁呼叫 SD-IDENTITY 熟客名單查詢介面、免填原因列舉加 `SITTER_LISTED`、預約頁與訂單回應照實回 `SITTER_LISTED`、AC 對應表改依本卡 AC-3.5 / AC-3.7 重新分配後的內容（PRD-001 §9.3 X-4，本卡核准後修訂）；與 PRD-001 BR-30 同一次發布 |
+| 現況差異（2026-11-21 程式碼，只作證據） | 送單時已填問卷並驗必填（保留，改為依熟客 / 熟客名單（保母登錄）/ 無題目判斷免填，並補題型快照與免填原因）；ULTIMATE 門禁規則 `NO_QUESTIONNAIRE`（無任何效果；由 PRD-001 BR-29 遷移成熟客名單後刪除，2026-12-19 修訂）；毛孩欄位為選填（改為每群組必選 ≥ 1）；無 `review_expires_at`；無每月接單上限、訂閱鎖定、自我預約、日期上限、金額上限檢查；門禁未依方案等級判斷；未自動加入我的最愛；錯誤碼為舊格式（`MSG_DATA_INVALID_STATUS`、`PLAN_NOT_IN_RANGE`）；行程日期以 UTC 00:00 存放 |
 
 ## 10. 待釐清事項
 
 | CQ | 問題 | 建議預設值 / 決定 | 狀態 |
 |----|------|-----------|------|
 | CQ-1 | 預約頁不可送單時的飼主端文案（訂閱鎖定、每月額度已滿、預約自己）沒有出處 | 訂閱鎖定與額度已滿都顯示「保母目前暫停接受新預約」（不向飼主揭露保母的訂閱 / 額度狀況）；預約自己顯示「這是您自己的預約頁，無法預約」（寫入 BR-23、EX-3、EX-6、EX-7） | 已決（使用者 2026-11-21） |
-| CQ-2 | 送單時 `questionnaire_status` 的初始值 | 由 baseline CQ-58 取代：問卷改回送單時填寫；熟客或保母無啟用題目 → `NOT_REQUIRED`，其他 → 作答必填題後 `COMPLETED`（寫入 BR-13、§4.3、AC-3.5~3.7） | 已決（使用者 2026-11-21） |
+| CQ-2 | 送單時 `questionnaire_status` 的初始值 | 由 baseline CQ-58 取代：問卷改回送單時填寫；熟客或保母無啟用題目 → `NOT_REQUIRED`，其他 → 作答必填題後 `COMPLETED`（寫入 BR-13、§4.3、AC-3.5~3.7）。2026-12-19 補：另加熟客名單（保母登錄）上的飼主 → `NOT_REQUIRED` + `SITTER_LISTED`（baseline CQ-59 修訂；BR-13、AC-3.7） | 已決（使用者 2026-11-21；補充使用者 2026-12-19） |
 | CQ-3 | 送單時是否要選「本次照護的毛孩」 | 每個群組必選 ≥ 1 隻本人未刪除的毛孩，畫面預設全選（baseline CQ-60）；群組未選 → 400 `VALIDATION_FAILED`（`field=petIds`；第 1 輪審查後由 422 `PET_REQUIRED` 改為 400），他人的毛孩 → 403 `FORBIDDEN`，不存在 → 404 `NOT_FOUND`；寵物種類提示改以所選毛孩比對（寫入 BR-17、§4.2、AC-2.4、AC-2.5） | 已決（使用者 2026-11-21） |
 | CQ-4 | BR §4.5 的方案 `advance_booking_days`（置前天數）與 BR §5.4 的保母全域「開放預約期間」 | 本次都不做；開放日期只用方案層「可預約日期區間」（PRO+ 且未鎖定，SAAS、baseline CQ-68）；最短提前天數不設（允許緊急單，CQ-10）（寫入 BR-8、§4.2、AC-2.3） | 已決（使用者 2026-11-21） |
 | CQ-5 | 數量上限：每日服務次數範圍、單張訂單日期數 / 群組數上限、同一方案同一日期能否出現在兩個群組 | 每日次數 1–3；單張訂單 ≤ 10 個群組、日期總數 ≤ 60；同一方案同一日期只能出現一次（重複 → 400 `VALIDATION_FAILED`），不同方案可同日（寫入 BR-18、EX-14、AC-2.6） | 已決（使用者 2026-11-21） |
@@ -253,6 +254,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-19 | 核准後修訂：熟客名單（保母登錄），依 PRD-001 CQ-21~28 / 使用者 2026-12-19 決定，待與 PRD-001 同批核准。狀態 Approved → In Review。表頭相依 PRD（PRD-001 熟客名單）、引用基準（CQ-59 修訂、§6 熟客名單）；§3 揭露範圍（名單上的飼主本人可得知 `SITTER_LISTED`，PRD-001 CQ-25）；US-9；§4.3 步驟 1 新增熟客名單判斷、步驟 3 改寫（`NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移、名單不解除門禁）；§4.4 步驟 4.1 免填原因加 `SITTER_LISTED` 與優先序；BR-13（三種免填與優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`、送單當下判定）；BR-20 改寫；子模組 3 AC 重新分配（PRD-001 審查第 3 輪 R3-S6）：原 AC-3.7 情境 1~3（熟客 / 無題目）併入 AC-3.5 成為情境 2~4，AC-3.5 改名「新客戶填寫問卷；熟客與無題目免填」；AC-3.7 改為「熟客名單（保母登錄）免填」5 個情境（承接原 PRD-001 AC-3.4 / 3.5，原情境 4「舊 `NO_QUESTIONNAIRE` 規則仍要填問卷」改寫為遷移後免填 `SITTER_LISTED`）；AC-3.6 Given 改引用 AC-3.5 情境 1；§9 讀取、卡外依賴（SD-ORDER X-4）、現況差異；CQ-2 加註。AC 數不變（8 / 8 / 8 = 24） | 使用者 2026-12-19 決定（推翻 baseline CQ-59）；PRD-001 審查第 2 輪 R2-B1、R2-I1、R2-I2，第 3 輪 R3-I1、R3-S6 |
 | 2026-12-11 | 核准後修訂，依 PRD-014 2026-12-11（狀態維持 Approved）：AC-3.8 情境 5「Email 投遞紀錄狀態為待重試」改為 PRD-014 狀態名「C11 執行後待寄送、嘗試次數 1（PRD-014 D4）」。行為與 AC 數不變 | 核准後修訂，依 PRD-014 2026-12-11（審查第 1 輪 I7） |
 | 2026-12-11 | 核准後修訂，依 PRD-014 2026-12-11（狀態維持 Approved）：AC-3.8 情境 1、2 的「『新預約』Email 偏好」改為 PRD-014「訂單事務」（`ORDER_AFFAIR`）類別偏好；「1 筆 / 無 Email 投遞紀錄」改為投遞狀態「待寄送 / 不寄送（偏好）」。行為不變，AC 數不變 | 核准後修訂，依 PRD-014 2026-12-11（§9.2；CQ-6、CQ-13 使用者 2026-12-11 決定） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved）：AC-2.3 情境 1 改為實際流程「先選方案再選日期，日期選擇器只開放該方案可預約區間」，與 TS-005 PB-42 一致；API 422 斷言不變 | 使用者 2026-12-05 決定 |

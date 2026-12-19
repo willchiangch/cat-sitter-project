@@ -32,8 +32,8 @@
 
 0. **`PRD-000-auth-login.md`**: 帳號註冊與登入認證
    - 包含 Email/Google 登入、生物辨識、**帳號註銷 (軟刪除)** 與 Email 驗證碼 (OTP)。
-1. **`PRD-001-role-profile.md`**: 角色切換與預約門禁名單（2026-12-19 依審查第 1 輪改寫，歸屬 SD-IDENTITY，Draft）
-   - 角色切換（OWNER / SITTER）與確認後建立第二個 profile、預約門禁黑 / 白名單（以 Email 識別）、熟客名單（保母登錄）設定（送單免填效果由 PRD-005 定義，待 baseline / PRD-005 修訂核准，與 SD-ORDER 同一次發布）。飼主地址無需求出處，不做；飼主資料歸 PRD-000。
+1. **`PRD-001-role-profile.md`**: 角色切換與預約門禁名單（2026-12-19 依審查第 1~3 輪改寫，歸屬 SD-IDENTITY，Draft）
+   - 角色切換（OWNER / SITTER）與確認後建立第二個 profile、預約門禁黑 / 白名單（以 Email 識別）、熟客名單（保母登錄）設定（送單免填效果由 PRD-005 定義；baseline、PRD-005、PRD-006 已修訂並退回 In Review，與本卡同批核准；與 SD-ORDER 同一次發布）。飼主地址無需求出處，不做；飼主資料歸 PRD-000。
 2. **`PRD-017-sitter-kyc.md`**: 保母實名認證與資格審查 (KYC)
    - 身分證與自拍照上傳、管理員審核、接單資格解鎖 (`VERIFIED`)。
 3. **`PRD-018-public-profile-management.md`**: 保母公開檔案與標籤管理
@@ -57,7 +57,7 @@
    - 可預約判斷與門禁、日期群組 / 方案 / 後端試算、月接單上限、緊急單評估期限、自我預約禁止。
 8.1 **`PRD-026-owner-withdraw-booking.md`**: 飼主撤回預約（付款前，O3 OWNER / O6）
 9. **`PRD-006-order-evaluation.md`**: 保母評估、事前問卷與報價（O2）
-   - 問卷子狀態與熟客免填、原價 / PRO+ 手動調價、報價時快照、建立首次收款 payment。
+   - 問卷子狀態與熟客 / 熟客名單（保母登錄）免填顯示、原價 / PRO+ 手動調價、報價時快照、建立首次收款 payment。
 9.1 **`PRD-027-order-decline-expiry-cancel.md`**: 保母婉拒、評估逾期與付款前保母取消（O3 SITTER / O4 / O7）
 10. **`PRD-007-offline-payment.md`**: 線下付款憑證上傳與核對
     - payment / submission 共通行為、首次付款期限與提醒、待核對升級、O5 / O8 / O16。
