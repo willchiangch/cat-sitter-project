@@ -2,12 +2,12 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
-| 核准 | 使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13） |
+| 狀態 | In Review |
+| 核准 | 前次核准：使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13）。2026-12-20 核准後修訂（熟客名單（保母登錄）免填 `SITTER_LISTED`，依 PRD-001 §9.3 X-4；PRD-001 / 005 / 006 與 baseline 2026-12-19 同批核准），退回 In Review 待使用者核准 |
 | 建立日期 | 2026-11-22 |
-| 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；對應表見 `00-SD-PLAN.md` §0） |
+| 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；PRD-005、PRD-006 於 2026-12-19 核准後修訂再核准（熟客名單（保母登錄））；對應表見 `00-SD-PLAN.md` §0） |
 | 擁有的 Table | `orders`、`order_items`、`order_item_pets`、`order_answers`、`order_plan_snapshots`、`order_snapshots`、`payments`、`payment_submissions`、`modification_requests`、`order_logs`、`admin_tasks`（只有本 SD 能寫；其他 SD 走本 SD 的 Service）。`idempotency_records` 改由 SD-GLOBAL-SPEC §2.4 擁有（共用冪等機制，DDL 仍在本遷移第 12 段建立） |
-| 依賴的 SD | **同一次發布**（CQ-21 已決，清單見 §8.4）：SD-FULFILL（`VisitCommandService` / `VisitQueryService`，`visits` 建立 / 取消 / 關閉、行程狀態查詢）、SD-NOTIFY（`enqueue()`、投遞欄位遷移、C11 job）、SD-CARE / SD-IDENTITY / SD-TRUST 各一個查詢方法。其他：SD-SUPPLY（方案、問卷題目、公開狀態、我的最愛、收款帳號 `PayoutAccountQuery`）；SD-NOTIFY（`NotificationService.enqueue()`、Email 投遞排程）；SD-TRUST（KYC / 停權狀態）；SD-BILLING（訂閱等級與鎖定即時查詢）；SD-IDENTITY（門禁名單）；SD-CARE（毛孩存在 / 歸屬 / 邏輯刪除） |
+| 依賴的 SD | **同一次發布**（CQ-21 已決，清單見 §8.4）：SD-FULFILL（`VisitCommandService` / `VisitQueryService`，`visits` 建立 / 取消 / 關閉、行程狀態查詢）、SD-NOTIFY（`enqueue()`、投遞欄位遷移、C11 job）、SD-CARE / SD-IDENTITY / SD-TRUST 各一個查詢方法。其他：SD-SUPPLY（方案、問卷題目、公開狀態、我的最愛、收款帳號 `PayoutAccountQuery`）；SD-NOTIFY（`NotificationService.enqueue()`、Email 投遞排程）；SD-TRUST（KYC / 停權狀態）；SD-BILLING（訂閱等級與鎖定即時查詢）；SD-IDENTITY（門禁名單 `GatekeeperQuery`、熟客名單（保母登錄）查詢 `RegularListQuery`，後者 2026-12-20 新增，§2.4.2、§8.5）；SD-CARE（毛孩存在 / 歸屬 / 邏輯刪除） |
 | 遵守 | `SD-GLOBAL-SPEC.md`（§2.3、§4.2 依其註記以 baseline 為準）、`SD-FRONTEND-SPEC.md`、`docs/sa/00-DOMAIN-BASELINE.md` 第 2 版 |
 | 取代 | SD-005、SD-006、SD-007（付款憑證與訂單詳情部分）、SD-016；本 SD 核准後由使用者將上述改 `Superseded` |
 
@@ -40,13 +40,13 @@
 | PRD-005 | AC-2.6 格式與數量上限 | E1 400 `VALIDATION_FAILED` | `ck_order_items_daily_count`、`ck_order_items_dates` | 無 | `BookingIntegrationTest` |
 | PRD-005 | AC-2.7 同日不阻擋 | E1 201 | 無檔期查詢 | 無 | `BookingIntegrationTest` |
 | PRD-005 | AC-2.8 方案不可預約 | E1 422 `PLAN_NOT_BOOKABLE`（不存在 / 他人 / 下架 / 門禁回應一致） | 讀 SD-SUPPLY | 無 | `BookingIntegrationTest` |
-| PRD-005 | AC-3.1 建立訂單、行程與毛孩綁定 | E1 201 | `orders`（`PENDING`、`questionnaire_*`）、`order_items`、`order_item_pets`、`visits`（經 SD-FULFILL）、`order_logs` `ORDER_CREATED` | 三段式（無 I/O），交易 B 單一交易 | `BookingIntegrationTest` |
+| PRD-005 | AC-3.1 建立訂單、行程與毛孩綁定 | E1 201（Given 不在熟客名單（保母登錄）：`RegularListQuery.isListed` = false → `NO_ACTIVE_QUESTIONS`，§3.4） | `orders`（`PENDING`、`questionnaire_*`）、`order_items`、`order_item_pets`、`visits`（經 SD-FULFILL）、`order_logs` `ORDER_CREATED` | 三段式（無 I/O），交易 B 單一交易 | `BookingIntegrationTest` |
 | PRD-005 | AC-3.2 評估期限：一般單與緊急單 | E1 回 `reviewExpiresAt` | `orders.review_expires_at`、`orders.first_service_date` | 交易 B | `BookingIntegrationTest`（注入 `Clock`） |
 | PRD-005 | AC-3.3 後端重算、畫面過期與金額上限 | E1 409 `PRICE_CHANGED`（`baseAmount`）/ 400 `field=baseAmount` | `ck_orders_base_amount` | 無 | `BookingIntegrationTest` |
 | PRD-005 | AC-3.4 冪等重送 | E1 `Idempotency-Key` 回放 / 422 / 409 / 400 | `idempotency_records` | 三段式認領短交易 | `BookingIdempotencyIntegrationTest` |
-| PRD-005 | AC-3.5 新客戶填寫問卷 | E1 201 `questionnaireStatus=COMPLETED` | `order_answers`（題目文字、題型、答案快照） | 交易 B | `BookingQuestionnaireIntegrationTest` |
+| PRD-005 | AC-3.5 新客戶填寫問卷；熟客與無題目免填 | 情境 1：E1 201 `questionnaireStatus=COMPLETED`、`questionnaire_exempt_reason` NULL；情境 2–4：E1 `NOT_REQUIRED` + `REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS`（熟客且無題目 → `REGULAR_OWNER`），免填時送來的答案忽略（§3.4） | `order_answers`（題目文字、題型、答案快照）；`orders.questionnaire_exempt_reason`（`ix_orders_owner_sitter_completed`） | 交易 B | `BookingQuestionnaireIntegrationTest` |
 | PRD-005 | AC-3.6 問卷畫面過期與格式 | E1 409 `QUESTIONNAIRE_CHANGED` / 400 `questionId` | `order_answers` | 無 | `BookingQuestionnaireIntegrationTest` |
-| PRD-005 | AC-3.7 熟客與無題目免填 | E1 `NOT_REQUIRED` + `questionnaire_exempt_reason` | `orders.questionnaire_exempt_reason`（`ix_orders_owner_sitter_completed`） | 無 | `BookingQuestionnaireIntegrationTest` |
+| PRD-005 | AC-3.7 熟客名單（保母登錄）免填 | O1 / E31 經 SD-IDENTITY `RegularListQuery.isListed(sitterId, ownerId)`（§2.4.2）判斷；E1 `NOT_REQUIRED` + `SITTER_LISTED`、不寫答案快照；E31 `questionnaire.exemptReason=SITTER_LISTED`、E2 `questionnaireExemptReason=SITTER_LISTED`（飼主本人可見，PRD-001 CQ-25）；優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`；送單當下判定、既有訂單不回改；情境 4 黑名單仍擋（E31 `UNAVAILABLE`、E1 403 `SITTER_NOT_BOOKABLE`，熟客名單不參與門禁）。**本條在 PRD-001 BR-30 同一次發布後驗收**（§8.5）；舊 `NO_QUESTIONNAIRE` 遷移不在本條，歸 SD-IDENTITY 遷移整合測試 | `orders.questionnaire_exempt_reason`（`ck_orders_questionnaire` 加 `SITTER_LISTED`，`V20261220_10`，§5.1.1b）；熟客名單表歸 SD-IDENTITY（本 SD 不讀表） | 無（唯讀查詢，交易 B 內 `SUPPORTS`） | `BookingQuestionnaireIntegrationTest`、`BookingContextIntegrationTest`；TS-005（X-6） |
 | PRD-005 | AC-3.8 送單附帶：我的最愛與通知 | E1；`NotificationService.enqueue()`；commit 後由協調者呼叫 SD-SUPPLY `FavoriteSitterService.addIfAbsent` | `notifications`（SD-NOTIFY） | enqueue 同交易；我的最愛 commit 後獨立短交易 | `BookingSideEffectIntegrationTest` |
 
 - **NFR-003 CQ-43 新增規則（2026-11-22）**：同一飼主對同一保母同時 `PENDING` 的訂單上限 3 張，超過 E1 422 `PENDING_ORDER_LIMIT_REACHED`（§6.3 E1、§6.5 #37、§11.4）；不加鎖（使用者 2026-11-22 決定，同人併發可能短暫超過，PRD-005 BR-26）；測試 `BookingIntegrationTest`；對應 PRD-005 AC-2.7 情境 2–6。
@@ -57,7 +57,7 @@
 |-----|----|-----------|-------------|----------|------|
 | PRD-006 | AC-1.1 評估頁內容 | E5 `GET /api/orders/{orderId}/evaluation` | `order_items`、`order_item_pets`、毛孩（SD-CARE，含已刪除） | 唯讀 | `EvaluationQueryIntegrationTest` |
 | PRD-006 | AC-1.2 問卷答案快照 | E5 | `order_answers` | 唯讀 | `EvaluationQueryIntegrationTest` |
-| PRD-006 | AC-1.3 免填顯示與熟客標記 | E5 `questionnaireExemptReason`、`isRegularOwner`（即時查） | `orders.questionnaire_exempt_reason`、`ix_orders_owner_sitter_completed` | 唯讀 | `EvaluationQueryIntegrationTest` |
+| PRD-006 | AC-1.3 免填顯示與熟客標記 | E5 `questionnaire.exemptReason`（`REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS`，讀 O1 寫入值、不重算；移出名單後仍為 `SITTER_LISTED`）、`isRegularOwner`（即時查，只依 `COMPLETED` 訂單，與熟客名單無關）；畫面 `sitter-order-eval-questionnaire-exempt-label` 三種文案（§9.1） | `orders.questionnaire_exempt_reason`、`ix_orders_owner_sitter_completed` | 唯讀 | `EvaluationQueryIntegrationTest`；TS-006（X-7） |
 | PRD-006 | AC-1.4 評估頁越權 | E5 401 / 403 / 404 | — | 唯讀 | `OrderIdentitySecurityTest` |
 | PRD-006 | AC-1.5 報價預檢提示 | E5 `precheck`（`subscriptionLocked`、`quotaReached`、`payoutAccountMissing`） | `orders.confirmed_at`；SD-SUPPLY `PayoutAccountQuery.isConfigured` | 唯讀 | `EvaluationQueryIntegrationTest` |
 | PRD-006 | AC-2.1 原價接單 | E6 `POST /api/orders/{orderId}/quote` | `orders` 金額欄、`quoted_at`、`payments`（INITIAL）、`order_logs` `ORDER_QUOTED`、`notifications` | 訂單鎖；三段式（無 I/O） | `QuoteIntegrationTest` |
@@ -275,6 +275,7 @@
 | 方案、問卷題目 CRUD、公開檔案、我的最愛 | SD-SUPPLY | 唯讀查詢；我的最愛於 commit 後呼叫 `addIfAbsent` |
 | 訂閱等級、到期、鎖定通知（CQ-19 通知受影響飼主） | SD-BILLING | 唯讀查詢 `SubscriptionQuery`；`subscriptions.monthly_order_count` 本 SD 不讀寫 |
 | KYC 與 ADMIN 停權 | SD-TRUST | 唯讀查詢 |
+| 門禁名單（黑 / 白名單）與熟客名單（保母登錄）的設定、Email 正規化、上限、舊 `NO_QUESTIONNAIRE` 規則遷移（PRD-001 BR-12~31） | SD-IDENTITY | 唯讀查詢 `GatekeeperQuery`、`RegularListQuery`（§2.4.2）；不讀 `gatekeeper_rules` 與熟客名單表（PRD-001 BR-28） |
 | 轉介（PRD-010） | SD-TRUST | 提供 `isDeclinedBySitter` 查詢 |
 | 媒體保留期限的計算與展延規則（PRD-013） | SD-CARE | 本 SD 擁有 `order_snapshots` 的媒體欄位並提供讀取 / 展延方法 |
 | PRD-009 結案畫面、PRD-020 ADMIN 後台畫面 | PRD-009 / PRD-020 對應 SD | 畫面呼叫本 SD 端點（§2.3.4） |
@@ -421,10 +422,12 @@
 | SD-NOTIFY | `NotificationService.enqueue` | `NotificationCommand`（SD-NOTIFY §2.4.1：`recipientUserId`、`recipientRole` OWNER / SITTER、`subjectUserId`（訂單另一方）、`type`（§7.2 類型代碼）、`category`（`ORDER_AFFAIR`）、`mandatory`、`relatedOrderId`（供 §10.4 `inspect` 依訂單查詢；非空時 `subjectUserId` 必須非空）、`linkPath`、`params`（`NotificationParams`）） | `UUID` notification id | `MANDATORY` | 無業務例外；DB 例外使主交易回滾 |
 | SD-BILLING | `SubscriptionQuery.current` | `UUID sitterId` | `SubscriptionStatus`（`tier`、`locked`：訂閱逾期或停權）；過渡實作 `TransitionalSubscriptionQuery` 的停權來源改為 `SitterStandingQuery.get(sitterId).suspended()`（不再讀 `profiles.kyc_status`，SD-TRUST §8.5 M6） | `SUPPORTS` | 無 |
 | SD-TRUST | `SitterStandingQuery.get` | `UUID sitterId` | `SitterStanding`：`kycStatus`（五值原值 `UNVERIFIED` / `PENDING_REVIEW` / `VERIFIED` / `REJECTED` / `SUSPENDED`）、`suspended`（= `kycStatus == SUSPENDED`）、方法 `kycPassed()`（= `VERIFIED` 或 `SUSPENDED`）；`kyc_standings` 無列 → `UNVERIFIED`。語意以 SD-TRUST §2.3.1 為準 | `SUPPORTS` | 無 |
-| SD-IDENTITY | `GatekeeperQuery.evaluate` | `UUID sitterId`、`UUID viewerId`（匿名為 null）、`PlanTier tier` | `GatekeeperResult`（`globallyBlocked`、`hiddenPlanIds`）；名單依 PRD-005 BR-6 / BR-7 只在對應等級生效 | `SUPPORTS` | 無 |
+| SD-IDENTITY | `GatekeeperQuery.evaluate` | `UUID sitterId`、`UUID viewerId`（匿名為 null）、`PlanTier tier` | `GatekeeperResult`（`globallyBlocked`、`hiddenPlanIds`）；名單依 PRD-005 BR-6 / BR-7 只在對應等級生效。SD-IDENTITY 把門禁改存正規化 Email（PRD-001 BR-14、BR-31）後**簽名不變**：實作內以 `viewerId` 取帳號**當下**正規化 Email 比對（PRD-001 BR-14），本 SD 不傳 Email；回傳語意不變 | `SUPPORTS` | 無 |
+| SD-IDENTITY | `RegularListQuery.isListed`（2026-12-20 新增；**待 SD-IDENTITY 實作**，介面由本 SD 提出，SD-IDENTITY 撰寫時可改名但須保留語意） | `UUID sitterId`、`UUID ownerUserId`（皆非 null；本 SD 只在呼叫者為 OWNER token 時呼叫） | `boolean`：`ownerUserId` 帳號**當下**的正規化 Email（PRD-001 BR-14，與 PRD-000 同一正規化函式）在 `sitterId` 的熟客名單（保母登錄）上 → true；帳號不存在、已註銷、無 Email → false。不看保母方案等級、鎖定、停權、門禁（PRD-001 BR-22、BR-25）。單次查詢（帳號 Email JOIN 名單，走名單的 `(sitter_id, target_email)` 唯一索引），不回傳 Email、不寫任何資料 | `SUPPORTS`（readOnly） | 無業務例外；DB 例外照常往外拋使主交易回滾（500） |
 | SD-CARE | `PetQuery.findForBooking` | `Set<UUID> petIds` | `List<PetView>`（`petId`、`ownerId`、`deleted`、`type`） | `SUPPORTS` | 無 |
 
 - `PlanPolicy`（本 SD，`application/service/order`）：包裝 `SubscriptionQuery`，提供 `requireAdjustmentAllowed(sitterId)`（FREE / BASIC 或鎖定 → `OrderException(PLAN_REQUIRED)`）、`modificationPricingMode(sitterId)`（`SYSTEM_ONLY` / `CUSTOM_ALLOWED`）、`requireNotLocked(sitterId)`（→ `SUBSCRIPTION_LOCKED`）、`quotaLimit(sitterId)`。只在判斷順序第 13 步（或業務規則步驟中需要的位置）由 Service 呼叫。
+- **`RegularListQuery` 過渡實作與上線閘門（PRD-001 BR-30、CQ-27）**：SD-IDENTITY 實作上線前，本 SD 註冊過渡實作 `TransitionalRegularListQuery`（`application/port/transitional`），**一律回 false**（不在名單），不讀任何表；因此本 SD 的免填修改可早於 SD-IDENTITY 部署，`SITTER_LISTED` 在那之前不會被寫入、E31 / E2 / E5 不會出現該值。SD-IDENTITY 以正式實作取代過渡 bean（刪除過渡類別，不並存兩個 bean），且正式實作、熟客名單 API、PRD-001 BR-29 遷移在同一次部署上線；免填效果自該次部署起生效。不使用設定開關（§11.4）。
 - `BookingRules`（本 SD）讀 KYC 一律用 `SitterStanding.kycPassed()`（原過渡版 `verified()` 改名，語意相同：`VERIFIED` 或 `SUSPENDED`）判斷 `NOT_VERIFIED`、用 `suspended()` 判斷停權；**不得**比對字串 `"VERIFIED"`（五值語意下會把停權保母誤判為未認證，SD-TRUST §2.3.1）。
 
 ---
@@ -588,11 +591,15 @@ stateDiagram-v2
 
 | 情境（O1 當下後端判斷，baseline §3.5） | `orders.questionnaire_status` | `orders.questionnaire_exempt_reason` | `order_answers` |
 |------|------|------|------|
-| 熟客（`ix_orders_owner_sitter_completed` 有列；兩種免填同時成立亦此列） | `NOT_REQUIRED` | `REGULAR_OWNER` | 不寫（送來的答案忽略） |
+| 熟客（`ix_orders_owner_sitter_completed` 有列；與下兩列任一同時成立亦此列） | `NOT_REQUIRED` | `REGULAR_OWNER` | 不寫（送來的答案忽略） |
+| 非熟客，飼主帳號當下的正規化 Email 在該保母的熟客名單（保母登錄）上（`RegularListQuery.isListed` = true；與無題目同時成立亦此列） | `NOT_REQUIRED` | `SITTER_LISTED` | 不寫（送來的答案忽略） |
 | 保母沒有啟用中題目 | `NOT_REQUIRED` | `NO_ACTIVE_QUESTIONS` | 不寫 |
 | 其他 | `COMPLETED` | `NULL` | 每題一列：送單當下題目文字、題型、答案（非必填未答存 JSON `null`） |
 
-- O1 之後無任何轉移；`ck_orders_questionnaire` 保證組合合法（§5.1.1 第 1 段）。
+- **判斷順序與短路**（優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`，baseline §3.5、PRD-005 BR-13、PRD-001 CQ-22）：`BookingRules.questionnaire(ownerId, sitterId)` 依序 (1) `OrderQueryService.isRegularOwner` → true 即回 `REGULAR_OWNER`，不呼叫名單查詢；(2) `RegularListQuery.isListed` → true 即回 `SITTER_LISTED`；(3) `SitterQuestionQuery.listActive` 為空 → `NO_ACTIVE_QUESTIONS`；(4) 其他需填。前兩步成立時不必讀題目（E31 不回 `questions`；E1 不驗答案）。E1 與 E31 共用此方法，兩者結果以各自呼叫當下為準。
+- **送單當下判定**（PRD-005 BR-13、PRD-001 CQ-20）：O1 寫入後不再改；名單之後的新增 / 刪除不回頭改既有訂單（含 `PENDING`）的 `questionnaire_status`、`questionnaire_exempt_reason`、`order_answers`。開頁（E31）與送單（E1）之間名單變動：被移出名單 → E1 判定需填、答案缺必填題 → 409 `QUESTIONNAIRE_CHANGED`（payload 帶目前題目，沿用 PRD-005 BR-24 / CQ-9 既有處理，前端重新載入問卷）；被加入名單 → E1 判定 `SITTER_LISTED`，送來的答案忽略。不新增錯誤碼。
+- 熟客名單只決定免填，不參與門禁：E1 判斷順序中 403 `SITTER_NOT_BOOKABLE` 先於問卷判斷，黑名單上的飼主即使在熟客名單上仍被擋（PRD-001 BR-25、PRD-005 AC-3.7 情境 4）。
+- O1 之後無任何轉移；`ck_orders_questionnaire` 保證組合合法（§5.1.1 第 1 段，2026-12-20 由 §5.1.1b 加入 `SITTER_LISTED`）。
 - 判斷所需的題目定義於 O1 交易內向 SD-SUPPLY 讀取一次，驗證（PRD-005 BR-22、BR-24）與快照使用同一份資料。
 
 ### 3.5 ADMIN 待辦（`admin_tasks`）
@@ -750,7 +757,10 @@ sequenceDiagram
     ORC->>DB: INSERT idempotency_records PROCESSING（422 / 409）
     Note over ORC,DB: commit A
     Note over ORC,DB: 交易 B
-    ORC->>EXT: KYC / 公開 / 門禁 / 等級 / 方案 / 題目（唯讀）
+    ORC->>EXT: KYC / 公開 / 門禁 / 等級 / 方案（唯讀）
+    ORC->>DB: 熟客？（isRegularOwner，是則跳過下兩步）
+    ORC->>EXT: RegularListQuery.isListed（SD-IDENTITY；過渡實作恆 false）
+    ORC->>EXT: 題目 listActive（只在前兩步皆否時）
     ORC->>DB: COUNT 同一對 PENDING（上限 3，CQ-43，不加鎖）
     ORC->>DB: COUNT confirmed_at 當月（月額度，不鎖）
     ORC->>ORC: 業務規則依序（422 / 403 / 409 / 400），最後 SUBSCRIPTION_LOCKED
@@ -768,6 +778,7 @@ sequenceDiagram
     end
 ```
 
+- 免填判斷（熟客 → 熟客名單（保母登錄）→ 無題目）的位置與短路規則見 §3.4；三個查詢都是交易 B 內的唯讀 `SUPPORTS` 呼叫，不取鎖、不增加連線（同一條交易連線）。
 - 我的最愛不在 `AFTER_COMMIT` listener 內做：afterCommit 階段主交易的連線尚未釋放，listener 再開交易會同時佔 2 條連線（抽樣缺陷 #3）。改由非交易的協調者在交易 B 返回後依序呼叫。
 
 ### 4.2 O2 報價（E6）
@@ -977,6 +988,7 @@ ALTER TABLE orders
          AND surcharge_amount BETWEEN 0 AND 999999 AND discount_amount BETWEEN 0 AND 999999)),
     ADD CONSTRAINT ck_orders_pricing_notes CHECK (
         COALESCE(surcharge_amount, 0) + COALESCE(discount_amount, 0) = 0 OR pricing_notes IS NOT NULL),
+    -- 2026-12-20：由 V20261220_10 擴張加入 'SITTER_LISTED'（§5.1.1b）；已上線遷移檔本身不改
     ADD CONSTRAINT ck_orders_questionnaire CHECK (
         (questionnaire_status = 'COMPLETED' AND questionnaire_exempt_reason IS NULL)
      OR (questionnaire_status = 'NOT_REQUIRED' AND questionnaire_exempt_reason IN ('REGULAR_OWNER','NO_ACTIVE_QUESTIONS'))),
@@ -1329,6 +1341,26 @@ CREATE INDEX ix_idempotency_expires ON idempotency_records (expires_at);
 
 `notifications` 加 `type`、`mandatory`、`related_order_id`、`email_status`（`PENDING` / `SENT` / `SKIPPED_PREFERENCE` / `FAILED` / `NOT_APPLICABLE` / `SUPPRESSED_TEST`）、`email_attempts`、`email_next_attempt_at`、`email_last_error` 與兩個索引，供 §2.3.3 `enqueue()`、§7.2 與 C11 使用。DDL 以 repo 遷移檔為準。**2026-12-15**：`notifications`、`notification_templates`、`notification_preferences` 的正式定義、expand / contract 遷移與 `email_status` 定案值域改以 SD-NOTIFY §3.2、§5 為準（SD-NOTIFY §13.3 O-6）。
 
+#### 5.1.1b `V20261220_10__order_sitter_listed_expand.sql`（2026-12-20 核准後修訂，熟客名單（保母登錄））
+
+- **版號**：大於 repo 目前最大 `V20261212_40`；SD-IDENTITY 的熟客名單建表、門禁改存 Email（PRD-001 BR-31）與 BR-29 遷移版號必須大於本檔（Flyway 不開 out-of-order）。
+- **內容**：只擴張 `orders.ck_orders_questionnaire` 的免填原因列舉，加入 `SITTER_LISTED`；欄位型別 `VARCHAR(24)` 足夠（13 字元），不改欄位、不動資料、不建索引。約束名維持 `ck_orders_questionnaire`（`QuestionnaireExemptReason` 與 §5.1.2 的約束名引用不變）。
+
+```sql
+SET LOCAL lock_timeout = '10s';
+
+ALTER TABLE orders
+    DROP CONSTRAINT ck_orders_questionnaire,
+    ADD CONSTRAINT ck_orders_questionnaire CHECK (
+        (questionnaire_status = 'COMPLETED' AND questionnaire_exempt_reason IS NULL)
+     OR (questionnaire_status = 'NOT_REQUIRED'
+         AND questionnaire_exempt_reason IN ('REGULAR_OWNER','SITTER_LISTED','NO_ACTIVE_QUESTIONS')));
+```
+
+- **交易與鎖**：Flyway 單一交易；`DROP` + `ADD` 在同一個 `ALTER TABLE` 內，期間取 `orders` 的 `ACCESS EXCLUSIVE` 並全表驗證新約束（既有列只有 `REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS` / NULL，必然通過）。未上線、`orders` 列數極少，驗證時間可忽略；`lock_timeout 10s` 保證舊 revision 持有長交易時遷移失敗而不是無限等待，失敗時新 revision 啟動失敗、舊 revision 照常服務，可直接重新部署（遷移未生效，無需回滾）。
+- **expand-only，與前一版程式相容**：舊程式（`QuestionnaireExemptReason` 只有兩值）只寫 `REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS` / NULL，新約束是舊約束的超集，舊程式的寫入照常通過；舊程式讀取不受影響，因為過渡期間沒有任何列含 `SITTER_LISTED`（`TransitionalRegularListQuery` 恆 false，§2.4.2）。沒有對應的 contract 遷移（加列舉值不需收縮）。
+- **回滾邊界**：本檔與加入 `SITTER_LISTED` 列舉的程式同一次部署。SD-IDENTITY 正式實作上線、開始寫入 `SITTER_LISTED` 之後，後端不得再退回不認得 `SITTER_LISTED` 的版本（Hibernate `@Enumerated(STRING)` 讀到未知值會拋例外 → E2 / E4 / E5 500）；只能 forward fix。因此本 SD 的修改**先於** SD-IDENTITY 的熟客名單發布至少一次部署（§8.5，已決（使用者 2026-12-20）），讓「認得新值的版本」成為 SD-IDENTITY 發布時的前一版。
+
 #### 5.1.2 約束與索引理由摘要
 
 | 約束 / 索引 | 保護的規則 | 出處 |
@@ -1344,7 +1376,7 @@ CREATE INDEX ix_idempotency_expires ON idempotency_records (expires_at);
 | `idempotency_records.claim_token` | 每次認領 / 接手換新值；交易 B / C 的寫入比對 token，被接手的原請求無法完成或刪除紀錄，也不會刪掉已提交 submission 的物件 | §3.6.2 |
 | `ck_orders_quote_parts`（含 `IS NOT NULL`） | 報價後加價 / 折扣不得為 NULL（`BETWEEN` 遇 NULL 視為通過） | PRD-006 BR-5 |
 | `ck_payments_snapshot_key` | 快照密文與金鑰版本同時存在 | CQ-72 |
-| `ck_orders_questionnaire` | 問卷狀態與免填原因組合 | baseline §3.5、CQ-67 |
+| `ck_orders_questionnaire` | 問卷狀態與免填原因組合（免填原因三值 `REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS`，`SITTER_LISTED` 由 `V20261220_10` 加入） | baseline §3.5、CQ-67；PRD-001 CQ-22 |
 | `ck_orders_cancelled` / `_completed` / `_confirmed` / `_disputed` | 終態與時間欄位一致 | baseline §3.1 |
 | `ck_modreq_*` | 變更狀態、發起者、SYSTEM 列必有來源變更、終態必有 `ended_at` | baseline §3.4、PRD-023 BR-9、BR-15 |
 | 「退款合計 ≤ 已收淨額」、`total_amount ≥ 1`（報價時） | 無法以 CHECK 表達（跨列 / 只在特定時點），於訂單鎖內由 Service 檢查 | baseline §4、CQ-26、CQ-53 |
@@ -1498,6 +1530,7 @@ Response 200：`{ "orderId", "status", "role": "OWNER|SITTER", "counterpart": { 
 - `quote.totalAmount` 為**目前生效**的 `orders.total_amount`（報價後；變更 `SETTLED` 或補款逾時重算後即為新值），必等於最後一列 `totalAfter`（無調整時等於原總額）；`groups[].unitPrice`：報價後取 `order_plan_snapshots.unit_price`，報價前取送單時的 `order_items.booked_unit_price`。
 - 變更精靈資料：`groups[].bookableFrom` / `bookableTo` 為該方案目前的可預約區間，只在保母當下 PRO / ULTIMATE 且未鎖定時回傳（否則 null，表示常態開放，PRD-016 BR-14），**雙方都回傳**（飼主在精靈新增行程需要；與 E31 公開預約頁對飼主揭露區間一致，只給日期不給等級）；`sitterTier`（FREE / BASIC / PRO / ULTIMATE）與 `modificationPricingMode`（`SYSTEM_ONLY` / `CUSTOM_ALLOWED`，鎖定時一律 `SYSTEM_ONLY`）**只在 SITTER 呼叫時回傳**，供 E17 / E20 是否顯示加價 / 折扣欄；OWNER 不回傳（不揭露保母訂閱狀態，PRD-005 BR-23）。精靈所需資料一律由 E2 提供，不另設 E17 context 端點。
 - `cancellation.reasonCode` 列舉（與 §5.1.1 `ck_orders_cancel_code` 一致）：`OWNER_WITHDRAWN`（O3 撤回 / O6）、`SITTER_DECLINED`（O3 婉拒）、`REVIEW_EXPIRED`（O4）、`SITTER_CANCELLED`（O7）、`PAYMENT_EXPIRED`（O8）、`ADMIN_VOIDED`（O16）、`MODIFICATION`（O10）、`ADMIN_MEDIATED`（O17）。
+- `questionnaireStatus`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaireExemptReason`（`REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS`；`COMPLETED` 時為 null 不輸出）：讀 O1 寫入值，不重算；OWNER 與 SITTER 都回傳。`SITTER_LISTED` 照實回給飼主本人（PRD-001 CQ-25：熟客名單只對第三人不揭露）；回應不含名單本身的任何資訊（Email、項目 id、加入時間）。前端遇未知值不得退回任何既有文案（§9.2）。
 - `counterpart.displayName`：OWNER 呼叫時為保母名稱，SITTER 呼叫時為飼主顯示稱呼。`lastServiceDate` = 最後一個有效行程日期。
 - `disputeWindowEndsAt` = `completion_basis_at + 48h`（飼主端「可回報問題至」、保母端「預計自動結案時間」，兩者同一時間點）；只在訂單 `IN_PROGRESS`、所有有效行程已結束且無未結束變更時回傳，否則為 null（不輸出）（PRD-009 BR-21）。
 - `visits[].careLogSubmitted`：行程日誌是否已送出，取自 SD-FULFILL `VisitView.careLogSubmitted`（PRD-009 BR-24、§4.1）。
@@ -1514,6 +1547,8 @@ Response 200（分頁）：`{ "content", "page", "size", "totalElements", "serve
 #### E5 `GET /api/orders/{orderId}/evaluation`
 
 Response 200：`{ "orderId", "status", "reviewExpiresAt", "baseAmount", "owner": { "displayName" }, "isRegularOwner", "groups": [ 同 E2，含毛孩與 deleted ], "questionnaire": { "status", "exemptReason", "answers": [ { "questionId", "questionText", "questionType", "answer" } ] }, "precheck": { "subscriptionLocked", "quotaReached", "payoutAccountMissing", "reviewExpired", "planAllowsAdjustment" }, "serverTime" }`
+
+- `questionnaire.status` / `questionnaire.exemptReason` 值域同 E2（`exemptReason` 三值，`COMPLETED` 時不輸出），讀 O1 寫入值；飼主之後被移出熟客名單，仍回 `SITTER_LISTED`（PRD-006 BR-2）。`isRegularOwner` 即時查 `ix_orders_owner_sitter_completed`（只依 `COMPLETED` 訂單），與熟客名單無關：`SITTER_LISTED` 的飼主若無 `COMPLETED` 訂單則為 false（PRD-006 BR-3、PRD-001 CQ-26）。本端點不呼叫 `RegularListQuery`。
 
 錯誤：G1、G3、G4、G5。`precheck` 只供畫面停用按鈕（PRD-006 AC-1.5），報價時仍強制檢查；`reviewExpired` = `serverTime ≥ review_expires_at`，與其他預檢以同一個注入 `Clock` 時間點計算。`subscriptionLocked` / `quotaReached` / `payoutAccountMissing` 任一為 true 時，畫面三顆報價按鈕（原價接單、調整價格、送出報價）**全部停用**，優先於 PRD-006 AC-3.2 的「FREE / BASIC 調價鈕可點並顯示升級提示」（使用者決定 2026-11-22，PRD-006 選 A）；`quotaReached` 時預檢提示附升級入口（§9.1）。
 
@@ -1694,7 +1729,7 @@ Response 200：`{ "sitterId", "bookability": "BOOKABLE|SELF|NOT_VERIFIED|UNAVAIL
 - `serverTime`（注入 `Clock`）供前端計算日期選擇器的今天 / 今天 + 365 天與 `review_expires_at` 試算（Asia/Taipei），不以瀏覽器時間判斷。
 - 判斷順序同 PRD-005 §4.1：`SELF` → `NOT_VERIFIED`（不回方案）→ `UNAVAILABLE`（隱藏、全域黑名單、全域白名單不在名單；不回方案，三者回應相同）→ `PAUSED`（月額度已滿、訂閱鎖定、停權共用一值，不揭露原因）→ `BOOKABLE`。
 - `plans` 依門禁與當下等級過濾；`bookableFrom` / `bookableTo` 只在 PRO / ULTIMATE 且未鎖定時回傳，否則 null。
-- `questionnaire` 只在 token 為 OWNER 時回傳（熟客或無題目 → `required=false`）。
+- `questionnaire` 只在 token 為 OWNER 時回傳。免填判斷與 E1 共用 §3.4 `BookingRules.questionnaire`（同一優先序）：熟客 → `required=false`、`exemptReason=REGULAR_OWNER`；在熟客名單（保母登錄）→ `required=false`、`exemptReason=SITTER_LISTED`（照實回給飼主本人，PRD-001 CQ-25）；無啟用題目 → `required=false`、`exemptReason=NO_ACTIVE_QUESTIONS`；其他 → `required=true`、`exemptReason` 不輸出、`questions` 為啟用題目。免填時 `questions` 為空陣列。E31 的結果只供畫面；是否需填以 E1 送單當下判斷為準（§3.4）。匿名或 SITTER token 不呼叫 `RegularListQuery`。
 - `bookability` 由 `SitterBookabilityQuery.evaluate(sitterId, viewerId)`（§2.4.1）產生，SD-SUPPLY SP5 呼叫同一實作；檢視者 = token `userId`，不論 `currentRole`。
 - 錯誤：404 保母不存在（`PublicProfileQuery.sitterExists` 為 false：帳號不存在、已註銷或無 SITTER profile）。
 
@@ -1844,7 +1879,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 
 | action_type | 觸發 | operator_role | 專屬 payload |
 |-------------|------|---------------|-------------|
-| `ORDER_CREATED` | O1（E1） | OWNER | `baseAmount`、`groupCount`、`visitCount`、`questionnaireStatus`、`questionnaireExemptReason`、`reviewExpiresAt` |
+| `ORDER_CREATED` | O1（E1） | OWNER | `baseAmount`、`groupCount`、`visitCount`、`questionnaireStatus`、`questionnaireExemptReason`（`REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS` / null，與 `orders` 寫入值相同；`SITTER_LISTED` 為爭議時「送單當下在熟客名單上」的唯一憑證，名單本身不保留歷史）、`reviewExpiresAt`。不記飼主 Email 或名單項目 id（SD-GLOBAL-SPEC §2.9、§4.3） |
 | `ORDER_QUOTED` | O2（E6） | SITTER | `baseAmount`、`surchargeAmount`、`discountAmount`、`totalAmount`、`pricingNotes`、`paymentId`、`dueAt`、`escalateAt`、`reminderMerged`（是否併入付款提醒） |
 | `ORDER_REJECTED` | O3（E7） | SITTER | `reason` |
 | `ORDER_WITHDRAWN` | O3 / O6（E8） | OWNER | `fromStatus`、`reason`（可為 null） |
@@ -2053,6 +2088,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | SD-NOTIFY（**已由 SD-NOTIFY 正式定義並實作，2026-12-15**：`enqueue` 契約見 SD-NOTIFY §2.4.1、`NotificationQueryForTest` 見 §2.4.3、C11 = NC1 見 §4.3 / §6.5、投遞欄位與 `email_status` 值域見 §3.2 / §5；以下為原始需求紀錄） | `NotificationService.enqueue(NotificationCommand)`（`MANDATORY`，含 `relatedOrderId`）；`NotificationQueryForTest.findByRelatedOrderId(orderId)`（§10.4 `inspect` 用：`type`、收件者、`mandatory`、Email 投遞狀態）；C11 同樣支援可選 `orderId` 並在自動觸發時跳過測試帳號（§6.3 C1–C10 規則），另支援可選 `recipientUserId`（限 `@e2e-journey.test`，不符 404；與 `orderId` 取交集；SD-TRUST KYC 通知無訂單，2026-12-10 修訂）；收件者為 `@e2e-journey.test` 帳號時 C11 不呼叫 Resend，`emailStatus` 記 `SUPPRESSED_TEST`（代表依偏好本應寄出，供 TS 斷言；避免 Resend 測試模式拒收與額度消耗）；`notifications` 投遞欄位遷移（`email_status`、`email_attempts`、`email_next_attempt_at`、`email_last_error`，版號早於或與 `V20261122_01` 同批）；C11 排程端點與 Cloud Scheduler job；§7.2 類型代碼的範本 | 所有轉移 |
 | SD-CARE | `PetQuery.findForBooking(Set<UUID>)` | E1 毛孩檢查 |
 | SD-IDENTITY | `GatekeeperQuery.evaluate(sitterId, viewerId, tier)` | E1、E31 門禁 |
+| SD-IDENTITY（2026-12-20 新增，**非**本表的 ORDER + FULFILL 同發布範圍；發布規則見 §8.5） | `RegularListQuery.isListed(sitterId, ownerUserId)` 正式實作（取代本 SD 的 `TransitionalRegularListQuery`） | E1、E31 免填判斷（§3.4） |
 | SD-TRUST | `SitterStandingQuery.get(sitterId)`（五值 `kycStatus`、`suspended`、`kycPassed()`，SD-TRUST §2.3.1；SD-TRUST 已重建，正式實作 `SitterStandingQueryImpl` 取代 `TransitionalSitterStandingQuery`） | E1、E31 KYC / 停權；`TransitionalSubscriptionQuery` 停權來源 |
 | SD-SUPPLY（公開檔案部分已重建：`PublicProfileQueryImpl` 六個方法，§2.4.2；其餘未重建，過渡實作） | `PayoutAccountQuery`、`ServicePlanQuery.findForBooking`、`SitterQuestionQuery.listActive`、`FavoriteSitterService.addIfAbsent`：在現有 `PaymentService`（收款帳號部分）/ `ServicePlanService` / `SitterQuestionService` / `SitterPublicProfileService` / `FavoriteSitterService` 上新增介面方法，SD-SUPPLY 重建時接手 | E1、E5、E6、E23、E31 |
 | SD-BILLING（未重建，過渡實作） | `SubscriptionQuery.current(sitterId)`：包裝現有訂閱查詢 | `PlanPolicy` |
@@ -2083,7 +2119,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | M20 | `CareRelationshipGuard.java:43` | `existsOrderBetween`（過濾已刪除的 `is_deleted`） | 改呼叫 `hasAnyOrderBetween` |
 | M21 | `ReferralService.java:70` | `orderRepository.findById` | 改呼叫 `getParticipants` / `isDeclinedBySitter`（PRD-027 BR-3） |
 | M22 | `NotificationListener.java:46、68、90、117、141`（`@Async` + `AFTER_COMMIT`，讀 `orderRepository`） | 訂單事件通知 | 刪除訂單相關 handler 與 `PaymentVerifiedEvent`、`PaymentProofSubmittedEvent`、`OrderCancelledByOwnerEvent` 等事件類別；改由各轉移交易內 `enqueue()` |
-| M23 | `GatekeeperService` 的 `NO_QUESTIONNAIRE` 規則判斷 | ULTIMATE 永久免填 | 移除判斷（baseline CQ-59、PRD-005 BR-20）；資料保留但無效果 |
+| M23 | `GatekeeperService` 的 `NO_QUESTIONNAIRE` 規則判斷；`TransitionalGatekeeperQuery` 註解「`NO_QUESTIONNAIRE` 規則無效果」 | ULTIMATE 永久免填（已無效果） | 本 SD 不讀、不依賴 `NO_QUESTIONNAIRE`：送單免填只看熟客、`RegularListQuery`、無題目（§3.4）。殘留的舊 `NO_QUESTIONNAIRE` 資料**不再「保留無效果」**：由 SD-IDENTITY 依 PRD-001 BR-29 遷移成熟客名單（保母登錄）項目後刪除原規則（與熟客名單 API、`RegularListQuery` 正式實作同一次發布，PRD-001 BR-30）；門禁 API 自該次起拒絕 `ruleType=NO_QUESTIONNAIRE`（400，PRD-001 BR-12）。遷移前殘留列不參與門禁評估（PRD-001 BR-12），`TransitionalGatekeeperQuery` 現況已只看 `BLACK` / `WHITE`，不需改。遷移與其整合測試歸 SD-IDENTITY（2026-12-20 改寫，原為「資料保留但無效果」，與 PRD-001 BR-29 矛盾） |
 | M24 | `TestDataCleanupService`、`OrderRepository.softDeleteByPartyEmails` | 軟刪除訂單 | 改用 §10.4 的硬刪除清單；刪除 repository 方法 |
 | M25 | `E2eJourneyDataCleanupService.java:54–60` | 只刪 order_logs / order_snapshots / visits / orders | 依 §10.4 順序擴充 |
 | M26 | `OrderRepository.java:28–30` `findByIdForUpdate`（`PESSIMISTIC_WRITE`）、`:51` `existsByPaymentIdempotencyKey`、`existsActiveOrderForParty`、`existsOrderBetween`、`findByOwnerIdAndStatusNotIn`、`softDeleteByPartyEmails`；`ModificationRequestRepository.java:14` `existsBySupplementIdempotencyKey`；`VisitRepository.java:16` `findByStatusAndScheduledAtBefore`；`OrderSnapshotRepository.findActiveSnapshotsForUpgrade`；`OrderRepository.java:32–35` `findOrdersReadyForAutoComplete`（JPQL 用 `v.order`、`scheduledAt`，SD-FULFILL 刪欄後啟動即失敗；與 M6 同發布刪除） | 舊鎖、舊冪等、跨模組查詢 | 刪除；訂單聚合 Repository 只准 order 套件依賴（`OrderAggregateArchTest`） |
@@ -2094,6 +2130,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | M31 | `domain/model/BaseEntity`（`id`、`@Version version`、`created_at`、`@CreatedBy created_by`、`updated_at`、`@LastModifiedBy updated_by`、`is_deleted`）與 `RequestAuditorAware` | 本 SD 刪除 `orders` / `modification_requests` / `order_snapshots` 的 `is_deleted`、`created_by`、`updated_by`，新表不含這些欄位；沿用 `BaseEntity` 會讓 local `ddl-auto: validate` 失敗、prod 執行期 SQL 錯誤 | 依 SD-GLOBAL-SPEC §2.5：訂單聚合實體改繼承 `AuditedEntity`（`id`、`created_at`、`updated_at`）或 `VersionedEntity`（再加 `@Version version`）；需要建立者的欄位（`payments.created_by`、`admin_tasks.opened_by`、`modification_requests.initiated_by_user_id`、`payment_submissions.submitted_by`）由 Service 明確寫入（SYSTEM 寫 NULL），不掛 `@CreatedBy`；舊 `BaseEntity` 保留給未重建模組。版本欄：`orders`、`payments`、`payment_submissions`、`modification_requests`、`admin_tasks`、`order_snapshots` 用 `VersionedEntity`；`order_items`、`order_item_pets`、`order_answers`、`order_plan_snapshots`、`order_logs`、`idempotency_records` 不繼承任何基底（不可變列或自管欄位） |
 | M32 | `OrderRepository.java:69–85` `findOrdersPendingMediaExpiryWarning`（native SQL 讀 `service_report_media.is_deleted`，SD-FULFILL 刪該欄後每次排程 SQL 失敗；且是本 SD Repository 直讀 SD-FULFILL 的表） | PRD-013 媒體到期提醒候選 | 拆成兩步：本 SD 新增 `OrderQueryService.findCompletedOrdersPendingMediaExpiryWarning(OffsetDateTime from, OffsetDateTime to, int limit)`（只讀 `orders` / `order_snapshots`：`COMPLETED`、`media_expiry_warned=false`、`completed_at + media_retention_days` 落在提醒視窗）；是否仍有未清除媒體改呼叫 SD-FULFILL `CareLogMediaRetentionPort.hasUnpurgedMedia(Set<UUID> orderIds)`；協調者為 `MediaExpiryWarningBatchProcessor`（SD-CARE 範圍，同發布改寫；歸屬與 SD-FULFILL F-M22 協調，本列只負責 `orders` 部分） |
 | M33 | `e2e/journeys/order-modification-negotiation.spec.ts`、`e2e/journeys/trust-gating-boundary.spec.ts` | 讀舊訂單 / 變更 / 付款 API 與狀態 | **本 SD 認領訂單相關步驟**（送單、報價、付款、變更協商、結案的 API 呼叫與斷言）依 §6 改寫；行程相關步驟（F1 回應形狀、`scheduledAt`、`/api/visits/{id}/start`）由 SD-FULFILL F-M25 改寫；同一支 spec 兩邊同一次 PR 修改 |
+| M34 | `QuestionnaireExemptReason`（只有 `REGULAR_OWNER`、`NO_ACTIVE_QUESTIONS`）；`BookingRules.questionnaire`（熟客 → 無題目兩段）；前端 `SitterOrderDetail.tsx` 免填標籤（`REGULAR_OWNER` 以外一律顯示「免填：保母無題目」） | 無 `SITTER_LISTED` | 2026-12-20 核准後修訂：列舉加 `SITTER_LISTED`；`BookingRules.questionnaire` 依 §3.4 改三段短路，注入 `RegularListQuery`；新增 `TransitionalRegularListQuery`（恆 false，§2.4.2）；遷移 `V20261220_10`（§5.1.1b）；前端標籤改為三值明確對映（§9.2），未知值不得落入「保母無題目」。可早於 SD-IDENTITY 部署（§8.5） |
 
 #### 8.4.3 刪除或改語意的 API
 
@@ -2116,6 +2153,20 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | `authenticationEntryPoint` → 401 `UNAUTHENTICATED` §6.1 格式（原 `{"error":"UNAUTHORIZED"}`） | 所有 401 斷言；`TokenContextTest` 類測試 |
 | `accept-float-as-int=false` | 其他模組以 JSON 小數送整數欄的測試 |
 | multipart 全域上限 20 MB | `SitterKycController`、`CareMediaController`、`VisitReportController`（媒體）、`PetController`（大頭照）須確認各自已檢查檔案大小上限，否則補檢查與測試 |
+
+### 8.5 熟客名單（保母登錄）免填的發布順序（2026-12-20 核准後修訂，PRD-001 BR-30、CQ-27）
+
+PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD 的免填修改**同一次發布上線**。本 SD 把「免填修改」拆成「休眠的程式與 schema」與「生效」兩件事：生效點由 SD-IDENTITY 決定，本 SD 的修改可提早部署。
+
+| 階段 | 部署內容 | 對外行為 |
+|------|---------|---------|
+| R1（本 SD，可單獨部署；至少比 R2 早一次部署，已決（使用者 2026-12-20）） | `V20261220_10`（§5.1.1b）；`QuestionnaireExemptReason` 加 `SITTER_LISTED`；`BookingRules` 三段短路；`RegularListQuery` 介面 + `TransitionalRegularListQuery`（恆 false）；前端免填標籤三值對映（含「免填：熟客名單」） | 與修訂前相同：`RegularListQuery` 恆 false，`SITTER_LISTED` 不會被寫入或回傳；熟客名單區塊不渲染、熟客名單 API 不存在（404） |
+| R2（SD-IDENTITY，同一次部署） | 熟客名單表與 API、BR-29 遷移（舊 `NO_QUESTIONNAIRE` → 熟客名單後刪除）、`RegularListQuery` 正式實作（刪除過渡類別）、門禁頁 `sitter-gatekeeper-regular` 區塊 | 免填 `SITTER_LISTED` 自此生效；PRD-005 AC-3.7、PRD-006 AC-1.3 情境 4 自此驗收 |
+
+- R1 至少比 R2 早一次部署（已決（使用者 2026-12-20），§11.4）：合併為同一次部署雖符合 BR-30，但滾動切換期間舊 revision 可能讀到新 revision 寫入的 `SITTER_LISTED` 而 500（§5.1.1b 回滾邊界），且 R2 出問題時無「認得新值」的版本可退回。
+- **R2 之前不得讓免填提前生效**：R1 的 `TransitionalRegularListQuery` 不讀任何表；不得改為讀 `gatekeeper_rules` 的 `NO_QUESTIONNAIRE` 列或任何設定開關。測試以 `@MockitoBean RegularListQuery` 模擬 true（§10.3），不改過渡實作。
+- R2 的部署順序依 SD-GLOBAL-SPEC（後端含 Flyway → 前端）；前端熟客名單區塊與後端 API 的渲染條件由 SD-IDENTITY 定（PRD-001 BR-30「之前前端不渲染」）。
+- E2E cleanup（§10.4「Cleanup 跨模組範圍」）：R2 起 SD-IDENTITY 的清除方法須包含測試保母的熟客名單項目。
 
 ---
 
@@ -2151,6 +2202,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 - 「今天」、日期選擇器範圍、期限與預檢一律以後端回傳的 `serverTime`（E2 / E5 / E31）或 `serverMonth`（E3 / E4 / E30）為準。歷史分頁的月份篩選選單列出 E3 / E4 回應 `serverMonth` 起往前 12 個月（含當月），不以瀏覽器時間計算。
 - 文字欄位去頭尾空白一律依 SD-GLOBAL-SPEC §2.7（等同 Java `String.strip()`，含 U+3000、U+00A0），前端計數與後端一致。
 - 回應中值為 null 的欄位不輸出（§6.1），前端型別以可選欄位表示。
+- **免填標籤文案（評估頁 `sitter-order-eval-questionnaire-exempt-label`，PRD-006 §4.2 步驟 3、BR-2；2026-12-20 核准後修訂）**：依 E5 `questionnaire.exemptReason` 明確對映三值：`REGULAR_OWNER` →「免填：熟客」、`SITTER_LISTED` →「免填：熟客名單」（PRD-001 CQ-26）、`NO_ACTIVE_QUESTIONS` →「免填：保母無題目」。不得以「非 `REGULAR_OWNER` 即無題目」的二分寫法（現況 `SitterOrderDetail.tsx`，§8.4.2 M34）；未知值只顯示「免填」並 `console.warn`。熟客標記 `sitter-order-eval-regular-badge` 只依 E5 `isRegularOwner`（只看 `COMPLETED` 訂單），`SITTER_LISTED` 的訂單不因此顯示「熟客」（PRD-006 BR-3）。預約頁（`/booking/:sitterId`）依 E31 `questionnaire.required=false` 不渲染問卷，不顯示免填原因文案（PRD-005 未定義飼主端文案；§12 CQ-52 已決）。
 - **預約頁頁首（`/booking/:sitterId`，2026-12-10 核准後修訂，SD-SUPPLY R-2）**：頁首**只依 SP5 回應的 `bookability`** 渲染，方案區 / 送出區**只依 E31**；兩請求並行，可能跨越一次狀態變更，各自依自己的回應，不互相推導。`bookability` 為 `NOT_VERIFIED` / `UNAVAILABLE` 時不渲染任何 `public-booking-sitter-*`。自介以共用 Text Clamp 收合（SD-FRONTEND-SPEC Text Clamp 規則：5 行，切換鈕 `public-booking-sitter-bio-toggle`「顯示更多」/「隱藏內容」，未超過 5 行不顯示切換；細節見 SD-SUPPLY §9.4）；文字一律以 React 文字節點輸出（SEC-WEB-6），自介 `white-space: pre-wrap`、`overflow-wrap: anywhere`。頁首其餘規則見 SD-SUPPLY §9.2。
 - **送出遇 403 `SUBSCRIPTION_LOCKED`**（保母在瀏覽期間被停權或訂閱鎖定）：不清除使用者已選內容；重抓 E31 與 SP5，頁面依新回應重新渲染（`PAUSED` 時方案區顯示「保母目前暫停接受新預約」、送出鈕停用）；不自動重送。
 - **變更金額一律取伺服器試算**（使用者 2026-11-22 決定）：變更精靈（E17 前）呼叫 E32、協商頁保母報價表單（E20 前）呼叫 E33，畫面上的系統計價、新總額、差額與「新總額不可小於 0 / 超過上限」提示全部取自試算回應或其錯誤碼；前端**不得**以 E2 `visits[]` 加總快照單價（移除現行 `estimateSystemAmount`）。觸發時機：減少目標、新增項目、加減金額任一變動後防抖 400 ms 呼叫一次，只採用最後一次請求的回應（較早的回應晚到則丟棄）；OWNER 的 `reason` 變動不觸發；SITTER 的 `reason` / `adjustmentReason` 變動也要觸發（保母試算會驗證文字欄位，未填時金額區顯示該欄錯誤）。CQ-50：OWNER 精靈金額標「預估新總額 $ X（以保母報價為準）」，差額同樣標「預估」；SITTER 不加「預估」。試算回應前與試算失敗時送出鈕停用；送出成功後以 E17 / E20 回應的金額為準。OWNER 精靈的新總額旁標示為系統計價（文案見 §12 待釐清）。
@@ -2211,12 +2263,12 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 |------|---------|---------|
 | `OrderIdentitySecurityTest` | PRD-005 AC-1.8；PRD-006 AC-1.4、AC-3.1；PRD-007 AC-1.3、AC-2.5；PRD-016 AC-1.7；PRD-024 AC-1.5；PRD-026 AC-1.6 | 每支 E 端點：未登入 401、錯角色 403 `ROLE_MISMATCH`、他人 403 `FORBIDDEN`、不存在 404、子資源不屬路徑訂單 404、混合角色端點「當事人用錯角色」→ 403 `ROLE_MISMATCH`（G4a，例：該單保母以 OWNER token 呼叫 E14 / E17）、當事人角色正確但方向不符 → 403 `FORBIDDEN`、本人成功（多帶亂填的身分欄位被忽略） |
 | `InternalCronSecurityTest` | PRD-027 AC-2.4 | C1–C10 缺 / 錯 secret、一般使用者 token → 403；log 不含 secret |
-| `BookingContextIntegrationTest` | PRD-005 AC-1.1–1.8 | 匿名 / OWNER / SITTER 檢視；五種 `bookability`；門禁依等級過濾；`UNAVAILABLE` 三情境回應相同 |
+| `BookingContextIntegrationTest` | PRD-005 AC-1.1–1.8、AC-3.7 | 匿名 / OWNER / SITTER 檢視；五種 `bookability`；門禁依等級過濾；`UNAVAILABLE` 三情境回應相同；OWNER 在熟客名單（mock `RegularListQuery` true）→ `questionnaire.required=false`、`exemptReason=SITTER_LISTED`、`questions` 空陣列；熟客優先 `REGULAR_OWNER`；匿名與 SITTER token 不呼叫 `isListed` |
 | `BookingIntegrationTest` | PRD-005 AC-1.2–1.8、AC-2.1–2.3、AC-2.5–2.8、AC-3.1–3.3 | 業務規則逐條與先後順序；毛孩 403 先於 400；訂單、群組、毛孩綁定、行程、`ORDER_CREATED` 一次建立；`review_expires_at` 一般 / 緊急單；`PRICE_CHANGED`；金額上限邊界 999,999；同一飼主對同一保母第 4 張 `PENDING` → 422 `PENDING_ORDER_LIMIT_REACHED`（`limit=3`）、其中 1 張轉 `PENDING_PAYMENT` / `CANCELLED` 後可再送、不同保母或不同飼主不受影響、判斷晚於 `MONTHLY_QUOTA_REACHED`（NFR-003 CQ-43；不測同人並行）；AC-1.7 情境 4 的 5 張 `PENDING` 測試資料須來自不同飼主 |
 | `BookingIdempotencyIntegrationTest` | PRD-005 AC-3.4 | §10.2 全部 |
-| `BookingQuestionnaireIntegrationTest` | PRD-005 AC-3.5–3.7 | 快照內容；`QUESTIONNAIRE_CHANGED` 各情境；字數邊界；熟客 / 無題目 / 兩者並存的免填原因；舊 `NO_QUESTIONNAIRE` 規則無效 |
+| `BookingQuestionnaireIntegrationTest` | PRD-005 AC-3.5–3.7 | 快照內容；`QUESTIONNAIRE_CHANGED` 各情境；字數邊界；熟客 / 無題目 / 熟客且無題目 → `REGULAR_OWNER`（AC-3.5 情境 2–4）。**熟客名單（保母登錄，AC-3.7；2026-12-20 改寫，取代原「舊 `NO_QUESTIONNAIRE` 規則無效」）**，R1 階段以 `@MockitoBean RegularListQuery` 依 (sitterId, ownerId) 回 true / false：(1) 在名單、有啟用題目、請求帶答案 → 201、`NOT_REQUIRED` + `SITTER_LISTED`、`order_answers` 0 列、`ORDER_CREATED` payload `questionnaireExemptReason=SITTER_LISTED`；(2) 優先序：在名單且有 `COMPLETED` 訂單 → `REGULAR_OWNER` 且 `isListed` 未被呼叫；在名單且無啟用題目 → `SITTER_LISTED`；(3) 送單當下判定：先送需填訂單 A，mock 改 true 後 A 的三欄與答案不變、新單 `SITTER_LISTED`，再改 false 後新單需填；(4) 開頁時在名單、送單時被移出且未帶答案 → 409 `QUESTIONNAIRE_CHANGED`；(5) 全域黑名單（PRO）且在名單 → 403 `SITTER_NOT_BOOKABLE`（`reason=UNAVAILABLE`）、無新訂單；(6) 只有 `CANCELLED` 訂單且在名單 → `SITTER_LISTED`；(7) 過渡實作：不 mock 時 `TransitionalRegularListQuery` 恆 false，即使 `gatekeeper_rules` 有該保母對該飼主的 `NO_QUESTIONNAIRE` 列，結果仍為需填或 `NO_ACTIVE_QUESTIONS`（BR-30 生效前不得提前免填）；(8) DB 約束：原生 SQL 寫入 `NOT_REQUIRED` + `SITTER_LISTED` 成功、`COMPLETED` + `SITTER_LISTED` 與 `NOT_REQUIRED` + 其他字串被 `ck_orders_questionnaire` 拒絕。R2 後 SD-IDENTITY 正式實作的「先加入、後以不同大小寫註冊」與 BR-29 遷移案例由 SD-IDENTITY 整合測試與 TS-005（X-6）承擔，本類別不讀 SD-IDENTITY 的表 |
 | `BookingSideEffectIntegrationTest` | PRD-005 AC-3.8 | 通知與偏好；我的最愛自動加入、已存在、50 位上限略過；加入失敗不回滾訂單 |
-| `EvaluationQueryIntegrationTest` | PRD-006 AC-1.1–1.3、AC-1.5 | 已刪除毛孩標示；答案快照不受題目修改影響；熟客標記即時判定；預檢三種 |
+| `EvaluationQueryIntegrationTest` | PRD-006 AC-1.1–1.3、AC-1.5 | 已刪除毛孩標示；答案快照不受題目修改影響；熟客標記即時判定；預檢三種；`SITTER_LISTED` 訂單（直接造資料）→ E5 `exemptReason=SITTER_LISTED`、無 `COMPLETED` 訂單時 `isRegularOwner=false`，E5 不呼叫 `RegularListQuery`（名單變動不影響回應）；E2 對飼主本人回 `questionnaireExemptReason=SITTER_LISTED` |
 | `QuoteIntegrationTest` | PRD-006 AC-2.1–2.5、AC-2.7、AC-3.2–3.8；PRD-007 AC-3.1 | 金額欄、快照、INITIAL payment 期限三欄、加密快照非明文且可解回四欄、同一明文加密兩次密文不同、把 A 列密文以 SQL 複製到 B 列後讀 B 列 → 500 `INTERNAL_ERROR`（AAD 不符，NFR-003 CQ-48）；報價通知是否併提醒；錯誤先後（`FIRST_VISIT_DATE_PASSED` 在 `DEADLINE_PASSED` 之後、`PLAN_REQUIRED` 最後） |
 | `QuoteConcurrencyIntegrationTest` | PRD-006 AC-2.6 | 報價 vs 撤回兩執行緒；鎖逾時；冪等；`@Version` 衝突（測試替身繞過訂單鎖直接造版本不符）→ 409 `ORDER_BUSY` + `Retry-After: 1`、冪等紀錄刪除（PRD-006 EX-22，CQ-2） |
 | `PaymentQueryIntegrationTest` | PRD-007 AC-1.1、AC-2.7 | 快照可讀者；REFUND 無帳號；簽名網址 5 分鐘；ADMIN 可讀範圍；回應不含簽名網址於冪等 body |
@@ -2280,7 +2332,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | 行程狀態造資料 / 行程時間平移 | 見 SD-FULFILL FT1（`force-status`）、FT2（`shift-time`）（§6.3） | SD-FULFILL（同發布） |
 | 排程觸發 | 直接呼叫 C1–C10（帶 `X-Internal-Secret`），以 `?orderId=` 只處理測試訂單（§6.3）；C11、FC1、FC2 同規則 | SD-ORDER / SD-NOTIFY / SD-FULFILL |
 | Cleanup 擴充 | `E2eJourneyDataCleanupService` 分三段：(1) 唯讀收集要刪的 GCS 物件鍵（`payment_submissions.proof_object_key`、`service_report_media.object_key`、`care_log_media_uploads.object_key`；跨模組另含 KYC 證件 / 自拍（2026-12-10 起由 SD-TRUST `KycTestSupport.purgeForUsers` 收集與刪除，見下列）、毛孩頭像、保母頭像（2026-12-10 起由 SD-SUPPLY `PublicProfileTestSupport.cleanup` 刪公開 bucket `avatars/{sitterId}/` 整個前綴，不再讀 `profiles.avatar_url`）、照護媒體庫 `care_media.media_url`），經 `MediaStorageService.deleteMedia`；(2) 單一 DB 交易依 FK 順序硬刪除：`payment_submissions` → `admin_tasks`（參照 payments）→ `payments`（先刪帶 `source_payment_id` 的列）→ `service_report_media` → `care_log_media_uploads` → `visit_service_reports` → `visit_checklist_items` → `visits`（日誌段順序依 SD-FULFILL §10.2）→ `order_item_pets` → `order_items` → `modification_requests`（先刪 `initiated_by=SYSTEM` 的列）→ `order_answers` → `order_plan_snapshots` → `order_snapshots` → `order_logs` → `referral_logs` → `notifications`（`related_order_id` 屬測試訂單者，含寄給非測試帳號的通知；無 FK）→ `orders` → `idempotency_records`（`user_id`）；(3) commit 後在交易外逐一刪除 (1) 的 GCS 物件，失敗只記 log（測試資料殘檔不影響功能）。以上 DB 刪除全部必須在現有的 `service_plans`、`pets` 刪除步驟**之前**（`order_items`、`order_item_pets`、`order_plan_snapshots` 以 FK 參照這兩張表）。新增任何參照訂單的表時必須同步加入；`E2eJourneyCleanupIntegrationTest` 守護 | SD-ORDER |
-| Cleanup 跨模組範圍 | `cleanup-e2e-journeys` 依序呼叫各模組提供的清除方法（皆以 `@e2e-journey.test` 帳號為範圍、硬刪除）：SD-SUPPLY（方案、方案門禁、問卷題目、我的最愛、收款帳號與其稽核紀錄、公開檔案；2026-12-10 起公開檔案部分為 `PublicProfileTestSupport.cleanup(sitterIds, testAdminIds)`：同一 DB 交易依序刪 `sitter_profile_tags` / `sitter_profile_service_areas` → `sitter_public_profiles` → 測試 ADMIN 建立的 `forbidden_keyword_audits` → `forbidden_keywords`（append-only 稽核以專用 JdbcTemplate 刪，只限 cleanup），commit 後交易外刪 GCS `avatars/{sitterId}/` 前綴，SD-SUPPLY §10.2）、SD-IDENTITY（全域門禁名單、帳號、角色、refresh token、密碼重設 token、WebAuthn 憑證與挑戰、未完成註冊的 OTP（以 email 網域比對）、操作紀錄 `log_user_action`）、SD-TRUST（KYC、信任圈；2026-12-10 起 KYC 部分為 `KycTestSupport.purgeForUsers`：唯讀收集 `kyc_records` 物件鍵 → 交易內依序硬刪 `kyc_audit_logs` → `kyc_standings` → `kyc_records`（原生 SQL 繞過 append-only Repository）→ commit 後交易外刪物件並以 `kyc/{sitterId}/` 前綴補刪孤兒；同交易把非測試保母列上指向測試帳號的 `kyc_records.reviewed_by`、`kyc_standings.suspended_by` 設 NULL，若有指向測試帳號的非測試保母 `kyc_audit_logs` 列則該測試帳號跳過刪除並記 ERROR，SD-TRUST §6.4）、SD-NOTIFY（通知、通知偏好、Email 投遞紀錄；2026-12-15 起為 `NotificationTestSupport.purgeForUsers(userIds)`：同一交易刪 `notifications`（`user_id` 或 `subject_user_id` 屬測試帳號）與 `notification_preferences`，SD-NOTIFY §6.6）、SD-CARE（毛孩、毛孩編輯紀錄、照護記事與模板、照護媒體庫、舊照護操作紀錄 `care_logs`（`ON DELETE SET NULL`，須明刪）、舊冪等表 `idempotency_keys`）、SD-BILLING（訂閱）。順序：訂單（上一列）→ 我的最愛 / 信任圈 / 通知 → 方案與題目 → 毛孩 → KYC 與公開檔案 / 敏感詞（皆 FK 到 `users`，必須在刪 `profiles` / `users` **之前**）→ 帳號。各模組未重建前由 `E2eJourneyDataCleanupService` 以過渡 SQL 執行並在 §8.4 M25 登記 | 各模組提供清除方法 |
+| Cleanup 跨模組範圍 | `cleanup-e2e-journeys` 依序呼叫各模組提供的清除方法（皆以 `@e2e-journey.test` 帳號為範圍、硬刪除）：SD-SUPPLY（方案、方案門禁、問卷題目、我的最愛、收款帳號與其稽核紀錄、公開檔案；2026-12-10 起公開檔案部分為 `PublicProfileTestSupport.cleanup(sitterIds, testAdminIds)`：同一 DB 交易依序刪 `sitter_profile_tags` / `sitter_profile_service_areas` → `sitter_public_profiles` → 測試 ADMIN 建立的 `forbidden_keyword_audits` → `forbidden_keywords`（append-only 稽核以專用 JdbcTemplate 刪，只限 cleanup），commit 後交易外刪 GCS `avatars/{sitterId}/` 前綴，SD-SUPPLY §10.2）、SD-IDENTITY（全域門禁名單、熟客名單（保母登錄）項目（§8.5 R2 起）、帳號、角色、refresh token、密碼重設 token、WebAuthn 憑證與挑戰、未完成註冊的 OTP（以 email 網域比對）、操作紀錄 `log_user_action`）、SD-TRUST（KYC、信任圈；2026-12-10 起 KYC 部分為 `KycTestSupport.purgeForUsers`：唯讀收集 `kyc_records` 物件鍵 → 交易內依序硬刪 `kyc_audit_logs` → `kyc_standings` → `kyc_records`（原生 SQL 繞過 append-only Repository）→ commit 後交易外刪物件並以 `kyc/{sitterId}/` 前綴補刪孤兒；同交易把非測試保母列上指向測試帳號的 `kyc_records.reviewed_by`、`kyc_standings.suspended_by` 設 NULL，若有指向測試帳號的非測試保母 `kyc_audit_logs` 列則該測試帳號跳過刪除並記 ERROR，SD-TRUST §6.4）、SD-NOTIFY（通知、通知偏好、Email 投遞紀錄；2026-12-15 起為 `NotificationTestSupport.purgeForUsers(userIds)`：同一交易刪 `notifications`（`user_id` 或 `subject_user_id` 屬測試帳號）與 `notification_preferences`，SD-NOTIFY §6.6）、SD-CARE（毛孩、毛孩編輯紀錄、照護記事與模板、照護媒體庫、舊照護操作紀錄 `care_logs`（`ON DELETE SET NULL`，須明刪）、舊冪等表 `idempotency_keys`）、SD-BILLING（訂閱）。順序：訂單（上一列）→ 我的最愛 / 信任圈 / 通知 → 方案與題目 → 毛孩 → KYC 與公開檔案 / 敏感詞（皆 FK 到 `users`，必須在刪 `profiles` / `users` **之前**）→ 帳號。各模組未重建前由 `E2eJourneyDataCleanupService` 以過渡 SQL 執行並在 §8.4 M25 登記 | 各模組提供清除方法 |
 | `TestDataCleanupService`（soft delete） | 不再處理訂單相關表（訂單已無 `is_deleted`）；改呼叫上列硬刪除邏輯的同一份清單；刪除 `OrderRepository.softDeleteByPartyEmails` | SD-ORDER |
 
 ---
@@ -2362,6 +2414,10 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | 變更金額試算的端點形態（2026-11-22，使用者決定新增試算） | 兩支唯讀端點 E32（對應 E17）/ E33（對應 E20），與送出端點共用 `ModificationEvaluator` 檢查序列與 `ModificationPlanner.price` | (a) E17 / E20 加 `?dryRun=true`：`@Idempotent` 攔截器會要求並認領 key、走 G7 / L，唯讀與寫入混在同一 handler，漏一個分支就會寫入或發通知；(b) 單一試算端點、`modificationId` 放 body：body UUID 在 G6 才驗證，但變更不屬訂單的 404 屬 G4，違反判斷順序；(c) 前端自行加總（現況）：與伺服器公式（每日次數、方案快照、鎖定依 FREE、已收淨額）會分歧，使用者已否決 |
 | 試算端點不取訂單鎖 | 唯讀交易、不鎖；送出端點鎖內重驗重算為準 | 取訂單鎖：精靈反覆呼叫會與真正寫入搶 `lock_timeout` 3 秒，送出端點更容易 `ORDER_BUSY`，且結果在放鎖後立即可能過時，鎖不帶來正確性；`REPEATABLE READ` 唯讀交易：可得一致快照，但結果本來就只是顯示用，多一個隔離等級設定不值得 |
 | 試算端點的文字欄位（使用者 2026-11-22 決定，§12 CQ-51） | OWNER 呼叫 E32（飼主改單）時 `reason` 不驗證、不回傳；SITTER 呼叫 E32 / E33 時 `reason`、`adjustmentReason` 與送出端點同樣驗證（保母表單原因與金額同畫面填寫）；其餘欄位所有角色皆與送出端點錯誤完全相同 | 全部不驗證；或全部驗證（飼主得先填原因才看到金額） |
+| 熟客名單免填的上線閘門（已決（使用者 2026-12-20）） | 過渡 bean：`TransitionalRegularListQuery` 恆 false，SD-IDENTITY 以正式實作取代（刪除過渡類別）；生效點 = SD-IDENTITY 正式實作部署（§2.4.2、§8.5） | (a) 設定開關 `app.regular-list.enabled`（同時控制 SD-IDENTITY API 404 與本 SD 查詢）：開關切換在 prod 屬 Cloud Run 環境變數變更，須另經使用者同意，且留下開 / 關兩條路徑的測試矩陣與上線後的死碼；(b) 過渡期讀 `gatekeeper_rules` 的 `NO_QUESTIONNAIRE` 列當名單：讓免填在 BR-30 前提前生效，違反 PRD-001 BR-30 / CQ-27，且該表即將改存 Email（BR-31） |
+| `RegularListQuery` 參數（2026-12-20） | 傳 `ownerUserId`，由 SD-IDENTITY 取帳號當下 Email、正規化、比對 | 本 SD 先查 Email 再傳 Email：Email 正規化與「帳號已註銷視為不在名單」的規則會散落兩個模組（PRD-001 BR-14、BR-28 要求共用同一正規化），且本 SD 需多一個查詢 |
+| `ck_orders_questionnaire` 擴張方式（2026-12-20） | 同名 `DROP` + `ADD` 於同一 `ALTER TABLE`、單一交易、`lock_timeout 10s`（§5.1.1b） | (a) 新名 `ADD ... NOT VALID` + 另一交易 `VALIDATE` 再刪舊約束：為大表設計，`orders` 未上線列數極少，多一支遷移與約束改名的成本不值得；(b) 改成免填原因 lookup table + FK：只有三值、由程式列舉控制，增加 JOIN 與遷移成本 |
+| 熟客名單免填的發布拆分（已決（使用者 2026-12-20）） | R1（本 SD 休眠修改）先於 R2（SD-IDENTITY 熟客名單）至少一次部署（§8.5） | R1 與 R2 同一次部署：符合 BR-30，但 Cloud Run 切流量期間舊 revision（`QuestionnaireExemptReason` 不含 `SITTER_LISTED`）讀到新寫入的 `SITTER_LISTED` 會 500，且 R2 出問題時無法退回到「認得新值」的版本 |
 
 
 ### 11.5 B 階段實作決定（使用者 2026-11-22 核准）
@@ -2403,6 +2459,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | CQ-42 | 新例外對映與錯誤格式的生效範圍 | `ROLE_MISMATCH`、401 `UNAUTHENTICATED`、§6.1 錯誤格式全域採用（受影響的其他模組測試列 §8.3 D7、§8.4.4）；`ORDER_BUSY`、`PROOF_FILE_TOO_LARGE`、`STORAGE_UNAVAILABLE`、約束名對映只套訂單 controller 的獨立 advice；5 MB 上限由 E11 自行檢查；寫入 §6.1、§6.4 | 已決（使用者 2026-11-22） |
 | CQ-50 | 變更精靈（OWNER）顯示 E32 試算的新總額時的標示文案：OWNER 的試算只有系統計價，PRO / ULTIMATE 未鎖定的保母報價時可能再加減；PRD-016 未定（編號跳過 43–49，避免與 NFR-003 / baseline 同號 CQ 混淆） | 「預估新總額 $ X（以保母報價為準）」；差額以同樣方式標「預估」；SITTER 精靈與報價表單不加「預估」 | 已決（使用者 2026-11-22 同意建議值） |
 | CQ-51 | 試算端點是否連 `reason` / `adjustmentReason` 一併驗證（使用者指示「驗證錯誤與送出相同」） | 不驗證文字欄位，其餘完全相同（§11.4、§6.3 E32 / E33）；若要求字面一致，改為驗證並由前端在原因未填前不呼叫試算 | 已決（使用者 2026-11-22）：飼主改單（OWNER 呼叫 E32）不驗證 `reason`；SITTER 呼叫 E32 / E33 照送出端點驗證 `reason` / `adjustmentReason` |
+| CQ-52 | 預約頁（`/booking/:sitterId`）對熟客名單（保母登錄）上的飼主，是否顯示免填說明（例「您無需填寫事前問卷」）？PRD-005 AC-3.7 只要求不顯示問卷、E31 回 `SITTER_LISTED`，未定義飼主端文案；熟客（`REGULAR_OWNER`）現況也不顯示說明（2026-12-20 新增） | 不顯示任何說明，三種免填一致只隱藏問卷區（§9.2）；日後若要顯示，由 PRD-005 定文案與 testid 後再改 | 已決（使用者 2026-12-20） |
 
 依賴（同一次發布，§8.4.1）：SD-FULFILL（visit 介面、開始 / 結束行程經鎖、`IN_PROGRESS` 逾時出口、行程造資料端點）、SD-NOTIFY（`enqueue()`、投遞欄位遷移、C11）、SD-CARE / IDENTITY / TRUST 各一個查詢方法、SD-SUPPLY / BILLING 的過渡查詢方法。非同發布：SD-BILLING 重寫時移除 `subscriptions.monthly_order_count`；PRD-009（O11–O13 文案與畫面）與 PRD-020（ADMIN 待辦 / 調解畫面）改寫時對齊 §6.3 E25–E30；PRD-023 §3 / EX-2 依 CQ-41 回寫。
 
@@ -2412,6 +2469,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | 核准後修訂：熟客名單（保母登錄）免填 `SITTER_LISTED`（依 PRD-001 §9.3 X-4）。狀態 Approved → In Review。表頭（狀態、涵蓋 PRD 註記、依賴 SD-IDENTITY `RegularListQuery`）；§1 AC 對應 PRD-005 AC-3.1 / 3.5 / 3.7（依 PRD-005 2026-12-19 重新分配後的內容）、PRD-006 AC-1.3；§2.2 新增門禁 / 熟客名單歸 SD-IDENTITY；§2.4.2 `GatekeeperQuery` 註明改存 Email 後簽名不變、新增 `RegularListQuery.isListed`（待 SD-IDENTITY 實作）與過渡實作恆 false；§3.4 三種免填、優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`、短路、送單當下判定、開頁與送單間名單變動、名單不參與門禁；§4.1 序列圖；§5.1.1 註記、新增 §5.1.1b `V20261220_10__order_sitter_listed_expand.sql`（`ck_orders_questionnaire` 加 `SITTER_LISTED`，expand-only）、§5.1.2；§6.3 E2 / E5 / E31 `exemptReason` 值域與揭露（PRD-001 CQ-25）；§7.1 `ORDER_CREATED` payload；§8.4.1 新增 SD-IDENTITY 列；§8.4.2 M23 改寫（舊 `NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移後刪除，不再「保留無效果」）、新增 M34；新增 §8.5 發布順序（R1 / R2，PRD-001 BR-30）；§9.2 評估頁免填標籤三值對映（「免填：熟客名單」）、熟客標記仍只依 `COMPLETED`；§10.3 `BookingQuestionnaireIntegrationTest` / `BookingContextIntegrationTest` / `EvaluationQueryIntegrationTest` 改寫、§10.4 cleanup 範圍；§11.4 新增 4 項技術決策（生效控制採過渡 bean、R1 先於 R2 部署，皆已決（使用者 2026-12-20））；§12 新增 CQ-52（已決（使用者 2026-12-20）：預約頁不顯示免填說明）。AC 總數不變（156） | PRD-001 §9.3 X-4；PRD-001 / PRD-005 / PRD-006 與 baseline 2026-12-19 同批核准（使用者 2026-12-19） |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.3 O-1 ~ O-8：§2.3.3 / §2.4.2 `NotificationCommand` 改引用 SD-NOTIFY §2.4.1（加 `subjectUserId`、`category`、`NotificationParams`），`mandatory` 清單補 ADMIN 調解作廢補款（O-1）；§7.2 補參數規則與 `subjectUserId` 由 `OrderNotifier` 集中補（O-2、O-3），範本改引用 SD-NOTIFY §7.3（O-5），`SUPPLEMENT_VOIDED_BY_ADMIN` 改不可關閉 ✓（O-4，程式 `AdminOrderService` 已傳 `true`）；§5.1.1a 改引用 SD-NOTIFY §3.2 / §5、§8.1 C11 改引用 NC1 並寫明 `?orderId=` 雙方皆須為測試帳號、§8.3 D5 通知清理 job 名稱改 `cat-sitter-notifications-cleanup` 並維持 PAUSED（O-6）；§8.4.1 SD-NOTIFY 列註明已正式定義，§10.4 `inspect.notifications` 欄位改 SD-NOTIFY §2.4.3、`emailStatus` 值域改 §3.2、`emailPreferences` 改經 `NotificationTestSupport`（400 `field=emailPreferences.{類別}`）、cleanup 改 `NotificationTestSupport.purgeForUsers`（O-7）；C11 已由 `InternalNotifyCronController` 提供、`InternalOrderCronController` 無 C11 方法（O-8，本文件無需改字） | SD-NOTIFY 同批文件回寫（實作審查 `reports/code-review/SD-NOTIFY-impl-review.md` #2） |
 | 2026-12-11 | 實作回饋（狀態維持 Approved）：§10.4 `sitter-setup.emailPreferences` 說明改為可帶任意類別，`ACCOUNT_AUTH=false` 違反 `chk_pref_account_auth_locked` 回 400 `field=body`；DB 約束違反時後端 WARN log 印 SQLSTATE 與約束名（不印資料值） | 正式站 E2E `sitter-setup` 400 查因（TS-017 §6） |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§2.3.5、§2.4.1 新增 `SitterBookabilityQuery.evaluate`（E31 與 SD-SUPPLY SP5 共用、不含 404）與 `OrderQueryService.findOwnerIdsWithUnfinishedOrders`（SD-TRUST T4）；§2.4.2 `PublicProfileQuery` 正式列六個方法（`sitterExists` 委派 `SitterAccountQuery.isActiveSitter`）、`SitterStandingQuery` 改五值 `kycStatus` 與 `kycPassed()`（`verified()` 改名）、`TransitionalSubscriptionQuery` 停權來源改 `SitterStandingQuery.suspended()`；E31 改經 `SitterBookabilityQuery`；§8.1 / §8.4.1 C11 補可選 `?recipientUserId=`；§8.3 D5 分鐘表登記 KC1 03:42、KC2 04:43、SC1 04:58；§9.1 / §9.2 `/booking/:sitterId` 即公開檔案頁（舊 `/sitter/:sitterId/profile` 轉址）、頁首呼叫 SP5 與 `public-booking-sitter-*` testid、自介 Text Clamp、送出 403 `SUBSCRIPTION_LOCKED` 保留已選內容並重抓 E31 / SP5；§10.4 `provision-account` 不寫 `kyc_status`、不建公開檔案列，`sitter-setup` 的 `kycStatus` / `suspended` 改寫 `kyc_standings`、`profileVisible` 新語意與 `publicDisplayName`，cleanup 擴充 KYC 與公開檔案並排在刪 `users` 之前 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-ORDER 列、SD-SUPPLY R-1、R-2、R-4、R-13） |

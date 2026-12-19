@@ -9,6 +9,9 @@ erDiagram
     OWNER ||--o{ PET : "owns"
     SITTER ||--o{ SERVICE_PLAN : "offers"
     SITTER ||--o{ GATEKEEPER_RULE : "configures"
+    USER |o..o{ GATEKEEPER_RULE : "target_email match (no FK)"
+    SITTER ||--o{ REGULAR_LIST_ENTRY : "registers"
+    USER |o..o{ REGULAR_LIST_ENTRY : "target_email match (no FK)"
     SITTER ||--o{ TRUST_CIRCLE : "trusts"
     SITTER ||--o| KYC_STANDING : "kyc_status"
     SITTER ||--o{ KYC_RECORD : "submits"
@@ -80,7 +83,7 @@ erDiagram
   - `status`: VARCHAR（`PENDING` / `PENDING_PAYMENT` / `CONFIRMED` / `IN_PROGRESS` / `DISPUTED` / `COMPLETED` / `CANCELLED`，baseline §3.1）
   - 金額（INT，TWD）：`base_amount`（後端重算）、`surcharge_amount`、`discount_amount`、`pricing_notes`、`total_amount`（報價前 NULL；目前生效的合約總額，只在報價、變更 SETTLED、補款逾時重算時改）
   - 時間（TIMESTAMPTZ）：`review_expires_at`、`quoted_at`、`confirmed_at`（首次付款 VERIFIED，月接單額度計數依據）、`cancelled_at`、`completed_at`、`disputed_at`、`completion_basis_at`；`first_service_date` DATE（首日，Asia/Taipei）
-  - 問卷：`questionnaire_status`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaire_exempt_reason`（`REGULAR_OWNER` / `NO_ACTIVE_QUESTIONS` / NULL）
+  - 問卷：`questionnaire_status`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaire_exempt_reason`（`REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS` / NULL；`SITTER_LISTED` = 送單當下在熟客名單（保母登錄）上，2026-12-20 由 `V20261220_10` 加入 `ck_orders_questionnaire`；優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`，baseline §3.5）
   - 取消 / 結案：`cancelled_by`（`OWNER` / `SITTER` / `SYSTEM` / `ADMIN`）、`cancel_reason_code`、`cancel_reason`、`completed_by`（`OWNER` / `SYSTEM` / `ADMIN`）
 - **ORDER_ITEM**（`order_items`）：預約群組或變更新增項目；`plan_id`、`service_dates` DATE[]、`daily_count`、`booked_unit_price`、`source`（`BOOKING` / `MODIFICATION`）
 - **ORDER_ITEM_PET**（`order_item_pets`）：群組 × 毛孩
@@ -115,7 +118,16 @@ erDiagram
   - `monthly_order_count`: INT（**已不使用**：月接單額度改由 `orders.confirmed_at` 即時計數，見 SD-ORDER §11；SD-BILLING 重寫時移除）
 
 ### 2.4 業務輔助實體
-- **GATEKEEPER_RULE**: `sitter_id`, `target_client_id`, `rule_type` (WHITELIST, BLACKLIST).
+- **GATEKEEPER_RULE**（`gatekeeper_rules`，預約門禁名單；歸 SD-IDENTITY，PRD-001 §6.2。以下為 PRD-001 決定後的目標欄位，最終 DDL 與索引由 SD-IDENTITY 定）
+  - `sitter_id`: UUID (FK users)、`rule_type`: `BLACK` / `WHITE`（舊值 `NO_QUESTIONNAIRE` 不再接受，殘留資料由 PRD-001 BR-29 遷移成熟客名單（保母登錄）後刪除）、`scope_type`: `GLOBAL` / `PLAN`、`plan_id`: UUID（`PLAN` 必填、`GLOBAL` 必為 NULL）、`created_at`
+  - **`target_email`**: VARCHAR(254)，正規化 Email（SD-GLOBAL-SPEC §2.7 去頭尾空白後轉小寫，與 PRD-000 同一函式；PRD-001 BR-14），**不設 FK、不檢查帳號是否存在**；比對時以帳號**當下**的正規化 Email 為準。取代現況 `target_user_id`（FK users），既有 `BLACK` / `WHITE` 資料依 PRD-001 BR-31 遷移（舊文件的 `target_client_id`、`WHITELIST` / `BLACKLIST` 為錯誤名稱，現況 schema 為 `target_user_id`、`BLACK` / `WHITE`）
+  - 規則：同範圍同 Email 黑白互斥（409）、完全相同重複（200 不新增）、每位保母上限 100 條（PRD-001 BR-15、BR-16）；現況互斥 / 重複唯一索引以 `target_user_id` 建立，隨改存 Email 重建
+- **REGULAR_LIST_ENTRY**（熟客名單（保母登錄），**新**，歸 SD-IDENTITY，PRD-001 §6.3、BR-28；**表名與欄位為草案，最終由 SD-IDENTITY 定**，暫稱 `sitter_regular_list_entries`）
+  - `id`: UUID、`sitter_id`: UUID (FK users)、`target_email`: VARCHAR(254)（正規化 Email，規則同 GATEKEEPER_RULE，不設 FK）、`created_at`: TIMESTAMPTZ
+  - 草案約束：`(sitter_id, target_email)` 唯一（重複新增回 200，BR-23；SD-ORDER `RegularListQuery.isListed` 走此索引）；每位保母上限 100 筆，與門禁 100 條分開計（BR-25）；無方案範圍、無狀態、只有新增與刪除
+  - 不屬「熟客」：熟客仍是與該保母有過 `COMPLETED` 訂單的飼主（baseline §6），兩者無關聯
+  - 讀取：SD-ORDER 只經 `RegularListQuery.isListed(sitterId, ownerUserId)`（SD-ORDER §2.4.2）判斷送單免填，不直接讀表
+  - 資料來源：保母自行新增；以及舊 `gatekeeper_rules.rule_type = 'NO_QUESTIONNAIRE'` 列經 PRD-001 BR-29 遷移（與熟客名單 API 同一次發布，BR-30）
 - **TRUST_CIRCLE**: `sitter_a_id`, `sitter_b_id`, `status` (PENDING, ACCEPTED).
 - **FAVORITE_SITTER**: `owner_id`, `sitter_id` (複合 PK).
 - **PET_EDIT_LOG**: `pet_id`, `editor_id`, `diff_summary` (JSONB).
@@ -188,6 +200,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | 核准後修訂（本文件無狀態欄，為各 SD 的彙整、隨各 SD 核准，不單獨核准；本次隨 SD-ORDER 核准後修訂一併核准，使用者 2026-12-20）：§1 關聯圖加 `REGULAR_LIST_ENTRY` 與兩條以 Email 比對（無 FK）的關係；§2.2 `questionnaire_exempt_reason` 加 `SITTER_LISTED` 與優先序；§2.4 `GATEKEEPER_RULE` 改以正規化 Email `target_email` 識別、`rule_type` 更正為 `BLACK` / `WHITE`（原誤寫 `target_client_id`、`WHITELIST` / `BLACKLIST`），`NO_QUESTIONNAIRE` 由 BR-29 遷移；新增熟客名單（保母登錄）實體草案（歸 SD-IDENTITY，最終欄位由 SD-IDENTITY 定） | PRD-001 §9.3 X-5（BR-14、BR-28、BR-29、BR-31）；PRD-001 / PRD-005 / PRD-006 與 baseline 2026-12-19 同批核准 |
 | 2026-12-15 | §2.9 移除 Draft 註記（SD-NOTIFY 已於 2026-12-12 核准） | SD-NOTIFY §13.9 |
 | 2026-12-12 | §2.3 SD-TRUST / SD-SUPPLY contract 版號改為 `V20261212_40` / `V20261212_30`（依 SD-NOTIFY CQ-4，使用者 2026-12-12 決定）；依 SD-NOTIFY（Draft）同步：§1 關聯圖加 `NOTIFICATION`、`NOTIFICATION_TEMPLATE`、`NOTIFICATION_PREFERENCE`；新增 §2.9（`notifications` 新欄 `subject_user_id`、搶單租約、`SKIPPED_ACCOUNT_CLOSED`；新表 `notification_templates`；偏好只剩 Email）。SD-NOTIFY 核准前為草案 | SD-NOTIFY 撰寫（PRD-014 Approved 2026-12-12） |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§1 關聯圖加 KYC 與公開檔案實體；§2.3 移除 `SITTER.kyc_status`（舊值含 `PENDING`）、`tags` / `service_areas` JSONB 敘述，註明 `profiles.kyc_status`、`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，`profiles` 公開檔案過渡欄位與舊表待 SD-SUPPLY 收縮遷移刪除；新增 §2.7 `kyc_standings`、`kyc_records` 新欄位、`kyc_audit_logs`；新增 §2.8 `sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`、`forbidden_keyword_audits` | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-TRUST §14 SD-ERD 列、SD-SUPPLY R-6） |
