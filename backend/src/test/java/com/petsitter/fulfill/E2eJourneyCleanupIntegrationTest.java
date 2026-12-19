@@ -119,7 +119,7 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
         jdbc.update("INSERT INTO log_user_action (id, func_code, action_type, operator_id, target_id) VALUES (?, 'F', 'A', ?, ?)",
                 UUID.randomUUID(), owner, sitter);
         jdbc.update("INSERT INTO trust_relationships (id, requester_id, target_id, status) VALUES (?, ?, ?, 'ACCEPTED')", UUID.randomUUID(), sitter, stranger);
-        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', true, false)",
+        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                 UUID.randomUUID(), owner);
 
         // 前置：確認流程確實產生了要清的資料（避免測試因流程沒走到而空過）

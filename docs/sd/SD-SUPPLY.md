@@ -889,6 +889,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-19 | 第二次發布（狀態維持 Approved）：contract `V20261212_30__supply_public_profile_contract.sql` 由 `db/pending/*.sql.next` 移入 `db/migration`，與 SD-NOTIFY `_20`、SD-TRUST `_40` 同批；`SupplyMigrationIntegrationTest` 改讀 `db/migration` 路徑 | 第二次發布 |
 | 2026-12-15 | 核准後修訂（狀態維持 Approved）：§7 登記收款帳號通知待辦（PRD-025 增補時採用 SD-NOTIFY 範本 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`、`ACCOUNT_AUTH`、`mandatory`、`subjectUserId = null`、`/sitter/payment-settings`、只傳遮蔽字串） | SD-NOTIFY §13.6 S-1 同批文件回寫（實作審查 #2） |
 | 2026-12-12 | 核准後修訂（狀態維持 Approved）：依 SD-NOTIFY CQ-4 使用者 2026-12-12 決定改號。本 SD contract `V20261207_21` → `V20261212_30`（`db/pending` 檔以 git mv 改名，檔頭版號引用同步）、SD-TRUST contract `V20261207_30` → `V20261212_40`；第二次發布順序 SD-NOTIFY `V20261212_20` → 本 SD `_30` → SD-TRUST `_40`；同步 §5.1 版號說明、§5.2 標題與通則、§8.3 發布說明、`SupplyMigrationIntegrationTest`、R-9 | SD-NOTIFY expand `V20261212_10` 先上線，原 contract 版號會小於已套用最大版號（Flyway `outOfOrder=false`） |
 | 2026-12-10 | 實作審查回饋（狀態維持 Approved），使用者 2026-12-10 決定：§9.1 敏感詞管理頁非 ADMIN 直接開啟沿用 RequireRole 導回；我的最愛卡片不含標籤（PRD-019 重審時再定） | docs/reviews/IMPL-TRUST-SUPPLY.review.md |

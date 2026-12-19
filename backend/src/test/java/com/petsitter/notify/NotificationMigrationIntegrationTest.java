@@ -28,12 +28,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * SD-NOTIFY §5 遷移（PRD-014 AC-3.8、BR-26）：expand V20261212_10 回填 R1–R3 / P1–P3；expand 後模擬舊 revision 寫入；
- * 唯讀預檢 db/ops/notify_contract_precheck.sql 計數；contract（db/pending/*.next，ScriptUtils 執行）R1–R9 收斂、第 0 段可重跑。
+ * 唯讀預檢 db/ops/notify_contract_precheck.sql 計數；contract（db/migration/V20261212_20，ScriptUtils 執行）R1–R9 收斂、第 0 段可重跑。
  */
 @DisplayName("SD-NOTIFY NotificationMigrationIntegrationTest")
 class NotificationMigrationIntegrationTest extends NotifyIntegrationTestBase {
 
-    private static final String CONTRACT = "db/pending/V20261212_20__notify_contract.sql.next";
+    private static final String CONTRACT = "db/migration/V20261212_20__notify_contract.sql";
     private static final String PRECHECK = "db/ops/notify_contract_precheck.sql";
     private static final Timestamp T0 = Timestamp.from(Instant.parse("2026-11-01T00:00:00Z"));
 
@@ -240,11 +240,12 @@ class NotificationMigrationIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §5：空 DB 跑完全部遷移 + contract（pending）成功")
+    @DisplayName("SD-NOTIFY §5：空 DB 依版號跑完全部遷移（含第二次發布 contract V20261212_20）成功")
     void fromEmptyDatabase() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
             db.migrate(null);
-            exec(db, new ClassPathResource(CONTRACT).getContentAsString(StandardCharsets.UTF_8));
+            assertThat(db.jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version = '20261212.20' AND success", Integer.class))
+                    .isEqualTo(1);
             assertThat(db.jdbc.queryForObject("SELECT count(*) FROM notification_templates", Integer.class)).isEqualTo(59);
             assertThat(db.jdbc.queryForObject("SELECT is_nullable FROM information_schema.columns WHERE table_name = 'notifications' AND column_name = 'type'",
                     String.class)).isEqualTo("NO");
@@ -254,7 +255,7 @@ class NotificationMigrationIntegrationTest extends NotifyIntegrationTestBase {
     @Test
     @DisplayName("PRD-014 AC-3.8 線上資料：舊偏好「ORDER_AFFAIR 站內開 / Email 關、SUBSCRIPTION_MAINTENANCE Email 關、REFERRAL 站內關 / Email 關」→ 偏好頁 ORDER_AFFAIR 關、ACCOUNT_AUTH 開且鎖；無列者兩類皆開；新預約站內 1 則、Email SKIPPED_PREFERENCE（舊站內值不影響寫入）")
     void legacyPreferencesInEffect() throws Exception {
-        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false, false)",
+        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                 UUID.randomUUID(), sitter);
         JsonNode prefs = body(mvc.perform(get("/api/notifications/preferences").header("Authorization", sitterToken())).andExpect(status().isOk()));
         assertThat(prefs.get("items").get(0).get("enableEmail").asBoolean()).isFalse();

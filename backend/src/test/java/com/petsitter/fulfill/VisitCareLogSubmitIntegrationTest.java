@@ -111,7 +111,7 @@ class VisitCareLogSubmitIntegrationTest extends VisitCareLogTestBase {
         assertThat(n.get("email_status")).isEqualTo("PENDING");
         assertThat(n.get("mandatory")).isEqualTo(false);
 
-        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', true, false)",
+        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                 UUID.randomUUID(), owner);
         done(vs.get(1), completed);
         submit(orderId, vs.get(1), sitterToken(), key(), "ok2").andExpect(status().isOk());

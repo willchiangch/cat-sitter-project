@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("SD-TRUST KycMigrationIntegrationTest（V20261207_10 回填、§5.1.1 重新同步、§5.3 contract V20261212_40）")
 class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
 
-    private static final String CONTRACT = "db/pending/V20261212_40__trust_kyc_contract.sql.next";
+    private static final String CONTRACT = "db/migration/V20261212_40__trust_kyc_contract.sql";
     private static final String RESYNC = "db/ops/kyc_standings_resync.sql";
     private static final String PRECHECK = "db/ops/trust_contract_precheck.sql";
 
@@ -189,10 +189,10 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-TRUST §5.1 / 決策 21 從空 DB 依版號跑完第一次發布全部遷移（_10 → _20）成功，SD-SUPPLY _20 回填時 is_open 仍存在；_21 / _30 屬第二次發布、不在 Flyway 路徑")
+    @DisplayName("SD-TRUST §5.1 / 決策 21 從空 DB 依版號跑完第一次發布全部遷移（_10 → _20）成功，SD-SUPPLY _20 回填時 is_open 仍存在（停在 NOTIFY expand 20261212.10 = 第一次發布狀態）")
     void fullChainFromEmpty() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
-            db.migrate(null);
+            db.migrate("20261212.10");
             List<String> versions = db.jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE version LIKE '20261207.%' ORDER BY installed_rank", String.class);
             assertThat(versions).containsExactly("20261207.10", "20261207.20");
@@ -203,7 +203,7 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
         }
     }
 
-    // ---------------------------------------------------------------- §5.3 contract V20261212_40（db/pending）
+    // ---------------------------------------------------------------- §5.3 contract V20261212_40
 
     private static String section(String script, String name) {
         int b = script.indexOf("-- BEGIN " + name);
@@ -311,7 +311,7 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
                     .containsEntry("c04_ref_closed_sitters_missing_account_closed_at", 1L);
             assertThat(pc.get("c03_ref_resync_scope_sitters")).isEqualTo(2L); // closedOld 只改 users，不在 a/b/c 範圍，由規則 (d) 處理
 
-            db.migrateWithPending(null);
+            db.migrate(null);
 
             assertThat(j.queryForList("SELECT version FROM flyway_schema_history WHERE version LIKE '202612%' AND success ORDER BY installed_rank",
                     String.class)).containsExactly("20261207.10", "20261207.20", "20261212.10", "20261212.20", "20261212.30", "20261212.40");
@@ -372,7 +372,7 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
             assertThat(pc).containsEntry("c01_ck_kyc_records_status_violations", 1L)
                     .containsEntry("c02_ck_kyc_records_reject_reason_violations", 1L);
 
-            assertThatThrownBy(() -> db.migrateWithPending(null)).hasMessageContaining("ck_kyc_records_status").hasMessageContaining("is violated by some row");
+            assertThatThrownBy(() -> db.migrate(null)).hasMessageContaining("ck_kyc_records_status").hasMessageContaining("is violated by some row");
             assertThat(count(j, "SELECT count(*) FROM flyway_schema_history WHERE version = '20261212.40' AND success")).isZero();
             assertThat(column(j, "profiles", "kyc_status")).isEqualTo(1);
             assertThat(column(j, "profiles", "is_open")).isEqualTo(1);
@@ -384,7 +384,7 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
             // 修正資料後重跑（Flyway 在 PostgreSQL 交易內失敗不留紀錄，直接再 migrate）
             j.update("UPDATE kyc_records SET status = 'APPROVED' WHERE id = ?", bogus);
             j.update("UPDATE kyc_records SET reject_reason = '舊資料未記錄原因' WHERE id = ?", noReason);
-            db.migrateWithPending(null);
+            db.migrate(null);
             assertThat(count(j, "SELECT count(*) FROM flyway_schema_history WHERE version = '20261212.40' AND success")).isEqualTo(1);
             assertThat(standing(j, s).get("kyc_status")).isEqualTo("SUSPENDED");
             assertThat(validated(j, "ck_kyc_records_status")).isTrue();
@@ -399,7 +399,7 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
             db.migrate("20261212.10");
             JdbcTemplate j = db.jdbc;
             j.execute("ALTER TABLE profiles DROP COLUMN is_open");
-            db.migrateWithPending(null);
+            db.migrate(null);
             assertThat(count(j, "SELECT count(*) FROM flyway_schema_history WHERE version = '20261212.40' AND success")).isEqualTo(1);
             String drops = "SET lock_timeout = '10s';\n" + section(text(CONTRACT), "CONTRACT");
             for (int i = 0; i < 2; i++) {

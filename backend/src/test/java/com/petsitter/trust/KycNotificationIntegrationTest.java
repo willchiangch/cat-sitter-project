@@ -38,7 +38,7 @@ class KycNotificationIntegrationTest extends SpyIntegrationTestBase {
     void sitterNotificationsMandatory() throws Exception {
         UUID s = newSitter("VERIFIED");
         for (String category : new String[]{"ORDER_AFFAIR", "SUBSCRIPTION_MAINTENANCE", "SERVICE_RECORD", "REFERRAL"}) {
-            jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, ?, true, false)",
+            jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, ?, false)",
                     UUID.randomUUID(), s, category);
         }
         suspend(s, Map.of("suspendReason", "多次違規")).andExpect(status().isOk());
@@ -66,7 +66,7 @@ class KycNotificationIntegrationTest extends SpyIntegrationTestBase {
         book(today().plusDays(3));
         UUID o2 = fx.user("o2-" + UUID.randomUUID() + "@test.com", "OWNER");
         fx.order(o2, sitter, "PENDING");
-        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_in_app, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', true, false)",
+        jdbc.update("INSERT INTO notification_preferences (id, user_id, category, enable_email) VALUES (?, ?, 'ORDER_AFFAIR', false)",
                 UUID.randomUUID(), o2);
         suspend(sitter, Map.of("suspendReason", "r")).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT email_status FROM notifications WHERE user_id = ? AND type = 'SITTER_SUSPENDED_OWNER'", String.class, owner))

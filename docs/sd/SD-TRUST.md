@@ -999,6 +999,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-19 | 第二次發布（狀態維持 Approved）：contract `V20261212_40__trust_kyc_contract.sql` 由 `db/pending/*.sql.next` 移入 `db/migration`，與 SD-NOTIFY `_20`、SD-SUPPLY `_30` 同批；唯讀預檢 `trust_contract_precheck.sql` 2026-12-19 於正式站執行，c0 expand 已套 / contract 未套 / 兩欄仍在，c01–c04 全為 0；`KycMigrationIntegrationTest` 改以真 Flyway 依版號跑 `db/migration`（`ScratchDatabase.migrateWithPending` 移除），`fullChainFromEmpty` 改停在 `20261212.10` 驗第一次發布狀態 | 第二次發布 |
 | 2026-12-16 | 飼主停權通知 `SITTER_SUSPENDED_OWNER` 的保母名稱維持 SD-SUPPLY DN-1（`UserDisplayQuery.sitterDisplayNames`，TS-J05 Q-2、CQ-4 不變），內容無變更（狀態不變）。同日曾改為「只用公開名稱」，已撤回 | 使用者 2026-12-16 改決定，維持 DN-1 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.5 T-1 ~ T-4：§2.4 SD-NOTIFY 介面列與 §7.2 前註改用新 `NotificationCommand`（`SITTER_SUSPENDED_OWNER` 的 `subjectUserId = sitterId`）、範本改引用 SD-NOTIFY §7.3 第 3 組（T-1、T-2）；§9.1 `/sitter/kyc` 補雙角色以 OWNER 開啟先出現 BR-25 切換提示（T-3）；§10.2 `emailPreferences` 400 欄位名改 `emailPreferences.{類別}`、`NotificationEmailDispatchScopeIntegrationTest` 移交 SD-NOTIFY、Email 派送觸發改引用 NC1；§12 CQ-2 改已決；§14 SD-NOTIFY 列改已接手（T-4） | SD-NOTIFY 同批文件回寫（實作審查 #2） |
 | 2026-12-15 | 引用更新（狀態維持 Approved）：§10.3 `N1` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）的舊平鋪列表改為 SD-NOTIFY NT1 / NA2 / NA3，對齊 TS-017 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
