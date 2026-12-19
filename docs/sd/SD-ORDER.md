@@ -2,8 +2,8 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
-| 核准 | 前次核准：使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13）。2026-12-20 核准後修訂（熟客名單（保母登錄）免填 `SITTER_LISTED`，依 PRD-001 §9.3 X-4；PRD-001 / 005 / 006 與 baseline 2026-12-19 同批核准），退回 In Review 待使用者核准 |
+| 狀態 | Approved |
+| 核准 | 前次核准：使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13）。2026-12-20 核准後修訂（熟客名單（保母登錄）免填 `SITTER_LISTED`，依 PRD-001 §9.3 X-4；PRD-001 / 005 / 006 與 baseline 2026-12-19 同批核准）；使用者 2026-12-20 核准 |
 | 建立日期 | 2026-11-22 |
 | 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；PRD-005、PRD-006 於 2026-12-19 核准後修訂再核准（熟客名單（保母登錄））；對應表見 `00-SD-PLAN.md` §0） |
 | 擁有的 Table | `orders`、`order_items`、`order_item_pets`、`order_answers`、`order_plan_snapshots`、`order_snapshots`、`payments`、`payment_submissions`、`modification_requests`、`order_logs`、`admin_tasks`（只有本 SD 能寫；其他 SD 走本 SD 的 Service）。`idempotency_records` 改由 SD-GLOBAL-SPEC §2.4 擁有（共用冪等機制，DDL 仍在本遷移第 12 段建立） |
@@ -2477,6 +2477,7 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，審查 2 輪，SD-ERD 同批） | 使用者 2026-12-20「核准 SD-ORDER」 |
 | 2026-12-20 | 審查第 2 輪修正（狀態維持 In Review）：N1 §5.1.1b 改回 `SET LOCAL lock_timeout`（§5.1 規則、使用者 2026-11-22 決定），刪除「與 2026-12 之後遷移檔一致」，§11.4「遷移鎖等待」改 `SET LOCAL`，更正第 1 輪 S7 紀錄；N2 `TransitionalGatekeeperQuery` 改為先濾掉 `target_user_id IS NULL` 的列（黑 / 白名單比對與白名單模式判定），R2 的 Email-only 規則在 R1 上不生效（§8.5、M34）；N3 `BookingContextIntegrationTest` 補 NULL 黑 / 白名單列案例 | `docs/reviews/SD-ORDER.review.md` 第 2 輪 |
 | 2026-12-20 | 審查第 1 輪修正（狀態維持 In Review）：I1 §9.2 新增預約頁 409 `QUESTIONNAIRE_CHANGED` 處理（以 `payload.questions` 渲染、一律視為需填），§3.4 改引用，§10.3 新增前端元件測試 `PublicBookingPage.test.tsx`，M34 列入 `PublicBookingPage.tsx`；I2 R1 修正 `TransitionalGatekeeperQuery` 的 NULL 比對（M34；第 2 輪 N2 改為排除 `target_user_id IS NULL` 的列），§8.5 新增 R2 對 `gatekeeper_rules` 只能擴張、`target_user_id` 刪改至少晚 R2 一次部署；S1 `OrderAggregateArchTest` 新增不得依賴 SD-IDENTITY 名單 Repository / 實體的規則；S2 `RegularListQuery` 介面套件 `application/port`、比對不假設 `users.email` 已正規化；S3 §10.4 熟客名單造資料方式；S4 SD-ERD 變更紀錄措辭；S5 §3.4 名單異動同時發生的處理；S6 §4.1 序列圖免填查詢移到問卷步驟；S7 §5.1.1b 補鎖等待影響（S7 (1) 改 `SET lock_timeout` 的建議已由審查者於第 2 輪撤回，依 §5.1 與使用者 2026-11-22 決定維持 `SET LOCAL`，見下一列 N1）；Q1 §3.4 補「被移出名單且題目全為非必填 → 201 `COMPLETED`、答案全空，屬預期」（已決） | `docs/reviews/SD-ORDER.review.md` 第 1 輪；Q1 使用者 2026-12-20 決定 |
 | 2026-12-20 | 核准後修訂：熟客名單（保母登錄）免填 `SITTER_LISTED`（依 PRD-001 §9.3 X-4）。狀態 Approved → In Review。表頭（狀態、涵蓋 PRD 註記、依賴 SD-IDENTITY `RegularListQuery`）；§1 AC 對應 PRD-005 AC-3.1 / 3.5 / 3.7（依 PRD-005 2026-12-19 重新分配後的內容）、PRD-006 AC-1.3；§2.2 新增門禁 / 熟客名單歸 SD-IDENTITY；§2.4.2 `GatekeeperQuery` 註明改存 Email 後簽名不變、新增 `RegularListQuery.isListed`（待 SD-IDENTITY 實作）與過渡實作恆 false；§3.4 三種免填、優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`、短路、送單當下判定、開頁與送單間名單變動、名單不參與門禁；§4.1 序列圖；§5.1.1 註記、新增 §5.1.1b `V20261220_10__order_sitter_listed_expand.sql`（`ck_orders_questionnaire` 加 `SITTER_LISTED`，expand-only）、§5.1.2；§6.3 E2 / E5 / E31 `exemptReason` 值域與揭露（PRD-001 CQ-25）；§7.1 `ORDER_CREATED` payload；§8.4.1 新增 SD-IDENTITY 列；§8.4.2 M23 改寫（舊 `NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移後刪除，不再「保留無效果」）、新增 M34；新增 §8.5 發布順序（R1 / R2，PRD-001 BR-30）；§9.2 評估頁免填標籤三值對映（「免填：熟客名單」）、熟客標記仍只依 `COMPLETED`；§10.3 `BookingQuestionnaireIntegrationTest` / `BookingContextIntegrationTest` / `EvaluationQueryIntegrationTest` 改寫、§10.4 cleanup 範圍；§11.4 新增 4 項技術決策（生效控制採過渡 bean、R1 先於 R2 部署，皆已決（使用者 2026-12-20））；§12 新增 CQ-52（已決（使用者 2026-12-20）：預約頁不顯示免填說明）。AC 總數不變（156） | PRD-001 §9.3 X-4；PRD-001 / PRD-005 / PRD-006 與 baseline 2026-12-19 同批核准（使用者 2026-12-19） |
