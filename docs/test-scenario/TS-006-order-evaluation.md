@@ -2,9 +2,9 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
-| 對應 PRD | PRD-006（Approved 2026-11-22，含同日核准後回寫）；前置資料另用 PRD-005（送單）、PRD-007（上傳 / 核對憑證）、PRD-026（飼主撤回）、PRD-002 / PRD-003 / PRD-004 / PRD-025（毛孩、方案、問卷、收款帳號，以 `sitter-setup` / `owner-setup` upsert 造資料） |
-| 對應 SD | SD-ORDER（Approved 2026-11-22）：E1、E2、E5、E6、E8、E10、E11、E14、E25、E31、C2、§6.3 排程端點（`orderId`）、§6.5 錯誤碼、§7.1 `order_logs`、§7.2 通知、§9.1 / §9.3 testid、§10.4 測試支援端點（含 `inspect`）；SD-FULFILL FT1（造 COMPLETED 訂單） |
+| 狀態 | In Review |
+| 對應 PRD | PRD-006（Approved 2026-11-22，含同日核准後回寫；2026-12-19 核准後修訂（熟客名單（保母登錄））再核准）；前置資料另用 PRD-005（送單）、PRD-007（上傳 / 核對憑證）、PRD-026（飼主撤回）、PRD-001 §6.3（熟客名單（保母登錄），§2.2.1 造資料；CQ-26 標籤文案與熟客標記）、PRD-002 / PRD-003 / PRD-004 / PRD-025（毛孩、方案、問卷、收款帳號，以 `sitter-setup` / `owner-setup` upsert 造資料） |
+| 對應 SD | SD-ORDER（Approved 2026-11-22；2026-12-20 核准後修訂再核准：E5 `questionnaire.exemptReason` 三值含 `SITTER_LISTED`、`isRegularOwner` 只看 `COMPLETED`、§9.2 免填標籤三值文案、§8.5 R1 / R2 發布順序）：E1、E2、E5、E6、E8、E10、E11、E14、E25、E31、C2、§6.3 排程端點（`orderId`）、§6.5 錯誤碼、§7.1 `order_logs`、§7.2 通知、§9.1 / §9.2 / §9.3 testid 與文案、§10.4 測試支援端點（含 `inspect`、熟客名單造資料規則）；SD-FULFILL FT1（造 COMPLETED 訂單）；SD-IDENTITY 熟客名單 API（**尚未撰寫 / 實作**，§2.2.1 只用業務名稱，R2 發布後才可執行） |
 | 類型 | 旅程（打真後端，§2.1–§2.11、§3）＋ 模組（mock，只有 §2.12 的 QM 列：正式站無法造出的錯誤回應與前端重試行為） |
 | 自動化路徑 | 旅程 `frontend/e2e/journeys/order-evaluation-quote.spec.ts`；模組 `frontend/e2e/order-eval.spec.ts`（改寫，須 `assertNoUnmockedApi`） |
 | 自動化狀態 | ⬜ 未自動化 |
@@ -56,6 +56,8 @@
 | `sitterLock` | SITTER | 同 `sitterPro`、`questions = []`；建好訂單後以 `sitter-setup` upsert `subscriptionExpiresAt = D(-2)` 或 `suspended = true` | 先可接單，後鎖定 |
 | `sitterOther` | SITTER | 同 `sitterPro` | 越權用 |
 | `admin` | ADMIN | provision-account `roles=[ADMIN]` | — |
+| `ownerListed` | OWNER | 同 `owner`，`pets` = key `J`；記下 provision 回應的 Email（`EMAIL_L`） | §2.2.1 專用；與 `sitterList` 無任何訂單 |
+| `sitterList` | SITTER | 同 `sitterFree`（`tier=FREE`，熟客名單不限等級，PRD-001 BR-22）但 `questions` = key `Q1` 單行文字（必填、啟用） | §2.2.1 專用；有啟用題目，若不在名單上送單必須填問卷 |
 
 **共用 helper（e2e-author 實作）**
 
@@ -70,10 +72,11 @@
 | `inspect(order)` | `GET /api/internal/test-data/orders/{orderId}/inspect`：`orderLogs`、`notifications`（`type`、`recipientUserId`、`recipientRole`、`mandatory`、`emailStatus`）、`payments`（`remindAt`、`escalateAt`、`verifiedAt`、`voidedAt`）、`totalAmount` |
 | `notificationText(user, orderId)` | 以該使用者 token 讀通知清單取標題 / 內文（SD-NOTIFY 通知查詢 API，路徑由 e2e-author 依 SD-NOTIFY 對應；`inspect` 不含內文） |
 | `runCron(path, orderId)` | `POST /api/internal/cron/{path}?orderId={orderId}`（`X-Internal-Secret`，CI secret，不寫入證據）；計數只算該訂單 |
+| `addListed(sitter, email)` / `removeListed(sitter, entryId)` | 以 `sitterToken(sitter)` 呼叫 SD-IDENTITY 熟客名單（保母登錄）API 的「新增項目」（成功 201，回 `entryId`）/「刪除項目」（成功 200）（PRD-001 §6.3 步驟 2–3、SD-ORDER §10.4「熟客名單（保母登錄）造資料」：一律走此 API，`sitter-setup` 不提供名單參數）。路徑與回應欄位名稱待 SD-IDENTITY 定義後由 e2e-author 對應；**R2 發布後才可執行**（SD-ORDER §8.5；之前此 API 回 404，PRD-001 BR-30） |
 
 **標準訂單**（未特別說明時）：`groups = [{ planId: P, dates: [D(10), D(11), D(12)], dailyCount: 1, petIds: [M] }]` → `baseAmount = 1800`、`reviewExpiresAt = TPE0(D(10))`。
 
-清除：`cleanup-e2e-journeys`（SD-ORDER §10.4：訂單相關表與 GCS 物件、`idempotency_records`，並依「Cleanup 跨模組範圍」清方案、題目、收款帳號、通知、毛孩、訂閱、帳號）。
+清除：`cleanup-e2e-journeys`（SD-ORDER §10.4：訂單相關表與 GCS 物件、`idempotency_records`，並依「Cleanup 跨模組範圍」清方案、題目、收款帳號、通知、毛孩、訂閱、帳號；R2 起 SD-IDENTITY 清除範圍含測試保母的熟客名單項目，SD-ORDER §8.5）。
 
 ## 2. 測試步驟
 
@@ -99,6 +102,18 @@
 | Q-07 | AC-1.3-1（前置） | owner、sitterFree | `completeOrder(owner, sitterFree, ord1)` | — | E2 `status=COMPLETED` | API JSON |
 | Q-08 | AC-1.3-1 | owner → sitterFree | `ord2 = createPendingOrder(owner, sitterFree, 標準)`；保母開評估頁 | 免填標籤「免填：熟客」；`sitter-order-eval-regular-badge` 文字「熟客」 | E1 `questionnaireStatus=NOT_REQUIRED`；E5 `exemptReason=REGULAR_OWNER`（熟客與無題目同時成立記 `REGULAR_OWNER`，baseline CQ-67）、`isRegularOwner=true` | 截圖 + API JSON |
 | Q-09 | AC-1.3-3 | owner2 → sitterFree | `ord3 = createPendingOrder(owner2, …)` → 飼主 E8 撤回（`expectedStatus=PENDING`）→ `ord4 = createPendingOrder(owner2, …)`；保母開 `ord4` 評估頁 | 無 `sitter-order-eval-regular-badge`；免填標籤「免填：保母無題目」 | E2(`ord3`) `status=CANCELLED`、`cancellation.reasonCode=OWNER_WITHDRAWN`；E5(`ord4`) `isRegularOwner=false`、`exemptReason=NO_ACTIVE_QUESTIONS` | 截圖 + API JSON |
+
+### 2.2.1 熟客名單（保母登錄）免填（describe「熟客名單免填」：`ownerListed` × `sitterList`；**R2 發布後才可執行**）
+
+> SD-IDENTITY 熟客名單 API 與 `RegularListQuery` 正式實作在 R2 才上線（SD-ORDER §8.5）；R1 上 `RegularListQuery` 恆 false，送單不會寫入 `SITTER_LISTED`，名單 API 回 404。R2 上線前本 describe 以靜態 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')` 標註，R2 合併時由 e2e-author 移除；不得以名單 API 回 404 動態 skip（§5 #13）；R1 期間前端三值文案由 QM-07、QM-08（mock）先驗。
+> 步驟編號取未使用的 Q-94~Q-96，不重編既有步驟。
+> 本段驗的是**評估頁顯示**（PRD-006 AC-1.3 情境 4）；送單時的免填判斷、優先序、先加入後註冊等由 TS-005（PRD-005 AC-3.7）覆蓋。
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| Q-94 | AC-1.3-4（前置） | sitterList | `entryL = addListed(sitterList, EMAIL_L)` | — | 熟客名單 API 新增 → 201、回 `entryId`（記為 `entryL`）、項目 Email = `EMAIL_L` 正規化值 | API JSON |
+| Q-95 | AC-1.3-4（BR-2、BR-3） | ownerListed → sitterList | `ordL = createPendingOrder(ownerListed, sitterList, [{P, [D(10), D(11), D(12)], 1, [J]}])`（不帶 `answers`）；保母開 `/sitter/orders/{ordL}` | `sitter-order-eval-questionnaire-exempt-label` 文字恰為「免填：熟客名單」（不是「免填：保母無題目」，SD-ORDER §8.4.2 M34 二分寫法的回歸點）；**無** `sitter-order-eval-regular-badge`（名單上但無 `COMPLETED` 訂單，PRD-001 CQ-26）；無 `sitter-order-eval-questionnaire-answers` | E31（`ownerToken`）`questionnaire.required=false`、`exemptReason=SITTER_LISTED`、`questions=[]`；E1 → 201、`questionnaireStatus=NOT_REQUIRED`；E5 → 200、`questionnaire.status=NOT_REQUIRED`、`questionnaire.exemptReason=SITTER_LISTED`、`answers=[]`（§5 #14）、`isRegularOwner=false`；飼主 E2 `questionnaireExemptReason=SITTER_LISTED`（PRD-001 CQ-25 照實回本人）；`inspect(ordL).orderLogs` 的 `ORDER_CREATED.payload.questionnaireExemptReason=SITTER_LISTED`，payload 不含 `EMAIL_L` 或 `entryL`（SD-ORDER §7.1） | 截圖 + API JSON |
+| Q-96 | AC-1.3-4（BR-2 移出名單不改標籤） | sitterList | `removeListed(sitterList, entryL)`；重新開 `/sitter/orders/{ordL}` | 免填標籤仍為「免填：熟客名單」；仍無 `sitter-order-eval-regular-badge` | 熟客名單 API 刪除 → 200；E5(`ordL`) `exemptReason=SITTER_LISTED`、`isRegularOwner=false`（不重算）；飼主 E2(`ordL`) `questionnaireStatus=NOT_REQUIRED`、`questionnaireExemptReason=SITTER_LISTED`；`inspect(ordL).orderLogs` 筆數與 Q-95 相同（移出名單不寫訂單 log） | 截圖 + API JSON |
 
 ### 2.3 評估頁與報價越權（describe「越權」：`ordAuth = createPendingOrder(owner, sitterPro, 標準)`）
 
@@ -217,6 +232,8 @@
 | QM-04 | （EX-19） | sitter | mock E6 回 422 `IDEMPOTENCY_KEY_REUSED`；點原價接單 | 「請重新操作」 | — | 截圖 |
 | QM-05 | AC-1.4-4（EX-5） | 匿名 | `mockSessionApis`，E5 回 401 `UNAUTHENTICATED` | 導向登入頁 | — | 截圖 |
 | QM-06 | AC-3.3-3（EX-9） | sitter | 攔截 E6 並計數（不需 mock 回應）；點 `sitter-order-eval-btn-quote-adjust`，`sitter-order-eval-input-surcharge` 填 100，`sitter-order-eval-input-pricing-notes` 依序：留空、填 3 個半形空白、填 201 字（不點送出） | 三種輸入下原因欄內容保留不截斷，`sitter-order-eval-input-pricing-notes` 下方即時顯示欄位錯誤（留空 / 空白：「有調整金額時請填寫調整原因」；201 字：「最多 200 字」）；`sitter-order-eval-btn-quote-submit` 停用 | 攔截到 E6 次數 = 0；伺服器端同條件見 Q-52（400 `VALIDATION_FAILED`、`payload.field=pricingNotes`） | 截圖 + 請求紀錄 |
+| QM-07 | AC-1.3-4（BR-2、BR-3；R1 可執行） | sitter | E5 mock 改為 `questionnaire = {status:"NOT_REQUIRED", exemptReason:"SITTER_LISTED", answers:[]}`、`isRegularOwner=false`；開評估頁 | `sitter-order-eval-questionnaire-exempt-label` 文字恰為「免填：熟客名單」；無 `sitter-order-eval-regular-badge`；無 `sitter-order-eval-questionnaire-answers` | R2 前真後端造不出 `SITTER_LISTED`（SD-ORDER §8.5），以 mock 先驗 R1 前端三值對映（SD-ORDER §9.2、§8.4.2 M34）；真後端同情境見 Q-95 | 截圖 |
+| QM-08 | （SD-ORDER §9.2 未知值） | sitter | E5 mock `questionnaire = {status:"NOT_REQUIRED", exemptReason:"FOO_UNKNOWN", answers:[]}`、`isRegularOwner=false`；監聽 `console`；開評估頁 | 免填標籤文字恰為「免填」（不得退回「免填：熟客」「免填：熟客名單」「免填：保母無題目」任一）；無 `sitter-order-eval-regular-badge` | 頁面 `console` 出現 1 則以上 `warning` 等級訊息 | 截圖 + console 紀錄 |
 
 ## 3. 權限與例外（判斷順序與破壞性測試）
 
@@ -252,6 +269,7 @@
 | EX-21 GCS | 不適用（本功能無上傳） | — |
 | EX-22 `@Version` 衝突 → 409 `ORDER_BUSY` | 列鎖之後的最後防線，正式站無法觸發 | `QuoteConcurrencyIntegrationTest` |
 | BR-19 主交易回滾時 log / 通知不存在 | 需注入交易失敗 | `OrderLogWriterTest`、`QuoteIntegrationTest` |
+| AC-1.3-4 的後端部分在 R2 前（E5 對既有 `SITTER_LISTED` 訂單照實回傳、`isRegularOwner=false`、E5 不呼叫 `RegularListQuery`） | R1 上 `RegularListQuery` 恆 false，正式站造不出 `SITTER_LISTED` 訂單；「不呼叫」無法從外部觀察 | `EvaluationQueryIntegrationTest`（直接造 `SITTER_LISTED` 訂單，SD-ORDER §10.3）；R2 後 E2E 由 Q-94~Q-96 補上 |
 
 ## 5. 已知限制 / 待補
 
@@ -269,6 +287,9 @@
 | 10 | （已解決）排程端點帶 `orderId`、自動觸發跳過測試帳號 | — | Q-38 斷言精確計數 |
 | 11 | （已解決）預檢阻擋時三鈕全停用（PRD-006 選 A） | — | Q-20、Q-22、Q-23、Q-84 |
 | 12 | （已解決）`order_logs` 讀取 | — | `inspect.orderLogs` |
+| 13 | （已決（使用者 2026-12-20））§2.2.1（Q-94~Q-96）依賴 SD-IDENTITY 熟客名單 API 與 `RegularListQuery` 正式實作，R2 發布前不可執行（SD-ORDER §8.5、PRD-001 BR-30） | R2 前 describe 無法跑；AC-1.3-4 在 R1 期間只有 QM-07（mock）與後端整合測試 | 決定：describe 以 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')` 靜態標註，R2 合併時由 e2e-author 移除；**不**以「名單 API 回 404 就 skip」動態判斷（R2 後若 API 回歸成 404 會被靜默略過） |
+| 14 | （已決（使用者 2026-12-20））SD-ORDER E5 未明定 `questionnaire.status=NOT_REQUIRED` 時 `answers` 為空陣列或不輸出 | Q-95、QM-07 的 E5 斷言與 mock 形狀 | 決定：回空陣列 `[]`（比照 E31 免填時 `questions` 為空陣列）；Q-95 斷言 `answers=[]`，QM-07 mock 用 `answers: []`；列入 SD-ORDER 下次修訂待辦（E5 明定） |
+| 15 | （已決（使用者 2026-12-20））SD-IDENTITY 未撰寫：熟客名單 API 路徑、新增回應的項目 id 欄位名（暫稱 `entryId`，取自 PRD-001 testid `sitter-gatekeeper-regular-item-{entryId}`） | `addListed` / `removeListed` helper | 決定：SD-IDENTITY 核准後由 e2e-author 回填；造資料一律走該 API（SD-ORDER §10.4），不要求 `sitter-setup` 加名單參數 |
 
 ## 6. 本測試發現並修復的真實 bug
 
@@ -279,6 +300,8 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | §5 #13~#15 已決，採建議預設值（狀態維持 In Review）：#13 §2.2.1 以 describe 靜態 `test.fixme` 擋到 R2 合併、不以 404 動態 skip（§2.2.1 說明改確定敘述）；#14 E5 `NOT_REQUIRED` 時 `answers=[]`，Q-95 斷言改 `answers=[]`，列入 SD-ORDER 下次修訂待辦；#15 SD-IDENTITY 熟客名單 API 路徑與欄位名待其核准後回填。步驟數不變（84） | 使用者 2026-12-20 決定 |
+| 2026-12-20 | 核准後修訂（熟客名單（保母登錄）），狀態 Approved → In Review：表頭對應 PRD / SD 補 PRD-006 2026-12-19、SD-ORDER 2026-12-20 修訂與 SD-IDENTITY 熟客名單 API；§1 新增帳號 `ownerListed`、`sitterList`，helper `addListed` / `removeListed`，cleanup 註明 R2 起含熟客名單項目；新增 §2.2.1 Q-94~Q-96（R2 發布後才可執行）：`SITTER_LISTED` 顯示「免填：熟客名單」、無 `sitter-order-eval-regular-badge`、移出名單後標籤不變；§2.12 新增 QM-07（mock `SITTER_LISTED`，R1 可先驗前端三值對映）、QM-08（未知值顯示「免填」並 `console.warn`）；§4 新增 AC-1.3-4 後端部分由 `EvaluationQueryIntegrationTest` 覆蓋；§5 新增 #13~#15。Q-06~Q-09（`NO_ACTIVE_QUESTIONS`「免填：保母無題目」、`REGULAR_OWNER`「免填：熟客」+ 熟客標記）內容不變。步驟 79 → 84 | PRD-001 §9.3 X-7；PRD-006 2026-12-19 核准後修訂（§4.2 步驟 1 / 3、BR-1~3、CQ-2 / CQ-10、AC-1.3 情境 4）；PRD-001 CQ-26；SD-ORDER 2026-12-20 核准（E5、§9.2、§8.5、§10.4、M34） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：QM-06 欄位錯誤文案定案 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC §2.9 |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：Q-51、QM-06 依全站輸入規則（不截斷，超長 / 必填 / 格式錯誤即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + `sitter-order-eval-btn-quote-submit` 停用 + 未發出 E6；QM-06 不再 mock E6 400；伺服器端驗證由 Q-50、Q-52 覆蓋 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意），狀態維持 Approved：報價明細三段（`order-detail-quote-original-total` / `-modification-{id}` / `-current-total`）與 E2 `quote.original` / `adjustments` / `totalAmount`（Q-31、Q-33、Q-40、Q-41、Q-55、Q-E8）；O2 報價後留在原頁、列表 query 失效重抓（§1 記號、Q-05、Q-26、Q-30、Q-40、Q-91）；`emailStatus` 斷言收斂為 `SUPPRESSED_TEST` / `SKIPPED_PREFERENCE`（Q-32、Q-35、Q-38）；`reasonCode=OWNER_WITHDRAWN`（Q-09、Q-63、Q-E1）；`sitterTier` / `modificationPricingMode` / `bookableFrom` / `bookableTo` 只回 SITTER、inspect `payments[]` 金額方向用途（Q-31）；§5 #3 標已解決 | SD-ORDER / PRD-006 核准後修訂 |
