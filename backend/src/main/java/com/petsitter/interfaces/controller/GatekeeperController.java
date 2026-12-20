@@ -52,7 +52,12 @@ public class GatekeeperController {
     public ResponseEntity<List<GatekeeperRuleDto>> getRules() {
         UUID sitterId = TokenContext.getUserId();
         List<GatekeeperRule> rules = gatekeeperService.getRules(sitterId);
-        List<GatekeeperRuleDto> dtos = rules.stream().map(this::toDto).collect(Collectors.toList());
+        // SD-ORDER M34 / §8.5：target_user_id 為 NULL 的列（R2 的 Email-only 規則）R1 不解讀也不顯示，
+        // 避免保母在 R1 畫面看到對象空白的列而誤刪 R2 規則
+        List<GatekeeperRuleDto> dtos = rules.stream()
+                .filter(r -> r.getTargetUserId() != null)
+                .map(this::toDto)
+                .collect(Collectors.toList());
         return ResponseEntity.ok(dtos);
     }
 
@@ -95,7 +100,8 @@ public class GatekeeperController {
     }
 
     private GatekeeperRuleDto toDto(GatekeeperRule rule) {
-        User targetUser = userRepository.findById(rule.getTargetUserId()).orElse(null);
+        // 防禦：target_user_id 為 NULL 時不查帳號（findById(null) 會拋例外）；列表已先排除 NULL 列
+        User targetUser = rule.getTargetUserId() == null ? null : userRepository.findById(rule.getTargetUserId()).orElse(null);
         String email = targetUser != null ? targetUser.getEmail() : null;
         return GatekeeperRuleDto.builder()
                 .id(rule.getId())

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
-import { cancelReasonLabel } from '../../components/ui/statusLabels';
+import { cancelReasonLabel, questionnaireExemptLabel } from '../../components/ui/statusLabels';
 import PaymentSection from '../../components/orders/PaymentSection';
 import {
   ModificationHistory,
@@ -217,9 +217,7 @@ const EvaluationBlock: React.FC<{
         <strong style={{ fontSize: '0.875rem' }}>事前問卷</strong>
         {evaluation.questionnaire?.status === 'NOT_REQUIRED' ? (
           <span className="muted" data-testid="sitter-order-eval-questionnaire-exempt-label">
-            {evaluation.questionnaire.exemptReason === 'REGULAR_OWNER'
-              ? '免填：熟客'
-              : '免填：保母無題目'}
+            {questionnaireExemptLabel(evaluation.questionnaire.exemptReason)}
           </span>
         ) : (
           <div

@@ -3,6 +3,7 @@ package com.petsitter.application.service.order;
 import com.petsitter.application.dto.order.BookingContextResponse;
 import com.petsitter.application.port.GatekeeperQuery;
 import com.petsitter.application.port.PublicProfileQuery;
+import com.petsitter.application.port.RegularListQuery;
 import com.petsitter.application.port.ServicePlanQuery.PlanView;
 import com.petsitter.application.port.SitterQuestionQuery;
 import com.petsitter.application.port.SitterQuestionQuery.QuestionView;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /** E1 / E31 共用的可預約判斷（PRD-005 §4.1 / BR-6–BR-13；SD-ORDER §6.3 E31 判斷順序）。 */
@@ -26,6 +28,7 @@ public class BookingRules {
     private final PublicProfileQuery publicProfileQuery;
     private final GatekeeperQuery gatekeeperQuery;
     private final SitterQuestionQuery sitterQuestionQuery;
+    private final RegularListQuery regularListQuery;
     private final OrderQueryService orderQueryService;
     private final OrderClock clock;
 
@@ -62,12 +65,21 @@ public class BookingRules {
     public record QuestionnaireDecision(boolean required, QuestionnaireExemptReason exemptReason, List<QuestionView> questions) {
     }
 
-    /** 熟客 → REGULAR_OWNER（兩者並存亦此）；無啟用題目 → NO_ACTIVE_QUESTIONS；其他需填（baseline §3.5、BR-13）。 */
+    /**
+     * 三段短路（SD-ORDER §3.4；baseline §3.5、PRD-005 BR-13）：熟客 → REGULAR_OWNER（不呼叫名單查詢）；
+     * 熟客名單（保母登錄）→ SITTER_LISTED；無啟用題目 → NO_ACTIVE_QUESTIONS；其他需填。前兩步成立時不讀題目。
+     * E1 / E31 共用；呼叫端保證 ownerId 為 OWNER token 的 userId（匿名 / SITTER token 不呼叫本方法）。
+     */
     public QuestionnaireDecision questionnaire(UUID ownerId, UUID sitterId) {
-        List<QuestionView> active = sitterQuestionQuery.listActive(sitterId);
-        if (ownerId != null && orderQueryService.isRegularOwner(ownerId, sitterId)) {
+        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(sitterId, "sitterId");
+        if (orderQueryService.isRegularOwner(ownerId, sitterId)) {
             return new QuestionnaireDecision(false, QuestionnaireExemptReason.REGULAR_OWNER, List.of());
         }
+        if (regularListQuery.isListed(sitterId, ownerId)) {
+            return new QuestionnaireDecision(false, QuestionnaireExemptReason.SITTER_LISTED, List.of());
+        }
+        List<QuestionView> active = sitterQuestionQuery.listActive(sitterId);
         if (active.isEmpty()) {
             return new QuestionnaireDecision(false, QuestionnaireExemptReason.NO_ACTIVE_QUESTIONS, List.of());
         }

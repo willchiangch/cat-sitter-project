@@ -30,6 +30,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  *   <li>{@code IdempotencyRecordRepository} 只准共用冪等套件依賴（見 {@link SharedMechanismArchTest}）</li>
  *   <li>{@code VisitCommandService} 寫入方法只能由 order 套件與 SD-FULFILL 自身呼叫</li>
  *   <li>行程實體不得依賴訂單實體（SD-FULFILL §2.5 第 2 點）</li>
+ *   <li>訂單服務不得依賴 SD-IDENTITY 的門禁 / 熟客名單 Repository 與實體，只能經 port（PRD-001 BR-28；SD-ORDER §10.3，2026-12-20）</li>
  * </ul>
  */
 @DisplayName("SD-ORDER §3.6.1 OrderAggregateArchTest（ArchUnit）")
@@ -70,6 +71,15 @@ class OrderAggregateArchTest {
     void visitDoesNotDependOnOrder() {
         noClasses().that().resideInAPackage("com.petsitter.domain.model.fulfill..")
                 .should().dependOnClassesThat().haveFullyQualifiedName("com.petsitter.domain.model.order.Order")
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("PRD-001 BR-28 application.service.order 不依賴 GatekeeperRuleRepository / GatekeeperRule，只經 GatekeeperQuery / RegularListQuery port")
+    void orderServiceUsesIdentityPortsOnly() {
+        noClasses().that().resideInAPackage("com.petsitter.application.service.order..")
+                .should().dependOnClassesThat().haveFullyQualifiedName("com.petsitter.domain.repository.GatekeeperRuleRepository")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("com.petsitter.domain.model.GatekeeperRule")
                 .check(MAIN);
     }
 

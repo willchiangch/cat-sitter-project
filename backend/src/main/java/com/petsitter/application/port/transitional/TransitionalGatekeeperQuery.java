@@ -18,6 +18,8 @@ import java.util.UUID;
 /**
  * SD-IDENTITY 未重建前的過渡實作（PRD-005 BR-6 / BR-7）：黑名單 PRO+ 生效、白名單 ULTIMATE 生效；
  * 匿名（viewerId = null）不在任何白名單內。{@code NO_QUESTIONNAIRE} 規則無效果（M23）。
+ * {@code target_user_id} 為 NULL 的列（R2 的 Email-only 規則）先濾掉，不參與黑名單比對、白名單比對與白名單模式判定
+ * （SD-ORDER §8.4.2 M34、§8.5）。
  */
 @Component
 @RequiredArgsConstructor
@@ -33,7 +35,9 @@ public class TransitionalGatekeeperQuery implements GatekeeperQuery {
         if (!blackActive) {
             return new GatekeeperResult(false, Set.of());
         }
-        List<GatekeeperRule> rules = repository.findBySitterId(sitterId);
+        List<GatekeeperRule> rules = repository.findBySitterId(sitterId).stream()
+                .filter(r -> r.getTargetUserId() != null)
+                .toList();
         boolean globallyBlocked = rules.stream().anyMatch(r -> global(r) && black(r) && Objects.equals(r.getTargetUserId(), viewerId));
         if (whiteActive) {
             boolean whiteMode = rules.stream().anyMatch(r -> global(r) && white(r));

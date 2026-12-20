@@ -51,9 +51,12 @@ export interface BookingQuestion {
   sortOrder: number;
 }
 
+/** 問卷免填原因（SD-ORDER §3.4；`SITTER_LISTED` 自 2026-12-20 核准後修訂起，R2 後才會出現） */
+export type QuestionnaireExemptReason = 'REGULAR_OWNER' | 'SITTER_LISTED' | 'NO_ACTIVE_QUESTIONS';
+
 export interface BookingQuestionnaire {
   required: boolean;
-  exemptReason?: string;
+  exemptReason?: QuestionnaireExemptReason;
   questions?: BookingQuestion[];
 }
 
@@ -250,7 +253,7 @@ export interface OrderDetail {
   groups?: OrderGroup[];
   visits?: OrderVisitItem[];
   questionnaireStatus?: string;
-  questionnaireExemptReason?: string;
+  questionnaireExemptReason?: QuestionnaireExemptReason;
   payments?: PaymentView[];
   openModification?: OpenModification;
   cancellation?: Cancellation;
@@ -316,7 +319,11 @@ export interface Evaluation {
   owner?: { displayName?: string };
   isRegularOwner: boolean;
   groups?: OrderGroup[];
-  questionnaire?: { status?: string; exemptReason?: string; answers?: EvaluationAnswer[] };
+  questionnaire?: {
+    status?: string;
+    exemptReason?: QuestionnaireExemptReason;
+    answers?: EvaluationAnswer[];
+  };
   precheck: EvaluationPrecheck;
   serverTime: string;
 }
