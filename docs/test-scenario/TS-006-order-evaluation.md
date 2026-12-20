@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 對應 PRD | PRD-006（Approved 2026-11-22，含同日核准後回寫；2026-12-19 核准後修訂（熟客名單（保母登錄））再核准）；前置資料另用 PRD-005（送單）、PRD-007（上傳 / 核對憑證）、PRD-026（飼主撤回）、PRD-001 §6.3（熟客名單（保母登錄），§2.2.1 造資料；CQ-26 標籤文案與熟客標記）、PRD-002 / PRD-003 / PRD-004 / PRD-025（毛孩、方案、問卷、收款帳號，以 `sitter-setup` / `owner-setup` upsert 造資料） |
 | 對應 SD | SD-ORDER（Approved 2026-11-22；2026-12-20 核准後修訂再核准：E5 `questionnaire.exemptReason` 三值含 `SITTER_LISTED`、`isRegularOwner` 只看 `COMPLETED`、§9.2 免填標籤三值文案、§8.5 R1 / R2 發布順序）：E1、E2、E5、E6、E8、E10、E11、E14、E25、E31、C2、§6.3 排程端點（`orderId`）、§6.5 錯誤碼、§7.1 `order_logs`、§7.2 通知、§9.1 / §9.2 / §9.3 testid 與文案、§10.4 測試支援端點（含 `inspect`、熟客名單造資料規則）；SD-FULFILL FT1（造 COMPLETED 訂單）；SD-IDENTITY 熟客名單 API（**尚未撰寫 / 實作**，§2.2.1 只用業務名稱，R2 發布後才可執行） |
 | 類型 | 旅程（打真後端，§2.1–§2.11、§3）＋ 模組（mock，只有 §2.12 的 QM 列：正式站無法造出的錯誤回應與前端重試行為） |
@@ -300,6 +300,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，PRD-001 §9.3 X-6 / X-7） | 使用者 2026-12-20「核准 TS-005、TS-006」 |
 | 2026-12-20 | §5 #13~#15 已決，採建議預設值（狀態維持 In Review）：#13 §2.2.1 以 describe 靜態 `test.fixme` 擋到 R2 合併、不以 404 動態 skip（§2.2.1 說明改確定敘述）；#14 E5 `NOT_REQUIRED` 時 `answers=[]`，Q-95 斷言改 `answers=[]`，列入 SD-ORDER 下次修訂待辦；#15 SD-IDENTITY 熟客名單 API 路徑與欄位名待其核准後回填。步驟數不變（84） | 使用者 2026-12-20 決定 |
 | 2026-12-20 | 核准後修訂（熟客名單（保母登錄）），狀態 Approved → In Review：表頭對應 PRD / SD 補 PRD-006 2026-12-19、SD-ORDER 2026-12-20 修訂與 SD-IDENTITY 熟客名單 API；§1 新增帳號 `ownerListed`、`sitterList`，helper `addListed` / `removeListed`，cleanup 註明 R2 起含熟客名單項目；新增 §2.2.1 Q-94~Q-96（R2 發布後才可執行）：`SITTER_LISTED` 顯示「免填：熟客名單」、無 `sitter-order-eval-regular-badge`、移出名單後標籤不變；§2.12 新增 QM-07（mock `SITTER_LISTED`，R1 可先驗前端三值對映）、QM-08（未知值顯示「免填」並 `console.warn`）；§4 新增 AC-1.3-4 後端部分由 `EvaluationQueryIntegrationTest` 覆蓋；§5 新增 #13~#15。Q-06~Q-09（`NO_ACTIVE_QUESTIONS`「免填：保母無題目」、`REGULAR_OWNER`「免填：熟客」+ 熟客標記）內容不變。步驟 79 → 84 | PRD-001 §9.3 X-7；PRD-006 2026-12-19 核准後修訂（§4.2 步驟 1 / 3、BR-1~3、CQ-2 / CQ-10、AC-1.3 情境 4）；PRD-001 CQ-26；SD-ORDER 2026-12-20 核准（E5、§9.2、§8.5、§10.4、M34） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：QM-06 欄位錯誤文案定案 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC §2.9 |
