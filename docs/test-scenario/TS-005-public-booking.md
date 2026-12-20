@@ -3,10 +3,10 @@
 | 項目 | 內容 |
 |------|------|
 | 狀態 | Approved |
-| 對應 PRD | PRD-005（Approved 2026-11-22） |
-| 對應 SD | SD-ORDER（E1 `POST /api/orders`、E2、E3、E4、E5、E6、E10、E11、E14、E25、E31、C1；§6.5 錯誤碼；§9.1 `/booking/:sitterId` testid；§10.4 測試支援，含 `inspect`）；SD-FULFILL（FT1 `force-status`，只用來造熟客 / 月額度前置） |
+| 對應 PRD | PRD-005（Approved 2026-11-22；2026-12-19 核准後修訂再核准：熟客名單（保母登錄）§4.3、§4.4、BR-13、BR-20、BR-24、AC-3.1、AC-3.5、AC-3.7）；PRD-001（Approved 2026-12-19：§6.3 BR-22~30、§9.3 X-6，熟客名單的設定與上線閘門） |
+| 對應 SD | SD-ORDER（E1 `POST /api/orders`、E2、E3、E4、E5、E6、E8、E10、E11、E14、E25、E31、C1；§3.4 事前問卷與免填優先序；§6.5 錯誤碼；§8.5 R1 / R2 發布順序；§9.1 `/booking/:sitterId` testid；§9.2 預約頁 409 `QUESTIONNAIRE_CHANGED` 處理；§10.3 / §10.4 測試支援，含 `inspect`、熟客名單造資料）；SD-FULFILL（FT1 `force-status`，只用來造熟客 / 月額度前置）；SD-IDENTITY（熟客名單（保母登錄）新增 / 刪除 API，尚未撰寫，§2.4 依 PRD-001 §6.3 的業務名稱描述） |
 | 類型 | 旅程（打真後端）：門禁、權限、冪等、跨角色互動、狀態轉移都要真後端驗證；純畫面互動（AC-2.1、AC-2.4）同檔以真後端資料執行 |
-| 自動化路徑 | `frontend/e2e/journeys/public-booking-gating.spec.ts`（§2.1、§3 PB-E01~E04）；`frontend/e2e/journeys/public-booking-content.spec.ts`（§2.2、§3 PB-E05~E06）；`frontend/e2e/journeys/public-booking-submit.spec.ts`（§2.3） |
+| 自動化路徑 | `frontend/e2e/journeys/public-booking-gating.spec.ts`（§2.1、§3 PB-E01~E04）；`frontend/e2e/journeys/public-booking-content.spec.ts`（§2.2、§3 PB-E05~E06）；`frontend/e2e/journeys/public-booking-submit.spec.ts`（§2.3）；`frontend/e2e/journeys/public-booking-sitter-listed.spec.ts`（§2.4，SD-ORDER §8.5 R2 發布後才可執行） |
 | 自動化狀態 | ⬜ 未自動化 |
 
 > TS 只依 PRD 與 SD 撰寫，**不得參考程式碼**——照程式寫出的 TS 只會把 bug 驗證成規格。
@@ -27,6 +27,9 @@
 | `inspect` 查法 | `GET /api/internal/test-data/orders/{orderId}/inspect`（`X-Internal-Secret`，SD-ORDER §10.4）：`orderLogs[]`（`actionType`、`operatorRole`、`operatorUserId`、`payload`）、`notifications[]`（`type`、`recipientUserId`、`recipientRole`、`mandatory`、`emailStatus`）。下文「inspect」即指此端點；計數時排除 `TEST_TIME_SHIFTED` / `TEST_VISIT_FORCED` |
 | 站內通知文案查法 | 通知類型與 Email 投遞以 inspect 斷言；標題 / 連結文字由收件者以自己的 token 呼叫站內通知清單（SD-014 §4.1 `GET /api/notifications?role=…`；SD-NOTIFY 重建後以其契約為準）核對 |
 | 時間避開 | spec 開始時若 `serverTime` 換算 Asia/Taipei 在 23:50–00:10 之間則等待到 00:10 後再跑，避免 `D+n` 在執行中跨日 |
+| 「加入熟客名單」/「移出熟客名單」 | 一律以該保母自己的 token 呼叫 SD-IDENTITY 的熟客名單（保母登錄）API（SD-ORDER §10.4；PRD-001 §6.3）：加入 = 新增 API，body `targetEmail`（PRD-001 BR-14、BR-23），回 201（新項目）或 200（已在名單），保存回應的 `entryId`；移出 = 以 `entryId` 呼叫刪除 API，回 200。路徑與回應欄位由 SD-IDENTITY 定（尚未撰寫），e2e-author 依 SD-IDENTITY 對應。**不得**以 `sitter-setup`、DB 直寫或任何 internal 端點造名單（`sitter-setup` 不提供名單參數） |
+| R2 閘門 | §2.4 全部步驟在 SD-ORDER §8.5 的 R2（SD-IDENTITY 熟客名單正式實作）部署後才可執行。`public-booking-sitter-listed.spec.ts` 的 describe 以靜態 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')` 擋住，R2 合併時由 e2e-author 拿掉；**不得**以「名單 API 回 404 就 skip」動態判斷（與 TS-006 一致，見 §5-6） |
+| 「免填原因」查法 | 預約頁：E31（飼主 token）`questionnaire.required`、`questionnaire.exemptReason`、`questionnaire.questions`；訂單：飼主本人 E2 `questionnaireStatus`、`questionnaireExemptReason`（PRD-001 CQ-25 允許飼主本人看到 `SITTER_LISTED`），保母 E5 `questionnaire.exemptReason` 與 `questionnaire.answers`；送單當下的憑證：inspect `orderLogs` 中 `ORDER_CREATED` 的 payload `questionnaireExemptReason`（SD-ORDER §7.1） |
 
 ## 1. 前置資料
 
@@ -52,6 +55,17 @@
 | `S-q{n}` | SITTER | 同 `S-base`，`questions` = Q1（必填單選，選項「是」「否」，排序 1）、Q2（必填簡答，排序 2）、Q3（非必填詳答，排序 3）、Q4（停用簡答）；AC-3.5、AC-3.6 每個情境各用一位（`S-q1`~`S-q8`，情境 5 另有 `S-q5b`），互不干擾 | — |
 | `S-reg` | SITTER | 同 `S-q1` 題目組 | `owner-X` 的熟客（造法見 PB-85） |
 | `T-noq` | SITTER | 同 `S-base`，`questions` = 2 題皆停用 | — |
+| `T-add`、`T-add2` | SITTER | 同 `S-base`（`questions=[]`）；PB-96 / PB-98 執行中由保母以問卷管理新增題目 | 開頁時 `NO_ACTIVE_QUESTIONS` |
+| `S-L1` | SITTER | 同 `S-q1` 題目組，但 `tier=FREE`（AC-3.7 情境 1 的 FREE 保母） | 在 `owner-L1` 註冊**前**以 `Lst1-{runId}@E2E-Journey.TEST` 加入熟客名單（PB-99） |
+| `S-L2` | SITTER | 同 `S-q1` 題目組 | 熟客名單含 `owner-L2`，且 `owner-L2` 有 1 張 `COMPLETED` 訂單（PB-102） |
+| `T-L2` | SITTER | 同 `T-noq`（題目全部停用） | 熟客名單含 `owner-L2`、無 `COMPLETED` 訂單 |
+| `S-L3` | SITTER | 同 `S-q1` 題目組 | 名單先空，PB-106 加入、PB-108 移出 `owner-L3` |
+| `S-L4` | SITTER | 同 `S-base`（`tier=PRO`），`gatekeeper.globalBlacklist=[owner-L4]` | 全域黑名單與熟客名單都有 `owner-L4`（PB-109） |
+| `S-L5` | SITTER | 同 `S-q1` 題目組 | `owner-L5` 只有 1 張 `CANCELLED` 訂單，之後加入熟客名單（PB-111） |
+| `S-L6` | SITTER | 同 `S-q1` 題目組 | 熟客名單含 `owner-L6`；PB-113 執行中移出 |
+| `S-L7` | SITTER | 同 `S-base`，`questions` = Q3（非必填詳答，排序 1）、Q6（非必填簡答，排序 2），無必填題 | 熟客名單含 `owner-L7`；PB-115 執行中移出 |
+| `owner-L1` | OWNER | **在 PB-99 之後**才 `provision-account`，`email = lst1-{runId}@e2e-journey.test`（與加入名單時的大小寫不同）；`owner-setup` 1 隻貓 | 註冊前已被 `S-L1` 加入名單 |
+| `owner-L2`~`owner-L7` | OWNER | `owner-setup`：各 1 隻貓；email 為一般 `{代號}-{runId}@e2e-journey.test` | 各自只被對應保母操作名單，互不共用（AC-3.7「各情境資料獨立」） |
 | `S-same` | SITTER | 同 `S-base` | `D+4` 已有 3 張他人 `PENDING`、1 張他人 `CONFIRMED` |
 | `S-other` | SITTER | 同 `S-base`（提供「他人的方案」） | — |
 | `owner-O` | OWNER | `owner-setup`：`pets` = 貓 A、貓 B、狗 C、貓 D（`deleted=true`）；`favoriteSitterIds=[]`；`emailPreferences.ORDER_AFFAIR=開` | — |
@@ -66,7 +80,9 @@
 
 **造 `COMPLETED` 訂單（「結案鏈」）**：確認鏈 → 對每個行程 FT1 `force-status`（`status=IN_PROGRESS`）→ FT1（`status=DONE`、`careLogSubmitted=true`）→ 飼主 E25 `POST /api/orders/{id}/complete` → E2 `status=COMPLETED`。
 
-清除：`cleanup-e2e-journeys`（SD-ORDER §10.4 擴充後涵蓋訂單、行程、payment、submission 與 GCS 憑證）；新資料型態是否清得掉見 §5-7。
+**熟客名單前置**：一律依 §0「加入熟客名單」以保母 token 呼叫 SD-IDENTITY API 建立（SD-ORDER §10.4），只能在 R2 部署後執行。除 §2.4 列出的保母外，本 TS 其他保母都不呼叫名單 API；R2 前名單 API 不存在（404），因此 AC-3.1、AC-3.5 情境 1、3 的 Given「不在熟客名單」在 R1 / R2 都成立。
+
+清除：`cleanup-e2e-journeys`（SD-ORDER §10.4 擴充後涵蓋訂單、行程、payment、submission 與 GCS 憑證；R2 起 SD-IDENTITY 清除方法含測試保母的熟客名單項目，SD-ORDER §8.5）；新資料型態是否清得掉見 §5-7。
 
 ## 2. 測試步驟
 
@@ -141,7 +157,7 @@
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| PB-56 | AC-3.1 | owner-O | 開啟 `/booking/{S-base}`（無題目）；群組 0 = P1、`D+4`~`D+6`、每日 2 次，勾 A、B（取消 C）；群組 1 = P2、`D+8`、`D+11`、每日 1 次，只勾 C；點 `public-booking-btn-submit` | 不出現 `public-booking-question-*`；導向 `/owner/orders/{orderId}`（評估中） | 頁面發出的 E1 恰 1 次，body `expectedAmount=4600`、不含 `ownerId`；回應 201：`orderId` 有值、`status=PENDING`、`baseAmount=4600`、`reviewExpiresAt` 有值、`questionnaireStatus=NOT_REQUIRED` | 截圖 + API JSON |
+| PB-56 | AC-3.1 | owner-O | Given：owner-O 與 `S-base` 無 `COMPLETED` 訂單、不在 `S-base` 的熟客名單（`S-base` 從未呼叫名單 API，§1「熟客名單前置」）。開啟 `/booking/{S-base}`（無題目）；群組 0 = P1、`D+4`~`D+6`、每日 2 次，勾 A、B（取消 C）；群組 1 = P2、`D+8`、`D+11`、每日 1 次，只勾 C；點 `public-booking-btn-submit` | 不出現 `public-booking-question-*`；導向 `/owner/orders/{orderId}`（評估中） | 頁面發出的 E1 恰 1 次，body `expectedAmount=4600`、不含 `ownerId`；回應 201：`orderId` 有值、`status=PENDING`、`baseAmount=4600`、`reviewExpiresAt` 有值、`questionnaireStatus=NOT_REQUIRED` | 截圖 + API JSON |
 | PB-57 | AC-3.1 | owner-O | 呼叫 E2 `GET /api/orders/{orderId}` | — | `questionnaireExemptReason=NO_ACTIVE_QUESTIONS`；`groups` 長度 2：群組 P1 `dailyCount=2`、`pets`={A, B}，群組 P2 `dailyCount=1`、`pets`={C}；`visits` 長度 8 且全為 `PENDING`：`D+4`、`D+5`、`D+6` 各 2 個，`D+8`、`D+11` 各 1 個；inspect `orderLogs` 恰 1 筆 `ORDER_CREATED`、`operatorRole=OWNER`、`operatorUserId` = owner-O、payload `baseAmount=4600`、`groupCount=2`、`visitCount=8`、`questionnaireStatus=NOT_REQUIRED`、`questionnaireExemptReason=NO_ACTIVE_QUESTIONS`；inspect `fulfill.visits` 8 筆皆 `PENDING` | API JSON |
 | PB-58 | AC-3.2-情境 1 | owner-O | 選 P1、首日 `D+4`，進入送出前確認區 | `public-booking-review-expires-at` =「保母需於 {D+4 以 YYYY/MM/DD 表示} 00:00 前回覆，逾時將自動取消」；不出現 `public-booking-urgent-hint` | — | 截圖 |
 | PB-59 | AC-3.2-情境 1 | owner-O | 送出 | — | 201、`reviewExpiresAt` = `D+3` 的 `16:00:00Z`（= `D+4` 00:00 Asia/Taipei）；E2 `reviewExpiresAt` 相同 | API JSON |
@@ -155,10 +171,10 @@
 | PB-67 | AC-3.4-情境 1、EX-11 | owner-O | 以 key K 標準請求對 `S-base` 送單得 `orderId=A`；以 K 與完全相同 body 重送 | — | 第二次 201，body 與第一次完全相同（`orderId=A`）；owner-O E3 `tab=EVALUATING` `totalElements` 只增加 1；訂單 A 的 inspect：`orderLogs` 中 `ORDER_CREATED` 仍恰 1 筆、`notifications` 中 `type=NEW_BOOKING_REQUEST` 仍恰 1 則 | API JSON |
 | PB-68 | AC-3.4-情境 2、EX-12 | owner-O | 承 PB-67，以 K 送三個變體：(a) 日期改 `D+5`；(b) `petIds` 改 B；(c) body 其他不變、另加 `answers=[{questionId: S-q1 的 Q1, value: "是"}]`（request hash 含問卷答案，BR-15） | — | 三次皆 422 `IDEMPOTENCY_KEY_REUSED`；訂單數不變 | API JSON |
 | PB-69 | AC-3.4-情境 4、EX-14 | owner-O | 不帶 `Idempotency-Key` 以標準請求打 E1 | — | 400 `VALIDATION_FAILED`、`payload.field=Idempotency-Key`；無新訂單 | API JSON |
-| PB-70 | AC-3.5 | owner-O | 開啟 `/booking/{S-q1}`，選 P1、`D+4` | 依序出現 `public-booking-question-{Q1}`、`-{Q2}`、`-{Q3}`，無 `-{Q4}`；Q1、Q2 標「必填」；Q1、Q2 未答時 `public-booking-btn-submit` disabled | E31（owner-O token）→ `questionnaire.required=true`、`questions` 依 `sortOrder` 為 Q1、Q2、Q3 | 截圖 + API JSON |
-| PB-71 | AC-3.5 | owner-O | Q1 選「是」、Q2 填「每天餵兩次」、Q3 留空，送出 | 導向訂單詳情 | 201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位 | 截圖 + API JSON |
-| PB-72 | AC-3.5 | S-q1 | 呼叫 E5 `GET /api/orders/{orderId}/evaluation` | — | `questionnaire.answers` 長度 3：Q1（`questionText` = 原題目文字、`questionType` = 單選、`answer`「是」）、Q2（簡答、「每天餵兩次」）、Q3（詳答、空答案） | API JSON |
-| PB-73 | AC-3.5 | S-q1 | 保母以問卷管理（PRD-004）修改 Q1 題目文字、停用 Q2；再呼叫 E5 | — | `answers` 與 PB-72 完全相同（題目文字仍為送出時版本，Q2 仍在） | API JSON |
+| PB-70 | AC-3.5-情境 1 | owner-O | Given：owner-O 與 `S-q1` 無 `COMPLETED` 訂單、不在 `S-q1` 的熟客名單（`S-q1` 從未呼叫名單 API）。開啟 `/booking/{S-q1}`，選 P1、`D+4` | 依序出現 `public-booking-question-{Q1}`、`-{Q2}`、`-{Q3}`，無 `-{Q4}`；Q1、Q2 標「必填」；Q1、Q2 未答時 `public-booking-btn-submit` disabled | E31（owner-O token）→ `questionnaire.required=true`、`questions` 依 `sortOrder` 為 Q1、Q2、Q3 | 截圖 + API JSON |
+| PB-71 | AC-3.5-情境 1 | owner-O | Q1 選「是」、Q2 填「每天餵兩次」、Q3 留空，送出 | 導向訂單詳情 | 201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位 | 截圖 + API JSON |
+| PB-72 | AC-3.5-情境 1 | S-q1 | 呼叫 E5 `GET /api/orders/{orderId}/evaluation` | — | `questionnaire.answers` 長度 3：Q1（`questionText` = 原題目文字、`questionType` = 單選、`answer`「是」）、Q2（簡答、「每天餵兩次」）、Q3（詳答、空答案） | API JSON |
+| PB-73 | AC-3.5-情境 1 | S-q1 | 保母以問卷管理（PRD-004）修改 Q1 題目文字、停用 Q2；再呼叫 E5 | — | `answers` 與 PB-72 完全相同（題目文字仍為送出時版本，Q2 仍在） | API JSON |
 | PB-74 | AC-3.6-情境 1、EX-25 | owner-O | 對 `S-q2` 打 E1，`answers` 只含 Q1「是」 | — | 409 `QUESTIONNAIRE_CHANGED`；`payload.questions[].questionId` = {Q1, Q2, Q3}，每題含 `text`、`type`、`options`、`required`、`sortOrder`；無新訂單 | API JSON |
 | PB-75 | AC-3.6-情境 2、EX-25 | owner-O | 對 `S-q2` 打 E1，Q1「是」、Q2 =「   」（只有空白） | — | 409 `QUESTIONNAIRE_CHANGED`；無新訂單 | API JSON |
 | PB-76 | AC-3.6-情境 3、EX-25 | owner-O | 開啟 `/booking/{S-q3}` 填 Q1「是」、Q2「每天餵兩次」、Q3「備註」；保母以問卷管理新增必填簡答 Q5；owner-O 送出 | 顯示「保母的問卷已更新，請確認後再送出」；問卷重新載入出現 `public-booking-question-{Q5}`，Q1–Q3 已填答案保留 | E1 409 `QUESTIONNAIRE_CHANGED`、`payload.questions` 含 Q5 | 截圖 + API JSON |
@@ -170,21 +186,48 @@
 | PB-82 | AC-3.6-情境 7、EX-26 | owner-O | 對 `S-q7` 打 E1，Q2 = 前後各 2 個空白 + 201 個中文字 | — | 400 `VALIDATION_FAILED`、`payload.questionId=Q2`；無新訂單 | API JSON |
 | PB-83 | AC-3.6-情境 7 | owner-O | 同上，Q2 = 前後各 2 個空白 + 200 個中文字（新 key） | — | 201 | API JSON |
 | PB-84 | AC-3.6-情境 8、EX-14 | owner-O | 對 `S-q8` 打 E1，`answers` 中 Q1 出現兩次（「是」「是」） | — | 400 `VALIDATION_FAILED`、`payload.questionId=Q1`；無新訂單 | API JSON |
-| PB-85 | AC-3.7-情境 1 前置 | owner-X、S-reg | `owner-X` 對 `S-reg` 走結案鏈（建單時需作答 Q1、Q2） | — | 該訂單 E2 `status=COMPLETED` | API JSON |
-| PB-86 | AC-3.7-情境 1 | owner-X | 開啟 `/booking/{S-reg}`，選 P1、`D+4` | 不出現 `public-booking-question-*` | E31 → `questionnaire.required=false`、`questionnaire.exemptReason=REGULAR_OWNER` | 截圖 + API JSON |
-| PB-87 | AC-3.7-情境 1 | owner-X | 標準請求打 E1，額外帶 `answers`（Q1「是」、Q2「x」） | — | 201、`questionnaireStatus=NOT_REQUIRED`；E2 `questionnaireExemptReason=REGULAR_OWNER`；`S-reg` 的 E5 `questionnaire.answers` 為空陣列（帶來的答案不存） | API JSON |
-| PB-88 | AC-3.7-情境 2 | owner-Y | 開啟 `/booking/{T-noq}` 並以標準請求送單 | 不出現問卷 | 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=NO_ACTIVE_QUESTIONS` | 截圖 + API JSON |
-| PB-89 | AC-3.7-情境 3 | owner-X | 前置：`owner-X` 對 `T-noq` 走結案鏈；再以標準請求對 `T-noq` 送單 | — | 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=REGULAR_OWNER` | API JSON |
-| PB-90 | AC-3.7-情境 4 | owner-Z | 前置：`owner-Z` 對 `S-reg` 建單後以 E8 撤回（`expectedStatus=PENDING`），E2 `status=CANCELLED`；`owner-Z` 開啟 `/booking/{S-reg}` | 出現 Q1、Q2、Q3 問卷 | — | 截圖 |
-| PB-91 | AC-3.7-情境 4 | owner-Z | 作答 Q1、Q2 後送出 | 導向訂單詳情 | 201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位 | 截圖 + API JSON |
+| PB-85 | AC-3.5-情境 2 前置 | owner-X、S-reg | `owner-X` 對 `S-reg` 走結案鏈（建單時需作答 Q1、Q2） | — | 該訂單 E2 `status=COMPLETED` | API JSON |
+| PB-86 | AC-3.5-情境 2 | owner-X | 開啟 `/booking/{S-reg}`，選 P1、`D+4` | 不出現 `public-booking-question-*` | E31 → `questionnaire.required=false`、`questionnaire.exemptReason=REGULAR_OWNER`、`questionnaire.questions=[]` | 截圖 + API JSON |
+| PB-87 | AC-3.5-情境 2 | owner-X | 標準請求打 E1，額外帶 `answers`（Q1「是」、Q2「x」） | — | 201、`questionnaireStatus=NOT_REQUIRED`；E2 `questionnaireExemptReason=REGULAR_OWNER`；`S-reg` 的 E5 `questionnaire.answers` 為空陣列（帶來的答案不存） | API JSON |
+| PB-88 | AC-3.5-情境 3 | owner-Y | Given：owner-Y 與 `T-noq` 無 `COMPLETED` 訂單、不在 `T-noq` 的熟客名單（`T-noq` 從未呼叫名單 API）。開啟 `/booking/{T-noq}` 並以標準請求送單 | 不出現問卷 | E31 `exemptReason=NO_ACTIVE_QUESTIONS`；E1 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=NO_ACTIVE_QUESTIONS` | 截圖 + API JSON |
+| PB-89 | AC-3.5-情境 4 | owner-X | 前置：`owner-X` 對 `T-noq` 走結案鏈；再以標準請求對 `T-noq` 送單 | — | 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=REGULAR_OWNER`（熟客且無啟用題目） | API JSON |
+| PB-90 | AC-3.5-情境 1、BR-13（只有 `CANCELLED` 訂單不算熟客；AC-3.7-情境 5 的對照組） | owner-Z | 前置：`owner-Z` 對 `S-reg` 建單後以 E8 撤回（`expectedStatus=PENDING`），E2 `status=CANCELLED`；owner-Z 不在 `S-reg` 的熟客名單；`owner-Z` 開啟 `/booking/{S-reg}` | 出現 Q1、Q2、Q3 問卷 | E31 `questionnaire.required=true`、`exemptReason` 欄位不存在 | 截圖 + API JSON |
+| PB-91 | AC-3.5-情境 1、BR-13 | owner-Z | 作答 Q1、Q2 後送出 | 導向訂單詳情 | 201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位 | 截圖 + API JSON |
 | PB-92 | AC-3.8-情境 1、BR-14 | owner-O、S-base | 確認 `GET /api/owner/favorites`（SD-019）不含 `S-base`；`S-base` 的 `emailPreferences.ORDER_AFFAIR=開`（`sitter-setup`）；以 UI 送單 | 導向訂單詳情 | 201；owner-O 我的最愛含 `S-base`；inspect `notifications` 恰 1 則：`type=NEW_BOOKING_REQUEST`、`recipientUserId=S-base`、`recipientRole=SITTER`、`mandatory=false`、`emailStatus` 為已排入投遞（非「不寄送」）；`S-base` 站內通知清單該則標題「新預約申請」、`linkUrl=/sitter/orders/{orderId}`；`S-base` 無任何「被收藏」類通知 | 截圖 + API JSON |
 | PB-93 | AC-3.8-情境 2 | owner-X、S-base | 重呼叫 `sitter-setup` 改 `emailPreferences.ORDER_AFFAIR=關`，owner-X 標準請求送單 | — | 201；inspect `notifications` 恰 1 則 `NEW_BOOKING_REQUEST`（收件者 `S-base`），`emailStatus` 為不寄送（無 Email 投遞）。步驟結束改回開 | API JSON |
 | PB-94 | AC-3.8-情境 3、EX-18 | owner-O | 承 PB-92，再對 `S-base` 送第二張單 | — | 201；owner-O 我的最愛中 `S-base` 仍只出現 1 次 | API JSON |
 | PB-95 | AC-3.8-情境 4、EX-18 | owner-F | `owner-F` 我的最愛已 50 位（`favoriteFillerCount=50`）且不含 `S-base`，以 UI 對 `S-base` 送單 | 導向訂單詳情，無任何「清單已滿」提示 | 201；我的最愛仍 50 位、不含 `S-base` | 截圖 + API JSON |
+| PB-96 | AC-3.6-情境 3、EX-25（開頁時無題目，SD-ORDER §9.2） | owner-O、T-add | 開啟 `/booking/{T-add}`，選 P1、`D+4`（此時不出現問卷）；`T-add` 以問卷管理（PRD-004，§5-1）新增 1 題啟用中的**必填**簡答 Qn；owner-O 點 `public-booking-btn-submit` | 開頁時無 `public-booking-question-*`；送出後顯示「保母的問卷已更新，請確認後再送出」，出現 `public-booking-question-{Qn}` 且標「必填」；Qn 未答時 `public-booking-btn-submit` disabled；停留 3 秒內頁面不再自動送出 | 開頁時 E31 `questionnaire.required=false`、`exemptReason=NO_ACTIVE_QUESTIONS`；頁面發出的 E1 恰 1 次、body 無 `answers`（或為空陣列）→ 409 `QUESTIONNAIRE_CHANGED`、`payload.questions` = [Qn]（`required=true`）；無新訂單 | 截圖 + API JSON |
+| PB-97 | AC-3.6-情境 3、EX-25 | owner-O | 承 PB-96，Qn 填「每天餵兩次」後點送出 | 導向 `/owner/orders/{orderId}` | 頁面第 2 次 E1：body `answers` 含 Qn「每天餵兩次」，`Idempotency-Key` 與第 1 次不同；201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位；`T-add` 的 E5 `questionnaire.answers` 長度 1（Qn、簡答、「每天餵兩次」） | 截圖 + API JSON |
+| PB-98 | BR-24、EX-25 反例（SD-ORDER §3.4 Q1：新增的題目全非必填屬預期行為） | owner-O、T-add2 | 開啟 `/booking/{T-add2}`，選 P1、`D+4`；`T-add2` 以問卷管理新增 1 題啟用中的**非必填**簡答 Qo；owner-O 點送出 | 不出現「保母的問卷已更新」；直接導向訂單詳情 | 頁面發出的 E1 恰 1 次、無 `answers` → 201（不回 409）、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason` 欄位；`T-add2` 的 E5 `answers` 長度 1：Qo、空答案 | 截圖 + API JSON |
+
+### 2.4 子模組 3：熟客名單（保母登錄）免填（`public-booking-sitter-listed.spec.ts`；SD-ORDER §8.5 R2 發布後才可執行）
+
+> 前置與閘門見 §0「加入熟客名單」「R2 閘門」、§1「熟客名單前置」。AC-3.7 各情境的資料彼此獨立（PRD-005 AC-3.7 開頭），每個情境用自己的保母與飼主，不沿用前一情境的名單或訂單。舊 `NO_QUESTIONNAIRE` 規則遷移不在本節（§4）。
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| PB-99 | AC-3.7-情境 1 前置 | S-L1 | 確認 `lst1-{runId}@e2e-journey.test` 尚未註冊（此時不 provision `owner-L1`）；`S-L1`（FREE）以 `targetEmail = Lst1-{runId}@E2E-Journey.TEST` 加入熟客名單 | — | 201（Email 未註冊仍 201，PRD-001 BR-14）；回應項目 Email = `lst1-{runId}@e2e-journey.test`；保存 `entryId` | API JSON |
+| PB-100 | AC-3.7-情境 1 | owner-L1 | `provision-account`（`roles=[OWNER]`、`email = lst1-{runId}@e2e-journey.test`）＋ `owner-setup` 1 隻貓，走真實登入；開啟 `/booking/{S-L1}`，選 P1、`D+4` | 不出現 `public-booking-question-*` | E31（owner-L1 token）→ `bookability=BOOKABLE`、`questionnaire.required=false`、`questionnaire.exemptReason=SITTER_LISTED`、`questionnaire.questions=[]` | 截圖 + API JSON |
+| PB-101 | AC-3.7-情境 1 | owner-L1、S-L1 | owner-L1 以標準請求打 E1，額外帶 `answers`（Q1「是」、Q2「x」） | — | 201、`questionnaireStatus=NOT_REQUIRED`；owner-L1 的 E2 `questionnaireStatus=NOT_REQUIRED`、`questionnaireExemptReason=SITTER_LISTED`，E2 回應不含 `targetEmail`、`entryId` 或任何名單資訊；`S-L1` 的 E5 `questionnaire.exemptReason=SITTER_LISTED`、`answers` 為空陣列（帶來的答案不存）；inspect `ORDER_CREATED` 恰 1 筆、payload `questionnaireStatus=NOT_REQUIRED`、`questionnaireExemptReason=SITTER_LISTED` | API JSON |
+| PB-102 | AC-3.7-情境 2 前置 | S-L2、owner-L2 | `S-L2` 把 `owner-L2` 的 Email 加入熟客名單（201）；`owner-L2` 對 `S-L2` 走結案鏈（建單時已在名單，不帶 `answers`） | — | 結案鏈第一次 E1 → 201、`questionnaireExemptReason=SITTER_LISTED`；該訂單 E2 `status=COMPLETED` | API JSON |
+| PB-103 | AC-3.7-情境 2 | owner-L2 | 開啟 `/booking/{S-L2}`，選 P1、`D+4`；再以標準請求打 E1 | 不出現 `public-booking-question-*` | E31 `exemptReason=REGULAR_OWNER`（不是 `SITTER_LISTED`）；E1 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=REGULAR_OWNER`；inspect `ORDER_CREATED` payload `questionnaireExemptReason=REGULAR_OWNER` | 截圖 + API JSON |
+| PB-104 | AC-3.7-情境 2 | T-L2、owner-L2 | 確認 `owner-L2` 與 `T-L2` 無任何訂單；`T-L2`（題目全部停用）把 `owner-L2` 加入熟客名單；owner-L2 開啟 `/booking/{T-L2}` 並以標準請求送單 | 不出現問卷 | E31 `exemptReason=SITTER_LISTED`（不是 `NO_ACTIVE_QUESTIONS`）；E1 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=SITTER_LISTED` | 截圖 + API JSON |
+| PB-105 | AC-3.7-情境 3 | owner-L3 | Given：owner-L3 與 `S-L3` 無訂單、不在名單。開啟 `/booking/{S-L3}`，選 P1、`D+4`，Q1「是」、Q2「每天餵兩次」、Q3 留空，送出得訂單 A | 出現 Q1、Q2、Q3；導向訂單詳情 | 201、`COMPLETED`；A 的 E2 無 `questionnaireExemptReason`；`S-L3` 的 E5（A）`answers` 長度 3，保存為 Ans-A | 截圖 + API JSON |
+| PB-106 | AC-3.7-情境 3 | S-L3、owner-L3 | `S-L3` 把 `owner-L3` 加入熟客名單（保存 `entryId`）；重查訂單 A | — | A 的 E2 仍 `status=PENDING`、`questionnaireStatus=COMPLETED`、無 `questionnaireExemptReason`；E5（A）`answers` 與 Ans-A 完全相同；A 的 inspect `ORDER_CREATED` 仍 1 筆且 payload 不變 | API JSON |
+| PB-107 | AC-3.7-情境 3 | owner-L3 | 開啟 `/booking/{S-L3}`，選 P1、`D+5`，送出得訂單 B | 不出現問卷；導向訂單詳情 | E31 `exemptReason=SITTER_LISTED`；E1 201；B 的 E2 `NOT_REQUIRED`、`questionnaireExemptReason=SITTER_LISTED` | 截圖 + API JSON |
+| PB-108 | AC-3.7-情境 3 | S-L3、owner-L3 | `S-L3` 以 `entryId` 把 `owner-L3` 移出熟客名單；owner-L3 重新開啟 `/booking/{S-L3}`，選 P1、`D+6`，作答 Q1「是」、Q2「每天餵兩次」後送出得訂單 C（owner-L3 對 `S-L3` 此時 3 張 `PENDING`，未超過 BR-26） | 出現 Q1、Q2、Q3 且 Q1、Q2 標「必填」；導向訂單詳情 | 移出 200；E31 `required=true`、`exemptReason` 欄位不存在；C 201、E2 `COMPLETED`、無 `questionnaireExemptReason`；A、B 的 E2 問卷欄位與 PB-106、PB-107 相同（B 仍 `SITTER_LISTED`） | 截圖 + API JSON |
+| PB-109 | AC-3.7-情境 4、EX-5 | S-L4、owner-L4 | `S-L4`（PRO，全域黑名單 = owner-L4）把 `owner-L4` 加入熟客名單；owner-L4 開啟 `/booking/{S-L4}` | 加入回 201（不回 409，PRD-001 BR-25）；`public-booking-unavailable-message` =「保母目前不開放預約」；`public-booking-plan-card-*` 數量 0；不出現問卷 | E31（owner-L4 token）→ `bookability=UNAVAILABLE`、`plans=[]` | 截圖 + API JSON |
+| PB-110 | AC-3.7-情境 4、EX-5 | owner-L4 | 標準請求打 E1（`sitterId=S-L4`，不帶 `answers`） | — | 403 `SITTER_NOT_BOOKABLE`、`payload.reason=UNAVAILABLE`（門禁先於問卷判斷，SD-ORDER §3.4）；owner-L4 的 E3 `tab=EVALUATING` 與 `S-L4` 的 E4 `tab=EVALUATING` `totalElements` 不變 | API JSON |
+| PB-111 | AC-3.7-情境 5 前置 | owner-L5、S-L5 | owner-L5 對 `S-L5` 以標準請求（作答 Q1、Q2）建單，再以 E8 撤回（`expectedStatus=PENDING`）；`S-L5` 把 `owner-L5` 加入熟客名單 | — | 撤回後 E2 `status=CANCELLED`；owner-L5 與 `S-L5` 無其他訂單；加入 201 | API JSON |
+| PB-112 | AC-3.7-情境 5 | owner-L5 | 開啟 `/booking/{S-L5}`，選 P1、`D+4`，不作答直接送出 | 不出現 `public-booking-question-*`；導向訂單詳情 | E31 `exemptReason=SITTER_LISTED`；E1 201、`NOT_REQUIRED`；E2 `questionnaireExemptReason=SITTER_LISTED`（不是 `REGULAR_OWNER`）；inspect `ORDER_CREATED` payload `questionnaireExemptReason=SITTER_LISTED` | 截圖 + API JSON |
+| PB-113 | AC-3.7-情境 3、EX-25（開頁時在名單、送單前被移出，SD-ORDER §3.4、§9.2） | owner-L6、S-L6 | owner-L6 開啟 `/booking/{S-L6}`，選 P1、`D+4`（此時不出現問卷）；`S-L6` 以 `entryId` 把 owner-L6 移出熟客名單；owner-L6 點 `public-booking-btn-submit` | 開頁時無 `public-booking-question-*`；送出後顯示「保母的問卷已更新，請確認後再送出」，依序出現 `public-booking-question-{Q1}`、`-{Q2}`、`-{Q3}`（無 Q4），Q1、Q2 標「必填」；Q1、Q2 未答時 `public-booking-btn-submit` disabled；停留 3 秒內頁面不再自動送出 | 開頁時 E31 `required=false`、`exemptReason=SITTER_LISTED`；移出 200；頁面發出的 E1 恰 1 次、無 `answers` → 409 `QUESTIONNAIRE_CHANGED`、`payload.questions[].questionId` = {Q1, Q2, Q3}，Q1、Q2 `required=true`；無新訂單 | 截圖 + API JSON |
+| PB-114 | AC-3.7-情境 3、EX-25 | owner-L6、S-L6 | 承 PB-113，Q1 選「是」、Q2 填「每天餵兩次」、Q3 留空後點送出 | 導向 `/owner/orders/{orderId}` | 頁面第 2 次 E1：body `answers` 含 Q1、Q2，`Idempotency-Key` 與第 1 次不同；201、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason`；`S-L6` 的 E5 `answers` 長度 3（Q3 空答案）；inspect `ORDER_CREATED` payload `questionnaireStatus=COMPLETED`、`questionnaireExemptReason` 不存在或為 null | 截圖 + API JSON |
+| PB-115 | AC-3.7-情境 3、BR-24（SD-ORDER §3.4 Q1：題目全非必填時被移出 → 201、答案全空，屬預期行為） | owner-L7、S-L7 | owner-L7 開啟 `/booking/{S-L7}`，選 P1、`D+4`（不出現問卷）；`S-L7` 把 owner-L7 移出熟客名單；owner-L7 點送出 | 不出現「保母的問卷已更新」；直接導向訂單詳情 | 開頁時 E31 `exemptReason=SITTER_LISTED`；頁面發出的 E1 恰 1 次、無 `answers` → 201（不回 409）、`questionnaireStatus=COMPLETED`；E2 無 `questionnaireExemptReason`；`S-L7` 的 E5 `answers` 長度 2（Q3、Q6 皆空答案） | 截圖 + API JSON |
 
 ## 3. 權限與例外
 
-> 已併入 §2 的 EX：EX-1（PB-03）、EX-2（PB-31~33）、EX-3（PB-28~30）、EX-4（PB-04~06）、EX-5（PB-07~09、PB-15~16）、EX-6（PB-19~22）、EX-7（PB-25~26）、EX-8（PB-12、PB-53~55）、EX-9（PB-38、PB-40、PB-43）、EX-10（PB-61、PB-63）、EX-11（PB-67）、EX-12（PB-68）、EX-17（PB-52）、EX-18（PB-94~95）、EX-25（PB-74~80）、EX-26（PB-82）、EX-27（PB-49、PB-E06）、EX-28（PB-78）、EX-29（PB-64~65）。
+> 已併入 §2 的 EX：EX-1（PB-03）、EX-2（PB-31~33）、EX-3（PB-28~30）、EX-4（PB-04~06）、EX-5（PB-07~09、PB-15~16、PB-109~110）、EX-6（PB-19~22）、EX-7（PB-25~26）、EX-8（PB-12、PB-53~55）、EX-9（PB-38、PB-40、PB-43）、EX-10（PB-61、PB-63）、EX-11（PB-67）、EX-12（PB-68）、EX-17（PB-52）、EX-18（PB-94~95）、EX-25（PB-74~80、PB-96~97、PB-113~114；反例 PB-98、PB-115）、EX-26（PB-82）、EX-27（PB-49、PB-E06）、EX-28（PB-78）、EX-29（PB-64~65）。
 
 | 步驟 | EX / AC | 操作 | 預期 |
 |------|---------|------|------|
@@ -214,7 +257,11 @@
 | AC-2.2-情境 1 的 UTC / Asia/Taipei 錯開時刻（00:30 台北 = 前一日 UTC） | 需控時間；E2E 以相對日期驗上下限（PB-37~41） | `BookingIntegrationTest` |
 | AC-3.2-情境 2（首日 = 明天、送單 23:00 的緊急單）與情境 1、3 的固定時刻 | 需控時間；E2E 以「首日 = `D+4`」與「首日 = 今天」驗兩種公式（PB-58~60） | `BookingIntegrationTest`（注入 `Clock`） |
 | AC-3.4-情境 3、EX-13（同 key 第一次仍在處理 → 409 `IDEMPOTENCY_IN_PROGRESS`；前端自動重試） | 正式站無法穩定製造處理中視窗 | `BookingIdempotencyIntegrationTest`（SD-ORDER §10.2 全部） |
-| AC-3.7-情境 4 的「舊門禁 `NO_QUESTIONNAIRE` 規則無效」 | `sitter-setup` 的 `gatekeeper` 只能造黑 / 白名單，造不出舊規則資料；E2E 只驗「只有 `CANCELLED` 訂單不算熟客」（PB-90~91） | `BookingQuestionnaireIntegrationTest` |
+| AC-3.7 末段：舊 `NO_QUESTIONNAIRE` 規則遷移成熟客名單（PRD-001 BR-29） | 一次性資料遷移，E2E 造不出遷移前資料（`sitter-setup` 的 `gatekeeper` 只能造黑 / 白名單）；PRD-005 AC-3.7 明定不在本條驗收 | SD-IDENTITY 遷移整合測試（PRD-001 BR-29 必測案例）；門禁 API 拒絕 `ruleType=NO_QUESTIONNAIRE` 屬 PRD-001 AC-2.6（TS-001） |
+| R2 生效前不得提前免填（`TransitionalRegularListQuery` 恆 false，即使 `gatekeeper_rules` 有 `NO_QUESTIONNAIRE` 列仍需填；PRD-001 BR-30） | 正式站造不出舊規則資料，且 R2 部署後過渡類別已刪除，E2E 只能在 R1 期間跑一次、無法重跑 | `BookingQuestionnaireIntegrationTest`（SD-ORDER §10.3 案例 7） |
+| 門禁過渡：`target_user_id` 為 NULL 的黑 / 白名單列（模擬 R2 的 Email-only 規則）不影響預約——匿名與登入飼主仍 `BOOKABLE`、方案不被過濾、白名單模式不啟用（SD-ORDER §8.5、M34） | 只在「R1 程式 + R2 資料」的滾動切換或退回期間出現；`sitter-setup` 的 `gatekeeper` 以帳號 id 建列，造不出 NULL 列；R2 部署後若門禁已由 SD-IDENTITY 正式實作判斷，同一份資料的預期行為不同，E2E 結果依部署版本而變 | `BookingContextIntegrationTest`（SD-ORDER §10.3 第 2 輪 N3，原生 SQL 造 NULL 列） |
+| AC-3.7 名單異動與送單同時發生（交易 B 讀到哪個結果就算哪個，SD-ORDER §3.4） | 正式站無法穩定製造同時視窗；兩種結果皆符合規格 | 不需測試（SD-ORDER §3.4 明定不加鎖、不重試）；E2E 只驗開頁與送單之間的循序異動（PB-113~115） |
+| 預約頁 409 `QUESTIONNAIRE_CHANGED` 前端處理的元件層邊界（E31 回 `required=false` 時仍依 payload 渲染、不自動重送） | E2E 已以真後端驗主要路徑（PB-96~97、PB-113~114），元件層 mock 案例由前端測試承擔 | `PublicBookingPage.test.tsx`（SD-ORDER §10.3 前端元件測試 (1)~(3)） |
 | AC-3.8-情境 5、EX-16（Resend 回 5xx，投遞紀錄待重試） | 正式站無法注入 Resend 故障；Resend 為測試模式只寄專案擁有者信箱 | `BookingSideEffectIntegrationTest`（Resend mock）；真實寄信內容手動驗證 |
 | BR-14「加入我的最愛失敗不回滾訂單」 | 正式站無法注入故障 | `BookingSideEffectIntegrationTest` |
 | BR-16「`order_logs`、通知 enqueue 與建單同一交易」 | 需注入交易失敗 | `OrderLogWriterTest`；SD-ORDER §10.1「交易失敗」 |
@@ -228,6 +275,12 @@
 2. **inspect `notifications[].emailStatus` 的值域**由 SD-NOTIFY 定義（SD-NOTIFY 尚未重建）；PB-92 / PB-93 以「已排入投遞」/「不寄送」描述，e2e-author 依 SD-NOTIFY 實際值對應。站內通知標題 / 連結仍用 SD-014 舊版清單 API 核對。
 3. **月額度步驟（PB-24~27）在月底最後一天 23:00 後執行可能跨月**：spec 依 E31 `serverTime` 判斷，在 Asia/Taipei 月底最後一天 23:00 後跳過該組並標 skip 原因。
 4. **PB-E03**：PRD-005 沒有直接定義 body 帶 `ownerId` 的行為；依 SD-ORDER §6.1「body 不收代表呼叫者的 `ownerId`」與 baseline §1.2「身分取自 token」驗證，屬安全迴歸。
+5. **熟客名單 API 契約（§2.4 全部）**——已決（使用者 2026-12-20）：採預設，新增回應含 `entryId` 與正規化後的 `targetEmail`（PRD-001 AC-3.1），刪除以 `entryId`、回 200。SD-IDENTITY 尚未撰寫，路徑與欄位名待 SD-IDENTITY 核准後由 e2e-author 回填；若實際欄位名不同，回頭修 PB-99 等步驟的斷言。
+6. **R2 閘門**——已決（使用者 2026-12-20，與 TS-006 #13 一致）：`public-booking-sitter-listed.spec.ts` 的 describe 以靜態 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')` 擋，R2 合併時由 e2e-author 拿掉；不用「名單 API 回 404 就 skip」動態判斷（避免 R2 後 API 異常時靜默 skip 掩蓋回歸）。fixme 期間 e2e-acceptance 視為「未驗收」。
+7. **熟客名單項目的清除**：R2 起由 SD-IDENTITY 清除方法刪除測試保母的熟客名單項目（SD-ORDER §8.5、§10.4）。PB-99 在 `owner-L1` 註冊前加入的項目只綁 Email，若 spec 在 PB-99 後中斷，該項目只能靠保母端清除；SD-IDENTITY 清除方法須以「保母為測試帳號」為範圍，而不是以目標 Email 是否有帳號為範圍。
+8. **PB-96、98、113、115 的題目新增與名單移出時序**——已決（使用者 2026-12-20，交 e2e-author 控制）：保母端改動須在飼主頁 E31 回應之後、按送出之前完成。spec 必須在飼主頁面已完成 E31 回應後才呼叫保母端 API，並在點送出前完成（等待保母端 API 回應），避免 E31 已讀到新狀態而變成一般需填流程。
+9. **PB-109 的全域黑名單**——已決（使用者 2026-12-20，採預設）：以 `sitter-setup` 的 `gatekeeper` 造（帳號 id）。若 SD-IDENTITY 在 R2 同時做 PRD-001 BR-31（門禁改存 Email），`sitter-setup` 的 `gatekeeper` 參數可能改為 Email 或停用；屆時改以 `S-L4` token 呼叫門禁 API 新增全域黑名單（`targetEmail` = owner-L4 的 Email），斷言不變。
+10. **PB-96~98 可在 R1 執行**（不依賴熟客名單），預約頁 409 處理屬 SD-ORDER R1 交付（§8.5、§9.2）；放在 `public-booking-submit.spec.ts`，不受 §2.4 的 R2 閘門影響。
 
 已解決（2026-11-22 SD-ORDER §10.4 修訂）：讀 `order_logs` / 通知 / Email 投遞狀態 → inspect；`sitter-setup` / `owner-setup` upsert 與以 `key` 回傳 id；雙角色帳號與 ADMIN 帳號 → `provision-account roles[]`；我的最愛造滿 50 位 → `favoriteFillerCount`；保母 Email 偏好 → `sitter-setup.emailPreferences`；cleanup 跨模組範圍 → §10.4「Cleanup 跨模組範圍」；日期基準 → E31 `serverTime`；金額上限提示文案 → PRD-005 EX-29 / §4.2 步驟 5 已回寫為 `$ 999,999` 格式（PB-64 照現行字面）。本 TS 不呼叫任何排程端點（結案鏈只用 FT1 與 E25）。
 
@@ -242,6 +295,9 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-20 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，PRD-001 §9.3 X-6 / X-7） | 使用者 2026-12-20「核准 TS-005、TS-006」 |
+| 2026-12-20 | §5 待釐清 5、6、8、9 標已決（狀態維持 In Review）：6 R2 閘門改為 describe 靜態 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')`，R2 合併時由 e2e-author 拿掉，不再以名單 API 404 動態 skip（§0「R2 閘門」同步改寫，不再需要列表 API）；5 名單 API 採預設（新增回應含 `entryId` 與正規化 `targetEmail`），待 SD-IDENTITY 核准後回填；9 PB-109 黑名單若 R2 同做 BR-31 改用 `S-L4` token 打門禁 API；8 時序交 e2e-author 控制（保母端改動在飼主頁 E31 回應後、按送出前） | 使用者 2026-12-20 決定（與 TS-006 #13 一致） |
+| 2026-12-20 | 核准後修訂：熟客名單（保母登錄）免填，依 PRD-001 §9.3 X-6。狀態 Approved → In Review。表頭補 PRD-001、SD-ORDER §3.4 / §8.5 / §9.2 / §10.3 / §10.4、SD-IDENTITY（未撰寫）與新 spec `public-booking-sitter-listed.spec.ts`；§0 新增「加入 / 移出熟客名單」（一律保母 token 打 SD-IDENTITY API）、「R2 閘門」、「免填原因」查法；§1 新增 `T-add`、`T-add2`、`S-L1`~`S-L7`、`T-L2`、`owner-L1`~`owner-L7` 與熟客名單前置說明。AC 重新對應：PB-56 補 Given「不在熟客名單」（AC-3.1）；PB-70~73 改標 AC-3.5-情境 1 並補 Given；PB-85~89 由舊 AC-3.7-情境 1~3 改對應 AC-3.5-情境 2~4（PB-86 補 `questions=[]`、PB-88 補 Given 與 E31 斷言）；PB-90~91 由舊 AC-3.7-情境 4 改為 AC-3.5-情境 1 / BR-13「只有 `CANCELLED` 不算熟客」並作 AC-3.7-情境 5 的對照組（PB-90 補 E31 斷言）。新增 PB-96~98（開頁時無題目、送單前保母新增必填 / 非必填題，SD-ORDER §9.2、§3.4 Q1，R1 可執行）；新增 §2.4 PB-99~115：AC-3.7 情境 1~5、開頁時在名單上送單前被移出（409 → 前端以 payload 渲染問卷、補答重送 201）、題目全非必填時被移出（201 答案全空）。§3 EX-5、EX-25 對應更新；§4 刪除舊「`NO_QUESTIONNAIRE` 規則無效」列，改列遷移（SD-IDENTITY 遷移整合測試）、R2 前不得提前免填、門禁 `target_user_id` 為 NULL 列（`BookingContextIntegrationTest`）、名單與送單同時異動、409 前端元件層；§5 新增 5~10 | PRD-001 §9.3 X-6；PRD-005 2026-12-19 核准後修訂；SD-ORDER 2026-12-20 核准 |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：PB-42 改為實際流程「先選方案 P1，日期選擇器只開放該方案可預約區間 `D+30`~`D+33`」，並以合法日期 `D+30` 完成選擇；PB-48 移除「關閉提示」動作（寵物類型不符提示無關閉鈕） | 使用者 2026-12-05 決定 |
 | 2026-11-22 | 依 commit 477c75d 的核准後修訂更新：`order_logs` / 通知 / Email 投遞斷言改用 inspect（PB-57、67、92、93），移出 §4；前置改用 `provision-account roles[]`（U、admin）、`sitter-setup` / `owner-setup` upsert 與 `key` 對應、`sitter-setup.emailPreferences`、`favoriteFillerCount`（PB-95）；日期基準改 E31 `serverTime`（§0、PB-01、PB-37）；畫面金額改 `$ 4,600` 格式；新增 PB-E15（401 先於冪等回放，PRD-005 已回寫）；PB-64 金額上限提示改照 PRD-005 現行字面 `$ 999,999`；§5 移除已解決項。狀態維持 Draft | SD-ORDER §10.4、E31 修訂；PRD-005 回寫 |
 | 2026-11-22 | 依 Approved 的 PRD-005（24 條 AC、29 條 EX）與 SD-ORDER 全文重寫：改用新範本；步驟前綴 `PB-`；旅程型三支 spec；`order_logs` / Email 投遞紀錄斷言列待測試支援；時間邊界交後端測試。狀態 Draft | 全面重建（PRD-005、SD-ORDER 於 2026-11-22 核准） |
