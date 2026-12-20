@@ -3,6 +3,7 @@ import type {
   Evaluation,
   OrderDetail,
   PaymentView,
+  QuestionnaireExemptReason,
   QuoteResponse,
   SubmissionItem
 } from '../src/api/orderApi';
@@ -35,7 +36,7 @@ import {
 
 /**
  * TS-006 保母訂單評估與報價（mock）。
- * - §2.12 QM-01~06：TS 指定的模組步驟（真後端造不出的回應）。
+ * - §2.12 QM-01~08：TS 指定的模組步驟（真後端造不出的回應）。
  * - 另以 mock 回應覆蓋 §2.1~§2.11 / §3 中「畫面依回應渲染」的步驟（Q-01、Q-02、Q-04~Q-06、Q-08、Q-10、Q-14、
  *   Q-20、Q-23、Q-25、Q-30、Q-33、Q-34、Q-40、Q-41、Q-43、Q-51、Q-71、Q-84、Q-90、Q-91、Q-E1、Q-E8）；
  *   狀態轉移、權限、冪等、併發、排程、inspect 斷言由 journey `order-evaluation-quote.spec.ts` 與後端 IT 負責。
@@ -1032,6 +1033,68 @@ test.describe('TS-006 §2.12 模組（mock）：真後端造不出的回應', ()
         await expect(quoteBtns(page).submit).toBeDisabled();
         expect(e6).toHaveLength(0);
         return { e6Requests: e6.length };
+      }
+    );
+  });
+
+  test('QM-07：exemptReason SITTER_LISTED → 「免填：熟客名單」、無熟客徽章、無問卷答案區', async ({
+    page
+  }) => {
+    await mockDemoSession(page, 'sitter');
+    await mockOrderApis(page, {
+      detail: pendingDetail({ questionnaireStatus: 'NOT_REQUIRED' }),
+      evaluation: evaluation({
+        isRegularOwner: false,
+        questionnaire: { status: 'NOT_REQUIRED', exemptReason: 'SITTER_LISTED', answers: [] }
+      })
+    });
+    await step(
+      'QM-07 開評估頁：免填標籤恰為「免填：熟客名單」，無熟客徽章、無問卷答案區',
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await expect(badge(page)).toHaveText('待評估');
+        await expect(page.getByTestId('sitter-order-eval-questionnaire-exempt-label')).toHaveText(
+          '免填：熟客名單'
+        );
+        await expect(page.getByTestId('sitter-order-eval-regular-badge')).toHaveCount(0);
+        await expect(page.getByTestId('sitter-order-eval-questionnaire-answers')).toHaveCount(0);
+      }
+    );
+  });
+
+  test('QM-08：exemptReason 未知值 → 只顯示「免填」並 console.warn', async ({ page }) => {
+    const warnings: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning') warnings.push(msg.text());
+    });
+    await mockDemoSession(page, 'sitter');
+    await mockOrderApis(page, {
+      detail: pendingDetail({ questionnaireStatus: 'NOT_REQUIRED' }),
+      evaluation: evaluation({
+        isRegularOwner: false,
+        questionnaire: {
+          status: 'NOT_REQUIRED',
+          // 刻意送出型別外的值，模擬後端新增前端未知的 enum
+          exemptReason: 'FOO_UNKNOWN' as unknown as QuestionnaireExemptReason,
+          answers: []
+        }
+      })
+    });
+    await step(
+      'QM-08 開評估頁：免填標籤恰為「免填」（非三值文案任一）、無熟客徽章、console 有 warning',
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await expect(badge(page)).toHaveText('待評估');
+        const label = page.getByTestId('sitter-order-eval-questionnaire-exempt-label');
+        await expect(label).toHaveText('免填');
+        for (const known of ['免填：熟客', '免填：熟客名單', '免填：保母無題目']) {
+          await expect(label).not.toHaveText(known);
+        }
+        await expect(page.getByTestId('sitter-order-eval-regular-badge')).toHaveCount(0);
+        await expect.poll(() => warnings.length).toBeGreaterThanOrEqual(1);
+        return { consoleWarnings: warnings };
       }
     );
   });
