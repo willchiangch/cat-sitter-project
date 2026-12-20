@@ -313,7 +313,8 @@ class KycMigrationIntegrationTest extends TrustIntegrationTestBase {
 
             db.migrate(null);
 
-            assertThat(j.queryForList("SELECT version FROM flyway_schema_history WHERE version LIKE '202612%' AND success ORDER BY installed_rank",
+            // 只驗本鏈（至 V20261212_40）；之後的遷移（例 SD-ORDER V20261220_10）不在本測試範圍
+            assertThat(j.queryForList("SELECT version FROM flyway_schema_history WHERE version LIKE '202612%' AND version <= '20261212.40' AND success ORDER BY installed_rank",
                     String.class)).containsExactly("20261207.10", "20261207.20", "20261212.10", "20261212.20", "20261212.30", "20261212.40");
             Map<String, Object> sus = standing(j, suspendedOld);
             assertThat(sus.get("kyc_status")).isEqualTo("SUSPENDED");

@@ -5,6 +5,8 @@
  * 2026-11-22：訂單只剩 baseline §3.1 七個主狀態（刪除已廢止的 PAID / MODIFYING / REFUND_VERIFY），
  * 行程移除舊值 CONFIRMED；新增付款、憑證、變更、照護日誌子流程狀態。
  */
+
+import type { QuestionnaireExemptReason } from '../../api/orderApi';
 const UNKNOWN = '未知狀態';
 
 /** 訂單 orders.status（baseline §3.1） */
@@ -161,3 +163,28 @@ export const visitStatusFullLabel = (
   status === 'DONE' && completionSource === 'SYSTEM'
     ? `${visitStatusLabel(status)}（${VISIT_AUTO_COMPLETED_NOTE}）`
     : visitStatusLabel(status);
+
+/** 問卷免填原因（E5 `questionnaire.exemptReason`，SD-ORDER §9.2）：三值明確對映，不得以二分寫法推導 */
+export const QUESTIONNAIRE_EXEMPT_LABELS: Record<QuestionnaireExemptReason, string> = {
+  REGULAR_OWNER: '免填：熟客',
+  SITTER_LISTED: '免填：熟客名單',
+  NO_ACTIVE_QUESTIONS: '免填：保母無題目'
+};
+export const QUESTIONNAIRE_EXEMPT_FALLBACK = '免填';
+
+const warnedExemptReasons = new Set<string>();
+
+/** 未知值只顯示「免填」並 console.warn（同一值只警告一次；不得落入「保母無題目」） */
+export const questionnaireExemptLabel = (reason: string | null | undefined): string => {
+  const text =
+    reason && Object.hasOwn(QUESTIONNAIRE_EXEMPT_LABELS, reason)
+      ? QUESTIONNAIRE_EXEMPT_LABELS[reason as QuestionnaireExemptReason]
+      : undefined;
+  if (text) return text;
+  const key = String(reason);
+  if (!warnedExemptReasons.has(key)) {
+    warnedExemptReasons.add(key);
+    console.warn('[questionnaireExemptLabel] unknown exemptReason', reason);
+  }
+  return QUESTIONNAIRE_EXEMPT_FALLBACK;
+};

@@ -163,7 +163,10 @@ public class GatekeeperService {
         }
 
         // 2. 全域白名單卡控：若保母設定了任何 GLOBAL - WHITE 規則，表示開啟了全域白名單模式
-        List<GatekeeperRule> allGlobalRules = gatekeeperRuleRepository.findBySitterId(sitterId);
+        // target_user_id 為 NULL 的列（R2 的 Email-only 規則）不參與比對、不開白名單模式（與 TransitionalGatekeeperQuery 一致，SD-ORDER §8.5）
+        List<GatekeeperRule> allGlobalRules = gatekeeperRuleRepository.findBySitterId(sitterId).stream()
+                .filter(r -> r.getTargetUserId() != null)
+                .toList();
         boolean hasGlobalWhiteMode = allGlobalRules.stream()
                 .anyMatch(r -> "GLOBAL".equals(r.getScopeType()) && "WHITE".equals(r.getRuleType()));
 

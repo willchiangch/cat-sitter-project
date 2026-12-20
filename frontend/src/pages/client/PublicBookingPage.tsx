@@ -103,8 +103,11 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
   const questions = (questionsOverride ?? ctx?.questionnaire?.questions ?? [])
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder);
-  // 問卷只在登入飼主時顯示（PRD-005 §3：匿名「登入後才顯示」）
-  const questionnaireRequired = isOwner && !!ctx?.questionnaire?.required;
+  // 問卷只在登入飼主時顯示（PRD-005 §3：匿名「登入後才顯示」）。
+  // 收到 409 QUESTIONNAIRE_CHANGED 後以 payload.questions 為準且一律視為需填，不論 E31 required
+  // （SD-ORDER §9.2：開頁時免填、送單前被移出熟客名單或保母新增必填題）
+  const questionnaireRequired =
+    isOwner && (questionsOverride !== null || !!ctx?.questionnaire?.required);
 
   if (!sitterId)
     return (
@@ -268,6 +271,8 @@ const PublicBookingPage: React.FC<{ sitterId?: string }> = ({ sitterId }) => {
             }
             return kept;
           });
+          // 可同時重抓 E31，但問卷顯示不依重抓結果（上方 questionnaireRequired 以 override 為準）
+          qc.invalidateQueries({ queryKey: ['booking-context', sitterId] });
         }
         if (err.code === 'PRICE_CHANGED') {
           qc.invalidateQueries({ queryKey: ['booking-context', sitterId] });

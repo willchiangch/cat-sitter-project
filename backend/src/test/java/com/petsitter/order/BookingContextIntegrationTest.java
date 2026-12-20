@@ -1,19 +1,30 @@
 package com.petsitter.order;
 
+import com.petsitter.application.port.RegularListQuery;
 import org.junit.jupiter.api.DisplayName;
+import org.mockito.Mockito;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** E31 booking-context（SD-ORDER §6.3 E31、§10.3 BookingContextIntegrationTest）。 */
 @DisplayName("E31 BookingContextIntegrationTest")
 class BookingContextIntegrationTest extends OrderIntegrationTestBase {
+
+    /** R1：包住 TransitionalRegularListQuery（恆 false），在名單案例以 doReturn(true) 模擬（SD-ORDER §10.3、§8.5）。 */
+    @MockitoSpyBean
+    RegularListQuery regularListQuery;
 
     private JsonNode ctx(String token) throws Exception {
         return body(mvc.perform(getAs("/api/sitters/{id}/booking-context", token, sitter)).andExpect(status().isOk()));
@@ -117,5 +128,70 @@ class BookingContextIntegrationTest extends OrderIntegrationTestBase {
         assertThat(pro.get("plans").findValues("bookableFrom")).hasSize(1);
         tier(sitter, "BASIC");
         assertThat(ctx(null).get("plans").findValues("bookableFrom")).isEmpty();
+    }
+
+    private UUID activeQuestion() {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO sitter_questions (id, sitter_id, question_text, answer_type, options, required, is_active, sort_order) "
+                + "VALUES (?, ?, '餵食方式', 'INPUT', '[]'::jsonb, true, true, 1)", id, sitter);
+        return id;
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 OWNER 在熟客名單（保母登錄）→ questionnaire.required=false、exemptReason=SITTER_LISTED、questions 空陣列；熟客優先 REGULAR_OWNER 且不呼叫 isListed")
+    void sitterListedContext() throws Exception {
+        activeQuestion();
+        assertThat(ctx(ownerToken()).get("questionnaire").get("required").asBoolean()).isTrue();
+        doReturn(true).when(regularListQuery).isListed(sitter, owner);
+        JsonNode q = ctx(ownerToken()).get("questionnaire");
+        assertThat(q.get("required").asBoolean()).isFalse();
+        assertThat(q.get("exemptReason").asString()).isEqualTo("SITTER_LISTED");
+        assertThat(q.get("questions").isArray()).isTrue();
+        assertThat(q.get("questions").size()).isZero();
+
+        fx.order(owner, sitter, "COMPLETED");
+        clearInvocations(regularListQuery);
+        JsonNode regular = ctx(ownerToken()).get("questionnaire");
+        assertThat(regular.get("exemptReason").asString()).isEqualTo("REGULAR_OWNER");
+        assertThat(regular.get("questions").size()).isZero();
+        Mockito.verify(regularListQuery, never()).isListed(any(), any());
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 匿名與 SITTER token 檢視 E31 不呼叫 RegularListQuery.isListed、不回問卷")
+    void anonymousAndSitterDoNotQueryList() throws Exception {
+        activeQuestion();
+        doReturn(true).when(regularListQuery).isListed(any(), any());
+        JsonNode anon = ctx(null);
+        assertThat(anon.has("questionnaire")).isFalse();
+        JsonNode asSitter = ctx(bearer(stranger, "SITTER"));
+        assertThat(asSitter.has("questionnaire")).isFalse();
+        JsonNode self = ctx(sitterToken());
+        assertThat(self.has("questionnaire")).isFalse();
+        Mockito.verify(regularListQuery, never()).isListed(any(), any());
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-1.3 / AC-1.5（SD-ORDER M34 N3）R1 過渡門禁：target_user_id 為 NULL 的全域黑 / 白名單列不參與比對、不啟用白名單模式（匿名與登入飼主仍 BOOKABLE、方案不被過濾）")
+    void nullTargetRulesIgnored() throws Exception {
+        tier(sitter, "ULTIMATE");
+        // R1 schema 的 target_user_id 為 NOT NULL；模擬 R2 放寬約束後寫入的 Email-only 規則，測試結束還原。
+        jdbc.execute("ALTER TABLE gatekeeper_rules ALTER COLUMN target_user_id DROP NOT NULL");
+        try {
+            jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'BLACK', 'GLOBAL', NULL)",
+                    UUID.randomUUID(), sitter);
+            jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'WHITE', 'GLOBAL', NULL)",
+                    UUID.randomUUID(), sitter);
+            jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, plan_id, target_user_id) VALUES (?, ?, 'WHITE', 'PLAN', ?, NULL)",
+                    UUID.randomUUID(), sitter, planA);
+            for (String token : new String[]{null, ownerToken()}) {
+                JsonNode r = ctx(token);
+                assertThat(r.get("bookability").asString()).isEqualTo("BOOKABLE");
+                assertThat(r.get("plans").size()).isEqualTo(2);
+            }
+        } finally {
+            jdbc.update("DELETE FROM gatekeeper_rules WHERE target_user_id IS NULL");
+            jdbc.execute("ALTER TABLE gatekeeper_rules ALTER COLUMN target_user_id SET NOT NULL");
+        }
     }
 }

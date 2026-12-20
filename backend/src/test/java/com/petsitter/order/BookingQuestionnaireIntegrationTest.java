@@ -1,8 +1,14 @@
 package com.petsitter.order;
 
+import com.petsitter.application.port.RegularListQuery;
+import com.petsitter.application.port.transitional.TransitionalRegularListQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.mockito.Mockito;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
@@ -12,12 +18,24 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** E1 事前問卷（SD-ORDER §3.4、§10.3 BookingQuestionnaireIntegrationTest）。 */
+/**
+ * E1 事前問卷（SD-ORDER §3.4、§10.3 BookingQuestionnaireIntegrationTest）。
+ * 熟客名單（保母登錄）R1 階段以 {@link MockitoSpyBean} 包住 {@link TransitionalRegularListQuery}：預設走真實過渡實作（恆 false，案例 (7)），
+ * 需要在名單上的案例以 {@code doReturn(true)} 依 (sitterId, ownerId) 模擬。
+ */
 @DisplayName("E1 BookingQuestionnaireIntegrationTest")
 class BookingQuestionnaireIntegrationTest extends OrderIntegrationTestBase {
+
+    @MockitoSpyBean
+    RegularListQuery regularListQuery;
 
     private UUID q1;
     private UUID q2;
@@ -103,26 +121,180 @@ class BookingQuestionnaireIntegrationTest extends OrderIntegrationTestBase {
                 .andExpect(status().isCreated());
     }
 
+    private void listed(boolean v) {
+        doReturn(v).when(regularListQuery).isListed(sitter, owner);
+    }
+
+    private UUID created(JsonNode r) {
+        return UUID.fromString(r.get("orderId").asString());
+    }
+
+    private String exemptReason(UUID orderId) {
+        return jdbc.queryForObject("SELECT questionnaire_exempt_reason FROM orders WHERE id = ?", String.class, orderId);
+    }
+
+    private String questionnaireStatus(UUID orderId) {
+        return jdbc.queryForObject("SELECT questionnaire_status FROM orders WHERE id = ?", String.class, orderId);
+    }
+
+    private Map<String, Object> validAnswers() {
+        return withAnswers(List.of(a(q1, "是"), a(q2, "x")));
+    }
+
     @Test
-    @DisplayName("PRD-005 AC-3.7 熟客免填（REGULAR_OWNER，兩者並存亦此）；無啟用題目 → NO_ACTIVE_QUESTIONS；送來的答案忽略")
-    void exemptions() throws Exception {
+    @DisplayName("PRD-005 AC-3.5 情境 2 熟客（有 COMPLETED 訂單）送單仍帶答案 → NOT_REQUIRED + REGULAR_OWNER、答案不存")
+    void regularOwnerExempt() throws Exception {
         fx.order(owner, sitter, "COMPLETED");
         JsonNode r = body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of(a(q1, "是")))))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.questionnaireStatus").value("NOT_REQUIRED")));
-        UUID orderId = UUID.fromString(r.get("orderId").asString());
-        assertThat(jdbc.queryForObject("SELECT questionnaire_exempt_reason FROM orders WHERE id = ?", String.class, orderId))
-                .isEqualTo("REGULAR_OWNER");
+        UUID orderId = created(r);
+        assertThat(exemptReason(orderId)).isEqualTo("REGULAR_OWNER");
         assertThat(count("SELECT count(*) FROM order_answers WHERE order_id = ?", orderId)).isZero();
     }
 
     @Test
-    @DisplayName("PRD-005 BR-20 舊門禁 NO_QUESTIONNAIRE 規則無效（ULTIMATE 仍需填）")
-    void noQuestionnaireRuleIgnored() throws Exception {
+    @DisplayName("PRD-005 AC-3.5 情境 3 / 4 保母無啟用題目 → NO_ACTIVE_QUESTIONS；熟客且無題目 → REGULAR_OWNER")
+    void noActiveQuestionsAndRegularWithoutQuestions() throws Exception {
+        jdbc.update("UPDATE sitter_questions SET is_active = false WHERE sitter_id = ?", sitter);
+        UUID first = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(questionnaireStatus(first)).isEqualTo("NOT_REQUIRED");
+        assertThat(exemptReason(first)).isEqualTo("NO_ACTIVE_QUESTIONS");
+        fx.order(owner, sitter, "COMPLETED");
+        UUID second = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(exemptReason(second)).isEqualTo("REGULAR_OWNER");
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (1) 在熟客名單、有啟用題目、帶答案 → 201 NOT_REQUIRED + SITTER_LISTED、order_answers 0 列、ORDER_CREATED payload questionnaireExemptReason=SITTER_LISTED")
+    void sitterListedExempt() throws Exception {
+        listed(true);
+        JsonNode r = body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of(a(q1, "是"), a(q2, "x")))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.questionnaireStatus").value("NOT_REQUIRED")));
+        UUID orderId = created(r);
+        assertThat(questionnaireStatus(orderId)).isEqualTo("NOT_REQUIRED");
+        assertThat(exemptReason(orderId)).isEqualTo("SITTER_LISTED");
+        assertThat(count("SELECT count(*) FROM order_answers WHERE order_id = ?", orderId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT payload->>'questionnaireExemptReason' FROM order_logs WHERE order_id = ? AND action_type = 'ORDER_CREATED'",
+                String.class, orderId)).isEqualTo("SITTER_LISTED");
+        assertThat(jdbc.queryForObject("SELECT payload->>'questionnaireStatus' FROM order_logs WHERE order_id = ? AND action_type = 'ORDER_CREATED'",
+                String.class, orderId)).isEqualTo("NOT_REQUIRED");
+        Mockito.verify(regularListQuery).isListed(sitter, owner);
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (2) 優先序：在名單且有 COMPLETED 訂單 → REGULAR_OWNER 且 isListed 未被呼叫；在名單且無啟用題目 → SITTER_LISTED")
+    void priority() throws Exception {
+        listed(true);
+        jdbc.update("UPDATE sitter_questions SET is_active = false WHERE sitter_id = ?", sitter);
+        UUID listedNoQuestions = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(exemptReason(listedNoQuestions)).isEqualTo("SITTER_LISTED");
+
+        fx.order(owner, sitter, "COMPLETED");
+        clearInvocations(regularListQuery);
+        UUID regular = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(exemptReason(regular)).isEqualTo("REGULAR_OWNER");
+        Mockito.verify(regularListQuery, never()).isListed(any(), any());
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (3) 送單當下判定：需填訂單 A 在加入名單後三欄與答案不變、新單 SITTER_LISTED；移出名單後新單需填")
+    void decidedAtSubmission() throws Exception {
+        UUID a = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), validAnswers())).andExpect(status().isCreated())));
+        Map<String, Object> before = jdbc.queryForMap(
+                "SELECT questionnaire_status, questionnaire_exempt_reason, (SELECT count(*) FROM order_answers WHERE order_id = ?) AS n FROM orders WHERE id = ?",
+                a, a);
+        assertThat(before.get("questionnaire_status")).isEqualTo("COMPLETED");
+        assertThat(((Number) before.get("n")).intValue()).isEqualTo(3);
+
+        listed(true);
+        UUID b = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), validAnswers())).andExpect(status().isCreated())));
+        assertThat(exemptReason(b)).isEqualTo("SITTER_LISTED");
+        assertThat(count("SELECT count(*) FROM order_answers WHERE order_id = ?", b)).isZero();
+        assertThat(jdbc.queryForMap(
+                "SELECT questionnaire_status, questionnaire_exempt_reason, (SELECT count(*) FROM order_answers WHERE order_id = ?) AS n FROM orders WHERE id = ?",
+                a, a)).isEqualTo(before);
+
+        listed(false);
+        mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUESTIONNAIRE_CHANGED"));
+        UUID c = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), validAnswers())).andExpect(status().isCreated())));
+        assertThat(questionnaireStatus(c)).isEqualTo("COMPLETED");
+        assertThat(exemptReason(c)).isNull();
+        assertThat(exemptReason(b)).isEqualTo("SITTER_LISTED");
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (4) 開頁時在名單（E31 免填）、送單時被移出且未帶答案 → 409 QUESTIONNAIRE_CHANGED（payload 帶目前題目）")
+    void removedBetweenOpenAndSubmit() throws Exception {
+        listed(true);
+        JsonNode ctx = body(mvc.perform(getAs("/api/sitters/{id}/booking-context", ownerToken(), sitter)).andExpect(status().isOk()));
+        assertThat(ctx.get("questionnaire").get("required").asBoolean()).isFalse();
+        assertThat(ctx.get("questionnaire").get("exemptReason").asString()).isEqualTo("SITTER_LISTED");
+        listed(false);
+        mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUESTIONNAIRE_CHANGED"))
+                .andExpect(jsonPath("$.payload.questions.length()").value(3));
+        assertThat(count("SELECT count(*) FROM orders WHERE status = 'PENDING'")).isZero();
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (5) 全域黑名單（PRO）且在熟客名單 → 403 SITTER_NOT_BOOKABLE reason=UNAVAILABLE、無新訂單")
+    void blacklistedEvenIfListed() throws Exception {
+        listed(true);
+        jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'BLACK', 'GLOBAL', ?)",
+                UUID.randomUUID(), sitter, owner);
+        mvc.perform(postJson("/api/orders", ownerToken(), key(), validAnswers()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SITTER_NOT_BOOKABLE"))
+                .andExpect(jsonPath("$.payload.reason").value("UNAVAILABLE"));
+        assertThat(count("SELECT count(*) FROM orders")).isZero();
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (6) 只有 CANCELLED 訂單（非熟客）且在名單 → SITTER_LISTED")
+    void cancelledOnlyAndListed() throws Exception {
+        fx.order(owner, sitter, "CANCELLED");
+        listed(true);
+        UUID orderId = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(exemptReason(orderId)).isEqualTo("SITTER_LISTED");
+    }
+
+    @Test
+    @DisplayName("PRD-001 BR-30 / PRD-005 AC-3.7 (7) 過渡實作 TransitionalRegularListQuery 恆 false：即使有 NO_QUESTIONNAIRE 規則（ULTIMATE）仍需填；無題目 → NO_ACTIVE_QUESTIONS")
+    void transitionalNeverListed() throws Exception {
+        assertThat(AopTestUtils.<Object>getUltimateTargetObject(regularListQuery)).isInstanceOf(TransitionalRegularListQuery.class);
         tier(sitter, "ULTIMATE");
         jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'NO_QUESTIONNAIRE', 'GLOBAL', ?)",
                 UUID.randomUUID(), sitter, owner);
+        assertThat(new TransitionalRegularListQuery().isListed(sitter, owner)).isFalse();
         mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUESTIONNAIRE_CHANGED"));
+        UUID completed = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), validAnswers())).andExpect(status().isCreated())));
+        assertThat(questionnaireStatus(completed)).isEqualTo("COMPLETED");
+        jdbc.update("UPDATE sitter_questions SET is_active = false WHERE sitter_id = ?", sitter);
+        UUID noQuestions = created(body(mvc.perform(postJson("/api/orders", ownerToken(), key(), withAnswers(List.of())))
+                .andExpect(status().isCreated())));
+        assertThat(exemptReason(noQuestions)).isEqualTo("NO_ACTIVE_QUESTIONS");
+        assertThat(count("SELECT count(*) FROM orders WHERE questionnaire_exempt_reason = 'SITTER_LISTED'")).isZero();
+    }
+
+    @Test
+    @DisplayName("PRD-005 AC-3.7 (8) ck_orders_questionnaire：NOT_REQUIRED + SITTER_LISTED 可寫；COMPLETED + SITTER_LISTED、NOT_REQUIRED + 其他字串被拒")
+    void checkConstraint() {
+        UUID ok = fx.order(owner, sitter, "PENDING");
+        jdbc.update("UPDATE orders SET questionnaire_status = 'NOT_REQUIRED', questionnaire_exempt_reason = 'SITTER_LISTED' WHERE id = ?", ok);
+        assertThat(exemptReason(ok)).isEqualTo("SITTER_LISTED");
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE orders SET questionnaire_status = 'COMPLETED', questionnaire_exempt_reason = 'SITTER_LISTED' WHERE id = ?", ok))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_orders_questionnaire");
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE orders SET questionnaire_status = 'NOT_REQUIRED', questionnaire_exempt_reason = 'NO_QUESTIONNAIRE' WHERE id = ?", ok))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_orders_questionnaire");
+        assertThat(exemptReason(ok)).isEqualTo("SITTER_LISTED");
     }
 
     @Test
