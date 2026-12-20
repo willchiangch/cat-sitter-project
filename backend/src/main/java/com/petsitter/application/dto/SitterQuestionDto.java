@@ -30,8 +30,10 @@ public class SitterQuestionDto {
     @Builder.Default
     private List<@Size(max = 50, message = "選項內容上限 50 字") String> options = List.of();
 
-    private boolean required;
-    private int sortOrder;
-    private boolean isActive;
+    private Boolean required;
+    // Jackson 3 預設 FAIL_ON_NULL_FOR_PRIMITIVES=true：新增 / 編輯請求不帶這兩欄（前端表單不送）時 primitive 會 400，改包裝型別；
+    // 新增時由 service 決定（sortOrder 接在最後、啟用），請求值不採用。Boolean 的 getter 為 getIsActive()，JSON 欄位名為 isActive（前端 SitterQuestion.isActive）
+    private Integer sortOrder;
+    private Boolean isActive;
     private Integer version;
 }

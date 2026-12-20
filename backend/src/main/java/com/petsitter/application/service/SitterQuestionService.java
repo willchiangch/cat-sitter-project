@@ -66,7 +66,7 @@ public class SitterQuestionService {
                 .questionText(dto.getQuestionText())
                 .answerType(dto.getAnswerType())
                 .options(normalizeOptions(dto))
-                .required(dto.isRequired())
+                .required(Boolean.TRUE.equals(dto.getRequired()))
                 .sortOrder(nextSortOrder)
                 .isActive(true)
                 .build();
@@ -87,7 +87,7 @@ public class SitterQuestionService {
         question.setQuestionText(dto.getQuestionText());
         question.setAnswerType(dto.getAnswerType());
         question.setOptions(normalizeOptions(dto));
-        question.setRequired(dto.isRequired());
+        question.setRequired(Boolean.TRUE.equals(dto.getRequired()));
 
         return toDto(sitterQuestionRepository.save(question));
     }

@@ -76,7 +76,7 @@ class SitterQuestionServiceTest {
 
         assertThat(created.getId()).isNotNull();
         assertThat(created.getOptions()).containsExactly("會", "不會");
-        assertThat(created.isActive()).isTrue();
+        assertThat(created.getIsActive()).isTrue();
         assertThat(created.getSortOrder()).isZero();
     }
 
