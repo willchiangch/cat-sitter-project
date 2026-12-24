@@ -340,3 +340,30 @@
 - **SD-TRUST（下一輪）**：N-1 範本參數清單化與 `linkPath = /owner/referrals/{referralId}`、N-2 停發與刪列、N-48 只對可投遞邀請；在 SD-TRUST 改寫前，現況 `ReferralService.java:149–156` 仍發 `REFERRAL_RECEIVED`，且每位被推薦保母發 1 則。
 - **TS-014**：NP-01 與 AC-3.7 `REFERRAL` 情境（N5-2）。
 - **SD-BILLING**：N-49 範本由 SD-BILLING 以新遷移加入（等 PRD-012）。
+
+---
+
+## 第 6 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看 a680dd7 對 SD-NOTIFY 的變動（表頭第 7 行、§1.3 AC-3.8、§5.4、§7.1 N-44 / N-48 / N-49、§13.10 N-3 / N-5）。
+
+### 結論
+
+**需修正（只剩上游狀態）**：第 5 輪 B1、N5-1~N5-5 全部處理；新發現 1 項同類的上游狀態錯誤。PRD-014 AC 24 / 24 維持。依硬性規則 2，仍須等 PRD-014、PRD-010、PRD-020 重新核准。
+
+### 第 5 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| B1 | 已解決（PRD-014 / PRD-010 改 In Review 並寫核准前提） | SD-NOTIFY.md:7 |
+| N5-1 | 已解決（標題 N-01~N-49、N-48 獨立列、N-49 標號） | SD-NOTIFY.md:733、:782、:787 |
+| N5-2 | 已解決（§13.10 N-5，待 `/ts`） | SD-NOTIFY.md:1243 |
+| N5-3 | 已解決 | SD-NOTIFY.md:61、:1241 |
+| N5-4 | 已解決 | SD-NOTIFY.md:783、:787 |
+| N5-5 | 已解決 | SD-NOTIFY.md:521 |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| N6-1 | 阻擋（流程，同 B1） | SD-NOTIFY.md:7「PRD-020（`ORDER_MEDIATED`，Approved 2026-12-24）」 | PRD-020 已在 1eb377f 退回 In Review。`ORDER_MEDIATED` 範本（§5.4、§7.3）是本 SD 唯一依 PRD-020 的內容，第 5 輪判定「可核准」的那一列不再成立 | 改為 In Review；核准前提改成「PRD-014、PRD-010、PRD-020 重新核准後」；00-SD-PLAN.md:15、:20 同步 |

@@ -174,3 +174,53 @@
 | Q-2 | PRD-029 調整信用指標時，鎖等待逾時（409 + `Retry-After: 1`）用什麼錯誤碼？PRD 說不用 `ORDER_BUSY`，但 KYC / SUPPLY 都已經在非訂單鎖用 `ORDER_BUSY` | 新增模組碼 `TRUST_SCORE_BUSY`（409，`Retry-After: 1`，前端以同一把 key 自動重試一次），在本 SD §9.2 登記；KYC / SUPPLY 既有的 `ORDER_BUSY` 不改 |
 | Q-3 | 保母管理清單的分頁查詢（跨 `users`、`profiles.trust_score`、`kyc_standings`）由誰負責 SQL？ | SD-IDENTITY 提供 `SitterAdminDirectoryQuery.search(emailFragment, page, size)`：單一 SQL join `users` + `profiles`，回傳 `sitterId`、`email`、`fullName`、`trustScore`，依 `trust_score ASC, email ASC` 排序並分頁、排除已註銷帳號；本 SD 再以 `SitterStandingQuery.getAll`（≤ 100）補上 KYC / 停權。`trust_score` 由 SD-IDENTITY 唯讀，寫入仍只歸本 SD |
 | Q-B（與 SD-SUPPLY 共用） | 本輪核准的意義，以及舊 SD-010 / SD-020（仍是 Approved，內容與新 PRD 相反）怎麼處理？ | 只核准範圍與歸屬，PRD-010 / 029 在下一輪 /sd 核准前不得進入 /dev；舊 SD-010 / SD-020 表頭加註「需求已由 PRD-010 / PRD-029（2026-12-24）取代，只作現況參考」，狀態改 Superseded 由使用者決定 |
+
+---
+
+## 第 4 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看修正 commit（10ffd77、1eb377f、a680dd7）對 SD-TRUST §2.6 / §2.6.1 / §8.5 M27–M28 / §12 CQ-14–18 / §14 的變動。未變動內容不重審。
+> 唯讀查證：`ReferralService.java`（`createReferral` 第 96–160 行、`getReferralCandidates`）、`TrustCircleController.java:22`（類別層 `@PreAuthorize("hasRole('SITTER')")`）、`GlobalExceptionHandler.java:275`（`handleTrustCircle` 只呼叫三參數 `ApiErrors.of`）、`ApiErrors.java:35`（已有帶 payload 的 overload）、`CreateReferralRequest.java:17`；前端 `SitterOrderDetail.tsx:578`（`/sitter/referral/${counterpart.userId}?orderId=${orderId}`，已確認）、`SitterReferral.tsx`（有 `orderId` 只送 `orderId`；候選帶 `ownerId`；`message` 無上限）、`DemoHome.tsx:230`（`/sitter/referral/${mockParams.ownerId}`，無 `orderId`，已確認）、`routes.tsx:207`；`frontend/e2e/order-decline-cancel.spec.ts:178`、`trust-circle-and-referral.spec.ts` 皆以 mock API，不受影響；`OrderQueryService.java:168`（`isDeclinedBySitter`）；`V20261122_01`（`ix_orders_owner_list`、`ix_order_logs_action` 存在）；`LegacyTrustScoreService.java:48`、`AuthService.java:343`、`PaymentService.java:32`（`trust_score` 寫入點）；`AdvisoryLockKeys.java`、`CareNoteService.java:125`、`CareMediaService.java:61`、`AdvisoryLockService.java:31`。
+
+### 結論
+
+**需修正**（設計方向正確，無新阻擋；上游 PRD-010 仍 In Review，核准順序不變）。PRD-017 AC 23 / 23 維持；PRD-010 0 / 23、PRD-029 0 / 15 依 §2.6 延後（可接受）。P10-0 的授權與防列舉成立，但測試清單漏掉 4 支會壞的既有測試（T4-1），且 `updatable = false` 會讓現行 ADMIN 調整端點靜默失效（T4-2）。
+
+### 第 3 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| B1 | 已解決 | SD-TRUST.md:5、:7；00-SD-PLAN.md:12；SD-NOTIFY.md:7 |
+| B2 | 已解決（P10-0），測試清單不完整見 T4-1 | SD-TRUST.md:159–174、:852 M28 |
+| I1 | 已解決 | SD-TRUST.md:9 |
+| I2 | 已解決 | SD-TRUST.md:11；00-SD-PLAN.md:9、:12 |
+| I3 | 已解決（M27、P10-10、CQ-18 Open 屬下一輪） | SD-TRUST.md:851、:1051 |
+| I4 | 部分：方向正確，但漏了既有寫入者 `LegacyTrustScoreService`，見 T4-2 | SD-TRUST.md:150 |
+| I5 / I6 | 已解決（CQ-15 / CQ-16） | SD-TRUST.md:150、P29-1 |
+| S1–S5 | 已解決 | P10-3、P10-9、P29-8、P10-8、§14、P29-6 |
+
+### P10-0 檢查
+
+- 授權：token sitterId → `hasDeclinedOrderOf(sitterId, ownerId)`；`ownerId` 不存在、是保母 id、存在但無自己婉拒的訂單，三者都是同一個 403 `FORBIDDEN`、同一次 `EXISTS`，無列舉 oracle、無明顯時間差。送出改由訂單取 owner，body `ownerId` 被忽略，關閉了「任意飼主」通道。
+- 錯誤碼：400 `VALIDATION_FAILED`（`field` / `max`）、403 `FORBIDDEN` 符合 GLOBAL §2.6。
+- 前端相容：已依程式確認，正式入口（婉拒對話框）不受影響；DemoHome 與直接開路由會失敗，已列明。
+- 退版：只改後端、無遷移，退版安全，說法正確。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| T4-1 | 重要 | SD-TRUST.md:171 測試 | 只列 `TrustCircleAndReferralTest` 第 128、145 行。檢查若放在 `ReferralService.getReferralCandidates`（P10-0 表格寫在 service），以下既有測試直接呼叫 service 或用 `ownerId` 送出，P10-0 後會變紅：`TrustCircleAndReferralTest.java:173`（候選，無婉拒訂單 → 403）、`GatekeeperNullTargetIntegrationTest.java:82`、`ReferralAndFavoriteIntegrationTest.java:52`（兩者都直呼 `getReferralCandidates`，無婉拒訂單）、`NotificationSitterNameIntegrationTest.java:104`（`POST` 只帶 `ownerId` → 400）。另外 SEC-AZ-1 的 OWNER 呼叫 → 403 `ROLE_MISMATCH`、無 token → 401 沒有列 | 測試段補這 4 支的改法（先用 `OrderIntegrationTestBase` / fixture 造一張婉拒訂單，再帶 `orderId`）；明寫檢查放在 service（讓直呼 service 的測試也受約束）；加 OWNER token 與無 token 兩個案例 |
+| T4-2 | 重要（下一輪 P29-2 必寫） | SD-TRUST.md:150 P29-2 | `Profile.trustScore` 改 `@Column(updatable = false)` 後，現行 `LegacyTrustScoreService.java:47-49`（`setTrustScore` → `profileRepository.save`）會**靜默不寫入**：Hibernate 把該欄排除在 UPDATE 外，不拋例外，稽核 log 仍記 `newScore`，`/admin/trust-scores` 調整變成假成功。`KycTrustScoreTest` 也會紅。其他寫入點 `AuthService.java:343`、`PaymentService.java:32` 都是 builder `.trustScore(100)` 新建（INSERT），不受影響。P29-8 `sitter-setup` 設 `trustScore` 也必須用原生 SQL | P29-2 寫明：`updatable = false` 與 P29-5 取代 `LegacyTrustScoreService` 同一次發布；或在那之前先把 `LegacyTrustScoreService` 改成原生 `UPDATE profiles SET trust_score = ? WHERE …`。P29-8 註明 provision 走原生 SQL |
+| T4-3 | 重要 | SD-TRUST.md:165 送出列 | 回應訊息仍揭露黑名單：現行 `ReferralService.java:134` 對已封鎖該飼主的夥伴回 403「此保母已將該飼主列入黑名單，無法轉介」，與 `NOT_IN_TRUST_CIRCLE` 不同。P10-0 寫「其餘既有檢查不變」。在 P10-0 下，這個資訊只對有婉拒訂單的飼主可得，而候選清單的過濾本來就會揭露同樣的資訊（現行候選只以黑名單過濾），所以這是**已接受的暫時殘留**，但 SD 沒有寫出來 | 二選一：(a) 把「已婉拒該飼主的保母可從候選缺漏或送出 403 推知哪位夥伴封鎖該飼主」寫成 P10-0 已知殘留，P10-4（BR-11 / BR-12 `REFERRAL_TARGET_INVALID`）解決；(b) 成本低：兩個 403 合併為同一 code 與文案。建議 (a)+(b) 的文案部分 |
+| T4-4 | 建議（待回答 Q4-1） | SD-TRUST.md:165 | 同一張婉拒訂單可無限次送出，每次發一封附 200 字自訂文字的 Email 給該飼主，P10-0 沒有擋。PRD-010 BR-12 已規定「同一訂單只能轉介一次 → 409 `REFERRAL_ALREADY_SENT`」 | 見 Q4-1 |
+| T4-5 | 建議 | SD-TRUST.md:165 | 同一端點兩種 400 碼：`recommendedSitterIds` 空沿用 `MSG_DATA_INVALID_INPUT`，新檢查用 `VALIDATION_FAILED`。前端不讀碼（PRD-027 EX-16），不影響功能 | 一併改 `VALIDATION_FAILED`（`field=recommendedSitterIds`），或明寫刻意保留 |
+| T4-6 | 建議 | SD-TRUST.md:165 | 沒寫 `referral_logs.message` 與通知 `message` 參數都用 strip 後的值（現行程式兩處都用原值）；`recommendedSitterIds` 重複 id 會重複發通知 | 補一句「存檔與通知都用 strip 後的值；`recommendedSitterIds` 去重」 |
+| T4-7 | 建議 | SD-TRUST.md:135 P10-2；SD-GLOBAL-SPEC.md:41 | 「依 UUID 字典序取鎖」：`(int, int)` 版本的第二參數是 `UUID.hashCode()`（比照 `AdvisoryLockService.java:31`），不同 UUID 可能撞到同一個 int。依 UUID 排序但實際鎖的是 hash 值，兩組不同的保母對在 hash 碰撞時仍可能交叉取鎖而死鎖（機率極低，推測） | 改成「依實際傳入的 lock key（int）由小到大取鎖；兩把 key 相同時只取一次」 |
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| Q4-1 | P10-0 要不要一併擋「同一張訂單重複轉介」？（PRD-010 BR-12 已定 409 `REFERRAL_ALREADY_SENT`；不擋的話，婉拒過的保母可以對同一位飼主重複寄附自訂文字的 Email） | 擋：送出前查 `referral_logs` 是否已有該 `orderId`，有 → 409 `REFERRAL_ALREADY_SENT`。同一位保母的自我併發依定案不處理。前端顯示既有的通用失敗文案，不需改前端 |
+| Q4-2 | P10-0 標「可單獨 /dev」，但 SD-TRUST 要等 PRD-010 重新核准後才能核准，P10-0 也跟著卡住。要另外處理嗎？ | 不拆：PRD-010 只差 BR-13 文案的重新核准，先核准 PRD-010，再核准 SD-TRUST（含 P10-0），之後直接 /dev |

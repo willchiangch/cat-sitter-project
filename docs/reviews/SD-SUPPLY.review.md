@@ -172,3 +172,29 @@
 |---|------|-----------|
 | Q-1 | `favorite_sitters` 既有的 `is_deleted = true` 列（包括飼主自己移除的，以及保母註銷時被 `softDeleteByPartyId` 連帶軟刪除的）改成硬刪除語意時怎麼處理？兩種來源事後無法區分 | 遷移時一律硬刪除 `is_deleted = true` 的列。因為尚未上線，只影響測試資料；代價是保母註銷時被誤刪的卡片不會恢復（違反 BR-10 的只有舊資料） |
 | Q-B（與 SD-TRUST 共用） | 本輪核准的意義：只核准「範圍 / 歸屬 / §2.5 更正」，還是要等 PRD-019 細部設計完成才核准？ | 只核准範圍與歸屬；§2.6 明寫「不是契約、不得進入 /dev」；PRD-019 的 API / DDL 下一輪 /sd 另外送審。同時把舊 SD-019 表頭加註「需求已由 PRD-019（2026-12-24）取代，只作現況參考」（狀態改 Superseded 由使用者決定） |
+
+---
+
+## 第 4 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看 a680dd7 對 SD-SUPPLY 的變動（表頭、§2.2、§2.5、§2.6 引言 / F-1 / F-3 / F-4 / F-6 / F-8 / F-9、§8.4 三列、R-11、CQ-7 / CQ-11 / CQ-12）。
+> 唯讀查證：`FavoriteSitterService.java:48`、`:122`；`AuthService.java:414`；`AdvisoryLockKeys.java`（只有 7001 / 7002）。
+
+### 結論
+
+**可核准（待上游）**：第 3 輪 B1、I1~I4、S1~S6、Q-1、Q-B 全部處理，未發現新問題。PRD-018 AC 23 / 23 維持；PRD-019 0 / 13 依 §2.6 延後（可接受）。依硬性規則 2，須等 PRD-018 重新核准後才能核准；核准只涵蓋範圍與歸屬。
+
+### 第 3 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| B1 | 已解決 | SD-SUPPLY.md:5、:7、:885 R-11 |
+| I1 | 已解決 | SD-SUPPLY.md:129 F-1 |
+| I2 | 已解決（§8.4 兩列「上線前必修」、F-9） | SD-SUPPLY.md:662、:663、F-9 |
+| I3 | 已解決（依賴欄補四項；SD-019 已 Superseded） | SD-SUPPLY.md:9、:11 |
+| I4 | 已解決（F-8） | SD-SUPPLY.md F-8 |
+| S1 | 已解決 | SD-SUPPLY.md:121 |
+| S2 | 已解決（F-4 不做、不新增命名空間；與 GLOBAL §2.3 登記表一致） | SD-SUPPLY.md:132 F-4 |
+| S3 / S6 | 已解決（入口暫放 `/demo` `btn-go-owner-sitters`；`/owner/favorites` 以本 SD 為準） | F-6；SD-FRONTEND-SPEC §2.13 |
+| S4 / S5 | 已解決 | SD-SUPPLY.md:661；F-1 |
+| Q-1 / Q-B | 已決（CQ-11 / CQ-12） | SD-SUPPLY.md:910、:911 |

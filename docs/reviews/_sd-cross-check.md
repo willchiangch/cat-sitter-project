@@ -97,3 +97,40 @@
 | Z8 | SD-FRONTEND-SPEC §2.13、§3 `BottomNav` | (a) 舊路由 `/sitter/referral/:ownerId` 沒有登記去留；(b) `/owner/sitters` 依 PRD-019 §4.4 是底部導覽「保母」分頁，但 BottomNav 其餘 4 項仍待定，F-6 沒寫入口；(c) `/owner/referrals/:referralId` 必須在 SD-NOTIFY N-1 上線前出現在 `routes.tsx`（`NotificationListenerLinkTest`），兩者都歸 SD-TRUST 下一輪，同一次發布即可 | SD-TRUST S3、SD-SUPPLY S3 |
 | Z9 | 舊 SD-010 / SD-019 / SD-020（表頭仍是 **Approved**） | 內容和 2026-12-24 的 PRD 相反（主動分享 `ownerId`、軟刪除與「服務中 / 休息中」、主流程 E 沒有下限），但在新設計核准前無法改為 Superseded，開發時可能被誤當成依據 | 待回答 Q-B（建議先在表頭加註「需求已由 PRD-0xx 取代，只作現況參考」，狀態由使用者決定） |
 | Z10 | TS | TS-010（2026-07）、TS-019（2026-10）都是舊版，TS-029 不存在；依 project-workflow，下一輪 /sd 之前要先 /ts | 兩份 SD 第 3 輪 I4 / S2 |
+
+---
+
+## 修正複審（2026-12-24，`bb095f3..a680dd7`）
+
+> 範圍：10ffd77（舊 SD-010 / 019 / 020 改 Superseded）、1eb377f（PRD-020 §4.6 退回 In Review、docs/sa 狀態文字）、a680dd7（四份 SD 修正與 GLOBAL / FRONTEND / ERD / FULFILL / 00-SD-PLAN 回寫）。各 SD 細節見 SD-ORDER 第 4 輪、SD-NOTIFY 第 6 輪、SD-SUPPLY 第 4 輪、SD-TRUST 第 4 輪。
+
+### Z1–Z10 核對
+
+| # | 結果 | 說明 |
+|---|------|------|
+| Z1 | 部分 | SD 端的 PRD-010 / 014 / 018 狀態已改正（SD-TRUST:5–7、SD-SUPPLY:5–7、SD-NOTIFY:7、00-SD-PLAN:12–15）。**新落差**見 Z11。PRD 端仍過時（主流程處理）：PRD-010:7「目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入」；PRD-020:7、:221「00-SD-PLAN §0 仍列 SD-TRUST，待回寫」與 00-PRD-PLAN.md:88「00-SD-PLAN 待回寫」（00-SD-PLAN:9 早已改歸 SD-ORDER） |
+| Z2 | 已解決 | 00-SD-PLAN:9 刪 SD-020、:12 加入；SD-TRUST:11 |
+| Z3 | 已解決 | SD-ORDER M35（:2177）、SD-FRONTEND-SPEC §2.13、SD-TRUST P29-6 三處一致 |
+| Z4 | 已解決 | SD-ORDER:432；00-SD-PLAN 跨 SD 待辦 |
+| Z5 | 部分 | (a) `TRUST_SCORE_BUSY` 已決；(b) GLOBAL §2.3 登記表已建，但有三處不一致，見 Z12；(c) 見 SD-TRUST T4-2；(d) 已解決（F-4 不做） |
+| Z6 | 已解決（登記） | SD-TRUST M27 / P10-9 / P10-10、SD-SUPPLY F-8 / F-9 / §8.4、SD-ORDER §10.4 cleanup 列、SD-ERD §2.4、00-SD-PLAN 待辦；實作在下一輪 |
+| Z7 | 已解決 | SD-TRUST §2.6.1 P10-0、GLOBAL §3.4 註記同步；測試缺口見 SD-TRUST T4-1 |
+| Z8 | 已解決 | SD-FRONTEND-SPEC §2.13 新增 `/sitter/referral/:ownerId` 列、`/owner/sitters` 入口、`/owner/referrals/:referralId` 同批註記 |
+| Z9 | 已解決 | SD-010 / 019 / 020 表頭 Superseded（使用者 2026-12-24） |
+| Z10 | 已解決（登記） | SD-TRUST:128、SD-SUPPLY:121、00-SD-PLAN:20；TS 尚未撰寫 |
+
+### 新衝突與落差
+
+| # | 涉及 | 問題 | 處理 |
+|---|------|------|------|
+| Z11 | PRD-020（In Review，1eb377f）；SD-ORDER.md:8；SD-NOTIFY.md:7；00-SD-PLAN.md:9、:20；SD-GLOBAL-SPEC.md:136 | PRD-020 已退回 In Review，但 SD-ORDER、SD-NOTIFY 表頭與 00-SD-PLAN:9 仍寫「Approved 2026-12-24」，00-SD-PLAN:20 的核准順序漏了 PRD-020。GLOBAL §3.4（:136）也還寫「PRD-010（Approved 2026-12-24）」 | SD-ORDER R4-B1、SD-NOTIFY N6-1。核准順序改為：PRD-010、014、018、020 重新核准 → SD-ORDER / NOTIFY / SUPPLY / TRUST |
+| Z12 | SD-GLOBAL-SPEC.md:39、:41；`CareNoteService.java:125`、`CareMediaService.java:61`；`AdvisoryLockService.java:31` | (a) 第 39 行「直接呼叫 `pg_advisory_xact_lock(lockId)`」（單一 bigint）與第 41 行「一律 `(namespace, key)`」相互矛盾。(b) 登記表寫「所有」advisory lock 都要登記，但既有的 `CareNoteService`、`CareMediaService` 用單一 bigint 版（`Math.abs(hashCode)`，經 `AdvisoryLockRepository`）沒有列入。PostgreSQL 的單鍵與雙鍵空間不重疊，所以和 7001 / 7002 不會撞，但表格不完整。(c) 「UUID 以字典序取鎖」與實際的鎖鍵（`UUID.hashCode()`）不一致，見 SD-TRUST T4-7 | 第 39 行改為「新程式一律用 `(namespace, key)` 雙參數版」；登記表加一列「舊單鍵 bigint（SD-CARE 未重建：`CareNoteService`、`CareMediaService`），重建時改用命名空間」；取鎖順序改為「依實際的 int key」 |
+| Z13 | SD-ORDER 內文 CQ 引用 vs baseline CQ | SD-ORDER 自己的 §12 CQ-53~57 與 baseline CQ-53~57 編號相同，內文未加前綴的引用有歧義（例：SD-ORDER:517「CQ-57」原本指 baseline 爭議期間行程，現在 §12 CQ-57 是 `/admin/sitters` 轉址）。跨 SD 引用都寫成「SD-ORDER CQ-57」，所以沒有歧義 | SD-ORDER R4-3：內文指 baseline 的引用加前綴，不重新編號 |
+
+### 核對通過
+
+- 編號：SD-TRUST M27 / M28、P10-9 / P10-10、P29-8、CQ-18；SD-SUPPLY F-8 / F-9、CQ-11 / 12；SD-NOTIFY N-5、N-48 / N-49；SD-ORDER CQ-55~57 在各自文件內都只出現一次（除 Z13 的 baseline 歧義）。
+- 路由：FRONTEND §2.13 的 `/admin/sitters` ⇄ `/admin/trust-scores` 過渡與反轉、`/sitter/referral/:ownerId`、`/owner/sitters`、`/owner/favorites`、`/owner/referrals/:referralId` 與 SD-ORDER M35、SD-TRUST P10-8 / P29-6、SD-SUPPLY F-6、SD-NOTIFY N-1 一致；沒有新增後端路徑，`openapi.json` 不受影響（P10-0 不改路徑）。
+- `hasDeclinedOrderOf`：SD-ORDER §2.3.5 / §2.4.1 與 SD-TRUST §2.6.1、§14 的簽名與刪除時點一致。
+- Flyway：本批沒有新遷移；最大版號仍是 `V20261220_10`，SD-NOTIFY `V20261224_10` 不撞號。
+- SD-ERD §2.4 `FAVORITE_SITTER` / `TRUST_CIRCLE` 補述與 SD-SUPPLY CQ-11、SD-TRUST M27 / CQ-18 一致。
