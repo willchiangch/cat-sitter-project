@@ -35,3 +35,44 @@
 | CQ-5 | 飼主能否把自己帳號的 SITTER profile 加入清單？ | 不能：422 `FAVORITE_SELF_NOT_ALLOWED`（比照 baseline §1.1 不可預約自己） |
 | CQ-6 | 清單中的保母註銷後怎麼呈現？ | 卡片保留、顯示「帳號已移除」、不可點擊、可移除、計入 50 位上限 |
 | CQ-7 | 匿名訪客在預約頁按 ♥ | 導向 `/login?redirect=/booking/{sitterId}`；登入後不自動加入，需再按一次 |
+
+---
+
+# 審查：PRD-019（第 2 輪，2026-12-24）
+
+結論：可核准
+
+> 受審：`docs/sa/fr/PRD-019-favorite-sitters.md`（In Review，HEAD 13431f9）。2 子模組，AC 7 + 6 = 13；BR 16；CQ-1~11 皆已決（使用者 2026-12-24，視為出處，不重開）。
+> 對照：baseline §1.1、§1.2、§2.1、§3.5、§3.7、§6；PRD-005（Approved）§4.1、§4.4 步驟 4.7、BR-6、BR-7、BR-14、EX-18；PRD-018（Approved）BR-9、BR-10、BR-18、BR-19；PRD-001（Approved）§3、BR-14、BR-25；PRD-014（Approved）§4.4；SD-ORDER §2.4.1 / §2.4.2 `SitterBookabilityQuery.evaluate`（第 369、399 行）；SD-SUPPLY §2.4.2、R-10、CQ-6（註銷時刪頭像物件）。
+> 阻擋 0、重要 0、建議 5；新增 CQ 0。
+
+## 第 1 輪問題處理狀態
+
+| 第 1 輪 # | 嚴重度 | 狀態 | 依據 |
+|----------|--------|------|------|
+| 1 | 阻擋 | 已解決 | BR-5、BR-8、EX-11、AC-2.3（三成因 DOM / API 相同）、AC-2.4（與 E31 同值） |
+| 2 | 阻擋 | 已解決 | BR-2（三管道）、§4.3 引用 PRD-005 BR-14、刪除 Email 搜尋與 `COMPLETED` 頁按鈕（G-3） |
+| 3 | 阻擋 | 已解決 | §3 權限表、BR-4、BR-13、BR-15、EX-1~EX-7、AC-1.7 |
+| 4~13 | 重要 / 建議 | 已解決 | 表頭改 SD-SUPPLY；BR-1 / BR-3 / BR-6（上限、冪等、判斷順序）；§4.4 底部導覽「保母」；BR-7 / BR-10；AC 改 Given/When/Then；BR-14 名詞邊界；BR-11；§9 效能；背景改「開啟清單時」 |
+
+## 本輪檢查結果
+
+- **單一可預約判斷**：BR-5 指定 SD-ORDER `SitterBookabilityQuery.evaluate(sitterId, viewerId)`，與 E31、SD-SUPPLY SP5 同一實作（SD-ORDER 第 399 行）；AC-2.4 驗同值。符合。
+- **黑名單不揭露**：`UNAVAILABLE` 三成因回應與 DOM 相同（BR-5、AC-2.3）；加入回應不含 `bookability`（BR-4、AC-1.3 情境 2）。BR-7 讓隱藏保母的名稱 / 頭像可被取得 sitterId 者讀到，屬使用者 2026-12-24 已接受的取捨（CQ-8），且不區分 `UNAVAILABLE` 成因；PRD-018 BR-9 回寫已列 §9.2。符合。
+- **Email 列舉**：無任何以 Email / 名稱查人的入口（BR-2）；404 三情境同 body（BR-4、AC-1.3）。符合。
+- **權限 / 例外表**：OWNER / SITTER / ADMIN / 匿名全列；BOLA 不適用有說明（EX-4）；方案、樂觀鎖、外部服務皆有不適用理由（EX-14~16）。完整。
+- **與 Approved 一致**：PRD-005 BR-14 上限 50 與冪等語意吻合（BR-1、BR-3、AC-1.5 情境 2）；`SELF` 與 baseline CQ-25 一致（BR-13）。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §4.1 第 47–49 行；§9 第 150 行 API | ♥ 的初始狀態（`aria-pressed`）資料來源未寫：E31 不回「是否已在清單」，§9 API 也沒有單筆查詢；另未寫「已加入狀態下再按 ♥」的行為（預約頁不提供移除） | 補一句：預約頁以列表 API（≤ 50 筆）或 E31 擴充欄位判斷初始狀態（由 SD-SUPPLY 定）；已加入狀態 ♥ 不可點擊（或點擊不送 request） |
+| 2 | 建議 | BR-8 第 93 行 | 文案只定四值，未涵蓋 `SELF`。新資料不會出現（BR-13、PRD-005 O1 擋自我預約），但沿用的 `client_favorite_sitters` 舊資料可能有 owner = sitter 同帳號的列 | 寫明上線遷移刪除 owner 帳號 = sitter 帳號的列，或列表遇 `SELF` 時不回該筆 |
+| 3 | 建議 | AC-2.2 第 139 行 | P 的 Given「被 ADMIN 停權**或**本月額度已滿」不是確定的測試資料 | 擇一（例：P 停權），或拆 P1（停權）、P2（額度已滿）兩張卡，結果皆「暫停接受新預約」 |
+| 4 | 建議 | BR-15 第 100 行 | 移除時 `sitterId` 非 UUID 的回應未寫（加入有 BR-6 的 400，移除只寫「不存在 → 204」） | 補：非 UUID → 400 `VALIDATION_FAILED`（`field=sitterId`），與 BR-6 一致 |
+| 5 | 建議 | AC-1.5、AC-1.7 | 各含 3~4 個情境，仍可測但 TS 對應時需拆步驟 | 不需改 PRD；TS-019 撰寫時每個情境一列步驟 |
+
+## 待使用者回答
+
+無。

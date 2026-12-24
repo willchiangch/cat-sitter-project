@@ -42,3 +42,45 @@
 | CQ-8 | 是否確認 MVP 不做折扣碼？（BR §5.7.1 有寫） | 確認不做；推廣與補償一律由 ADMIN 人工展期 |
 | CQ-9 | ADMIN 後台的前端形式 | 沿用 PWA 內 `/admin/*` 路由（已有 E2E 與 testid），不用 Retool；桌機優先、不要求手機版；SD-FRONTEND-SPEC 第 273 行同步更正 |
 | CQ-10 | 調解結案通知 `ORDER_MEDIATED` 的對象、類別與文案 | 通知雙方；類別 `ORDER_AFFAIR`（可關閉）；文案「平台已完成此訂單的調解，結果：{已結案 / 已取消}」；O15 / O17 作廢 `SUBMITTED` 補款的通知依 baseline §3.6 不可關閉 |
+
+---
+
+# 審查：PRD-020（第 2 輪，2026-12-24）
+
+結論：可核准
+
+> 受審：`docs/sa/fr/PRD-020-admin-dashboard.md`（In Review，HEAD 13431f9；拆卡後歸 SD-ORDER）。3 子模組，AC 8 + 8 + 5 = 21；BR 18；CQ-1~14 皆已決（使用者 2026-12-24，視為出處，不重開）。
+> 對照：baseline §1.2（CQ-18、CQ-84）、§3.2 O15 / O16 / O17、CQ-57、§3.3、§3.6、§3.7、§4；PRD-007（Approved）BR-8、BR-16、BR-24~26、EX-25~27、AC-3.6；PRD-024（Approved）§4.5、T2、BR-14、BR-15；PRD-009（Approved）§4.4、CQ-14；PRD-014（Approved）N-14、N-28、N-47、CQ-16；PRD-017（Approved）§4.4；SD-ORDER O15 / O17（第 481–482 行）、E29 錯誤順序（第 1723 行）、`cancel_reason_code=ADMIN_MEDIATED`（第 1535 行）、`INVALID_ADJUSTMENT_AMOUNT`（第 1868 行）。
+> 阻擋 0、重要 0、建議 3；新增 CQ 0。
+
+## 第 1 輪問題處理狀態
+
+| 第 1 輪 # | 嚴重度 | 狀態 | 依據 |
+|----------|--------|------|------|
+| 1 | 阻擋 | 已解決 | 拆卡：訂閱開通 → PRD-012 主流程 D；信用指標 → PRD-029；KYC / 停權 / 敏感詞只留入口（§4.1、BR-18）；歸屬 SD-ORDER |
+| 2 | 阻擋 | 已解決 | BR-8：不改 `total_amount`，`ADMIN_ADJUSTMENT` ≤ 已收淨額 − 本次自動補登（與 SD-ORDER 第 905 行一致）；AC-2.3 `maxAmount=1000` |
+| 3 | 阻擋 | 已解決 | §5 T2 / T3：終態由行程判斷、`IN_PROGRESS` → 409 `VISITS_NOT_FINISHED`；AC-2.1、2.2、2.4 |
+| 4 | 阻擋 | 已解決 | §4.5 承接 PRD-024 BR-14 / BR-15（已匯出 / 未匯出、補款 `VOID`、待辦 `RESOLVED`）；§4.2 / §4.3 待辦與唯讀範圍；§4.6 調解結果區塊（PRD-009 CQ-14） |
+| 5 | 阻擋 | 已解決 | BR-12 只用 `ADMIN_ADJUSTMENT`；AC-2.1 改線下登記 |
+| 6 | 阻擋 | 已解決 | BR-18：不做凍結訂閱、撤銷認證、強制隱藏；敏感詞只留入口 |
+| 7~17 | 重要 / 建議 | 已解決 | BR-18（警告 / 註銷不做）；KYC AC 刪除；CQ-7 移 PRD-012；CQ-6 移 PRD-029；BR-9 文字依據；§3 權限表與分頁；不建全域稽核；BR-13 / BR-14 通知；CQ-8、CQ-9；手續費揭露移 PRD-015 |
+
+## 本輪檢查結果
+
+- **狀態機**：T1（O16）錯誤碼取鎖前 403 / 鎖後 409 與 PRD-007 BR-16、EX-25、EX-27 一致；T2 / T3 與 baseline O15 / O17、SD-ORDER 第 481–482 行一致；附帶轉移 T4~T8 對應 PRD-024 T2~T4。
+- **權限**：OWNER / SITTER → 403 `ROLE_MISMATCH`（含帶本人訂單 id，AC-1.2）；ADMIN 唯讀範圍與寫入不擴大（BR-4、AC-1.5）。
+- **跨角色競爭**：保母確認 vs ADMIN 作廢（AC-1.7）、保母開始行程 vs 調解（AC-2.8）、兩位 ADMIN 調解（AC-2.6）。
+- **通知**：`ORDER_MEDIATED` 可關閉、N-28 / N-14 不可關閉，與 baseline §3.6、PRD-014 一致；PRD-014 N-47 回寫已列 §9.2。
+- **出處**：新增規則皆有使用者決定或 Approved 卡出處。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §3 第 37–38 行；EX-3 第 155 行 | EX-3 只寫「讀取」不在範圍的訂單 → 403；E16 / E29 對範圍外訂單也是 403 `FORBIDDEN`（SD-ORDER E29 G5，第 1723 行），本卡未寫 | EX-3 改為「讀取或對範圍外訂單呼叫 E16 / E29」 |
+| 2 | 建議 | EX-10 第 162 行 | 括號「鎖後出現新的 `SUBMITTED` 退款未涵蓋」在 `DISPUTED` 凍結下不會發生（baseline CQ-48：爭議期間 payment 使用者操作一律 409）；且 SD-ORDER 在取鎖前（G6）就驗 `refundDecisions` | 刪除該括號，避免 TS 寫出無法構造的情境 |
+| 3 | 建議 | AC-1.7 第 187 行 | 兩位 ADMIN 同時作廢同一筆（O16）未覆蓋；預期後到者 403 `FORBIDDEN`（待辦已關閉，取鎖前）或 409 `PAYMENT_STATE_CONFLICT`（已通過授權） | 在 AC-1.7 補一句，或由 TS-020 依 PRD-007 EX-25 / EX-27 補步驟 |
+
+## 待使用者回答
+
+無。

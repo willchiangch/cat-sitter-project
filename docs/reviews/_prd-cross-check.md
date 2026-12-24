@@ -52,3 +52,101 @@
 | SD-FRONTEND-SPEC | 第 273 行 | PRD-020 CQ-9 | 答覆後 |
 | SD-GLOBAL-SPEC | 第 127 行「允許的例外」`referral-candidates?ownerId=`、`CreateReferralRequest.ownerId` | PRD-010 CQ-3（刪除 D 段後例外可移除；婉拒後轉介的飼主取自訂單） | PRD-010 核准後 |
 | GatekeeperService.isBlocked（程式） | 白名單 PRO 生效、只比對 `target_user_id` | X-1、X-2 | SD-IDENTITY R2 |
+
+---
+
+# 第 2 輪跨卡檢查（2026-12-24）
+
+> 範圍：改寫後的 PRD-019、PRD-010、PRD-020（In Review）、新卡 PRD-029（In Review）、PRD-012 主流程 D（卡片維持 Draft，只審 D 段）。對照 Approved 的 baseline、PRD-001 / 005 / 006 / 007 / 009 / 014 / 017 / 018 / 024 / 027 與 SD-ORDER、SD-SUPPLY、SD-TRUST、SD-FRONTEND-SPEC。各卡單獨問題見各自 review 檔第 2 輪（PRD-029 為第 1 輪）。
+> 結論：PRD-019、PRD-010、PRD-020、PRD-029 皆無阻擋（可核准）。新 CQ 3 個：PRD-010 CQ-20、CQ-21，PRD-029 CQ-7，建議核准前一併回答。PRD-012 主流程 D 無阻擋，但有 2 項重要（D.1 選保母機制、D.6 通知類別回寫）。
+
+## 1. 第 1 輪跨卡項目處理狀態
+
+| # | 狀態 | 依據 |
+|---|------|------|
+| X-1 | 已解決（PRD 層） | PRD-010 BR-11 改 `bookability = BOOKABLE`；G-1 `isBlocked` 可退役 |
+| X-2 | 已解決（PRD 層） | 同上；`isBlocked` 程式修正 / 退役仍待 SD-TRUST / SD-IDENTITY |
+| X-3 | 已解決 | PRD-019 BR-5 改呼叫共用判斷（G-1） |
+| X-4 | 已解決 | PRD-019 BR-14；PRD-010 §1 不用「白名單」 |
+| S-1 | 已解決 | PRD-010 §4.4、BR-10 |
+| S-2~S-5 | 已解決 | PRD-020 §5 T2 / T3、BR-8、§4.5、BR-12 |
+| S-6 | 已解決 | PRD-019 BR-2 |
+| C-1 | 已解決（見本輪 R2-2 一個殘留管道） | PRD-019 BR-2 / BR-4；PRD-010 BR-2 / BR-21；D 段刪除（BR-20） |
+| C-2、C-3 | 已解決 | 見本輪 R2-1 |
+| C-4、C-5 | 已解決 | PRD-020 BR-18、§4.1 只留入口 |
+| C-6 | 已解決 | PRD-029 |
+| C-7 | 已解決 | PRD-010 BR-15；PRD-012 第 42 行回寫已列 |
+| C-8 | 已解決 | PRD-010 §9.2、PRD-020 §9.2 列 PRD-014 回寫 |
+| C-9 | 已解決（見本輪 R2-3 新缺口） | PRD-019 BR-10；PRD-010 BR-23；PRD-020 不做 ADMIN 註銷 |
+| C-10 | 已解決 | PRD-019 BR-7、PRD-010 BR-9 依 DN-1 |
+| C-11 | 已解決 | PRD-019 → SD-SUPPLY；PRD-010、PRD-029 → SD-TRUST；PRD-020 → SD-ORDER（CQ-11）；PRD-012 D → SD-BILLING |
+| C-12 | 已解決 | PRD-020 BR-1 |
+
+## 2. 本輪跨卡檢查
+
+| # | 主題 | 涉及 | 結果 | 處理 |
+|---|------|------|------|------|
+| R2-1 | 可預約判斷單一來源 | PRD-019 BR-5、PRD-010 BR-11 / BR-12、PRD-005 §4.1、PRD-018 BR-9 | 一致：三處皆呼叫 SD-ORDER `SitterBookabilityQuery.evaluate(sitterId, viewerId)`（SD-ORDER 第 369、399 行），E31 / SP5 同一實作；PRD-019 viewer = 飼主本人，PRD-010 viewer = 訂單 owner。PRD-029 BR-5 明定信用指標不是輸入 | 無 |
+| R2-2 | Email 列舉 | PRD-019、PRD-010、PRD-029、PRD-012 D | PRD-019 無查人入口；PRD-029 / PRD-012 D 為 ADMIN 專用，不適用。PRD-010 殘留一處：受邀者註銷時可投遞紀錄轉 `WITHDRAWN` 而從邀請者已送出清單消失，不可投遞紀錄則保留，可推知該 Email 曾是保母（T8、BR-23、AC-2.5） | PRD-010 CQ-20 |
+| R2-3 | 已註銷保母的顯示 | PRD-019 BR-10（不顯示名稱 / 頭像，使用者決定）、PRD-010 BR-24（轉介明細頁未定）、PRD-029 §4.1（清單未定）；PRD-000 公開檔案 404 | 三卡規則不一致：只有 PRD-019 定了 | PRD-010 CQ-21、PRD-029 CQ-7，建議預設值皆對齊 PRD-019 BR-10 |
+| R2-4 | 黑名單不揭露 | PRD-019 BR-5 / AC-2.3、PRD-010 BR-11 / BR-12 / AC-3.6 | 無洩漏。PRD-019 BR-7 讓隱藏保母名稱 / 頭像可被持有 sitterId 者讀到：使用者已接受（PRD-019 CQ-8），且不區分 `UNAVAILABLE` 成因；需 PRD-018 BR-9 回寫（下表） | 回寫 |
+| R2-5 | 保母管理清單 → 訂閱開通的「帶入」 | PRD-029 AC-1.4、PRD-012 D.1（Draft） | 兩卡都沒定義帶入機制；PRD-029 的 AC 依賴 Draft 卡行為。從導覽直接進 `/admin/subscription`（未帶保母）時如何選保母，PRD-012 D.1 也未寫 | 兩卡寫明 `/admin/subscription?sitterId={id}`；D.1 補「未帶參數時顯示保母選擇（例：以 Email 搜尋，沿用 PRD-029 清單 API）或導回 `/admin/sitters`」；PRD-029 AC-1.4 只斷言 URL，或與 PRD-012 D 同批核准 |
+| R2-6 | 新通知事件的類別 | PRD-012 D.6（`ACCOUNT_AUTH`，不可關閉）vs baseline §3.6 不可關閉清單（第 251 行，「其餘依 PRD-014 偏好」）、PRD-014 BR-18 / §4.4 事件表 | 使用者決定採 `ACCOUNT_AUTH`（CQ-D1），不重開；但等於新增一個不可關閉事件，baseline §3.6 清單與 PRD-014 事件表都沒列，PRD-012 也沒有回寫清單 | 回寫（下表） |
+| R2-7 | 前端對 `IDEMPOTENCY_IN_PROGRESS` 的處理 | PRD-010 AC-3.8（直接顯示錯誤）vs PRD-020 EX-16、SD-FRONTEND-SPEC 第 160 行（同 key 自動重試） | 不一致 | PRD-010 AC-3.8 改為自動重試一次後才顯示錯誤（PRD-010 第 2 輪 #6） |
+| R2-8 | ADMIN 保母查詢入口 | PRD-017 §4.4 步驟 1「於保母管理（PRD-020 入口）以 `sitterId` 查詢」vs PRD-029 BR-10（Email 搜尋清單取代） | PRD-029 §9.1 沒列 PRD-017 回寫 | 回寫（下表） |
+| R2-9 | 訂單狀態機 | PRD-020 T1~T8、PRD-010 轉介（不轉移訂單）、PRD-019（無轉移） | 與 baseline O3 / O15 / O16 / O17、PRD-007 BR-16、PRD-024 T2~T4、PRD-027 BR-3、SD-ORDER 第 481–482 行一致；`cancel_reason_code=ADMIN_MEDIATED` 已在 SD-ORDER 第 1535 行 | 無 |
+| R2-10 | 相依未核准卡 | PRD-019 / PRD-010 / PRD-029 依賴 PRD-000（Draft）註銷；PRD-020 依賴 PRD-000 主流程 G（WebAuthn）；PRD-029 依賴 PRD-012 D | 規則本身已在各卡寫清（不重新定義 PRD-000），只引用 PRD-000 的「註銷」事件；唯 R2-5 是直接斷言 Draft 卡行為 | 見 R2-5 |
+
+## 3. PRD-012 主流程 D（Draft）單獨檢查
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| D-1 | 重要 | 主流程 D.1 第 75 行 | 從導覽進入 `/admin/subscription` 時怎麼選定保母未定（輸入 sitterId？Email 搜尋？）；從 PRD-029 帶入的參數未定；ADMIN 讀取目前等級與到期日的 API 未列 | 見 R2-5 |
+| D-2 | 重要 | 主流程 D.6 第 83 行 | 通知歸 `ACCOUNT_AUTH`（不可關閉）屬使用者決定，但未列回寫：baseline §3.6 不可關閉清單、PRD-014 §4.4 事件表（新增一列：SITTER、平台、`ACCOUNT_AUTH`、不可、SD-BILLING）、SD-NOTIFY 範本 | 在 PRD-012 補「需回寫的文件」並列入下表 |
+| D-3 | 建議 | AC-7 第 127 行、AC-9 第 129 行 | 只定義 `admin-sub-btn-save`，等級選擇、到期日、原因、目前值顯示無 testid | 補 testid（例 `admin-sub-select-tier`、`admin-sub-input-expires-on`、`admin-sub-input-reason`、`admin-sub-current`） |
+| D-4 | 建議 | AC-10 第 130 行 | 「不再被黑名單擋下」不夠具體 | 改為「該飼主的 E31 `bookability` = `BOOKABLE`，不顯示『保母目前不開放預約』」 |
+| D-5 | 建議 | 驗收標準第 119–132 行 | D 段 AC-7~12 接在舊 AC-1~6 後、無子模組；舊段 C「到期降回 FREE」與 D.3 / baseline §2.2「到期鎖定」矛盾（舊段不在本次範圍） | 整卡改寫時 D 段獨立成子模組，並刪除舊段 C 的降級邏輯 |
+
+D 段結論：無阻擋；整卡維持 Draft，不進核准流程。D-1 若不處理，PRD-029 AC-1.4 需改為只斷言 URL。
+
+## 4. 合併回寫清單（去重；只記錄，本次不修改）
+
+### 4.1 Approved 文件
+
+| 文件 | 位置 | 內容 | 來源 |
+|------|------|------|------|
+| baseline | §3.6「通知」不可關閉類別清單 | 加入「ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`）」 | PRD-012 D.6（本輪新增，PRD-012 未列） |
+| PRD-014 | §4.4 C 表 N-44 → 正式事件表 | `REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母；刪「APP Push」）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者、`REFERRAL`、可關閉、只對可投遞紀錄、每次再邀請都發） | PRD-010 §9.2 |
+| PRD-014 | §4.4 C 表 N-47 → 正式事件表 | `ORDER_MEDIATED`（OWNER、SITTER、對象 = 另一方、`ORDER_AFFAIR`、可關閉、SD-ORDER） | PRD-020 §9.2 |
+| PRD-014 | §4.4 事件表新增列 | ADMIN 人工設定訂閱（SITTER、平台、`ACCOUNT_AUTH`、不可、SD-BILLING） | PRD-012 D.6（本輪新增） |
+| PRD-014 | §4.4「不通知」 | 「加入我的最愛」改「加入 / 移除保母清單（PRD-005 BR-14、PRD-019 BR-9）」；補不可投遞邀請、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） | PRD-019 §9.2、PRD-010 §9.2 |
+| PRD-014 | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別顯示於偏好頁、API 可修改 | PRD-010 §9.2 |
+| PRD-018 | BR-9（連動 BR-19）、§9.1 X-1 / X-2 | BR-9 補「保母清單卡片（PRD-019 BR-7）四種狀態回顯示名稱與頭像，已註銷除外」；X-1、X-2 標註已解除。**屬規格內容變更，退回 In Review** | PRD-019 §9.2、PRD-020 §9.2 |
+| PRD-005 | §4.1 預約頁元素 | 新增 ♥ `public-booking-btn-favorite`（同步實作細節，不退回） | PRD-019 §9.2 |
+| PRD-001 | 引言、§9「介面」、§9.1（PRD-010 / SD-SUPPLY 列、第 265 行）、G-6 | 轉介改用 `bookability`，不需獨立轉介黑名單過濾介面；內部信用指標由 PRD-020 改為 PRD-029 | PRD-010 §9.2、PRD-029 §9.1 |
+| PRD-017 | §9.1 X-3 | 註記由 PRD-020 2026-12-24 改寫解除 | PRD-020 §9.2 |
+| PRD-017 | §4.4 步驟 1 | 「於保母管理（PRD-020 入口）以 `sitterId` 查詢」改為「於保母管理清單（PRD-029）以 Email 搜尋」 | PRD-029（本輪新增，PRD-029 未列） |
+| PRD-027 | §9「卡外依賴」、BR-3「黑名單過濾依 PRD-010」 | 註記 PRD-010 已改兩步驟、過濾改 `bookability`（同步說明，不退回；可選） | PRD-010 改寫結果 |
+| SD-ORDER | §6.3 E29、§4.5、§6.5 | 頂層 `basis` 必填 1–500 字，`adjustment` 只留 `amount` | PRD-020 BR-9 |
+| SD-ORDER | §6.3 E2、E27 | 新增 `mediation`（`outcome`、`mediatedAt`、`basis`、`adjustments[]`） | PRD-020 §4.6、BR-15 |
+| SD-ORDER | §7.2 `ORDER_MEDIATED`、§9.1、§9.3 | 文案 / 類別；`/admin/tasks` 兩分頁、空狀態、ADMIN 預設頁；調解確認框；testid | PRD-020 BR-3、BR-7、BR-13 |
+| SD-ORDER | §0 涵蓋 PRD、§1 AC 對應表 | 加 PRD-020 | PRD-020 CQ-11 |
+| SD-ORDER | §2.4.2 `SitterBookabilityQuery` | 批次版（清單 50 筆、候選 50 位）由 SD-SUPPLY / SD-TRUST 提出 | PRD-019 §9.2、PRD-010 §9 效能 |
+| SD-NOTIFY | §7.1 N-44、過渡事件、範本表 | 停用 `TRUST_CIRCLE_ACCEPTED`、`REFERRAL_RECEIVED`；`REFERRAL_RECOMMENDED`、`TRUST_CIRCLE_INVITED` 轉正式；`REFERRAL_RECOMMENDED` 參數改清單、1 則、`link = /owner/referrals/{referralId}`；`ORDER_MEDIATED` 範本；新增 ADMIN 訂閱設定範本 | PRD-010、PRD-020 §9.2；PRD-012 D.6（本輪新增） |
+| SD-SUPPLY | 表頭「擁有的 Table」、§1 第 67–68 行、§2.5、§8.4 `FavoriteSitterService` / `ReferralService`、RR-2、CQ-7、第 114 行 | 列入保母清單表；收藏改 `bookability` + DN-1；轉介候選移 SD-TRUST、條件改 BR-11；「白名單（PRO 門禁）」改 ULTIMATE | PRD-019、PRD-010 §9.2 |
+| SD-TRUST | 表頭第 7 行「涵蓋 PRD」、「擁有的 Table」 | 移除 PRD-020；加 PRD-010（信任邀請、轉介紀錄）、PRD-029（信用指標稽核） | PRD-010 §9.2、PRD-029 §9.1；第 7 行的 PRD-020 移除為本輪新增 |
+| SD-TRUST | §1 範圍外表第 69–70 行、CQ-6、§8.5 M2 / M12、§9.1 第 816 行 | 改為 PRD-010 / PRD-029；`/admin/kyc` sitterId 查詢框由 `/admin/sitters` 取代；清單 / 調整 API、下限約束、稽核表、列鎖 | PRD-029 §9.1 |
+
+### 4.2 其他文件
+
+| 文件 | 位置 | 內容 | 來源 |
+|------|------|------|------|
+| 00-SD-PLAN | §0 SD-ORDER / SD-TRUST / SD-BILLING 列、第 19 行 | PRD-020 移至 SD-ORDER；SD-TRUST 改列 PRD-010、PRD-029；PRD-012 人工開通歸 SD-BILLING | PRD-020、PRD-029 |
+| SD-GLOBAL-SPEC | 第 127 行「允許的例外」 | 刪除 `referral-candidates?ownerId=`、`CreateReferralRequest.ownerId` | PRD-010 |
+| SD-FRONTEND-SPEC | 第 273 行、登入導向、路由表 | ADMIN 改 PWA `/admin/*`、桌機優先；ADMIN → `/admin/tasks`；新增 `/owner/sitters`、`/owner/referrals/:referralId`、`/admin/sitters`（`/admin/trust-scores` 轉址） | PRD-020、PRD-019、PRD-010、PRD-029 |
+| PRD-012（Draft） | 方案表第 42 行；新增「需回寫的文件」 | 刪除信任圈分級；補 D-2 回寫 | PRD-010 BR-15；本輪 D-2 |
+| PRD-015（Draft） | 備註 | 承接金流手續費揭露 | PRD-020 |
+| PRD-000（Draft）/ SD-IDENTITY（未撰寫） | 註銷流程 | 呼叫 SD-TRUST 掛勾執行 PRD-010 BR-23（依 CQ-20 結果調整受邀者側處理） | PRD-010 |
+| PRD-009、TS-009、TS-024、TS-JOURNEY-04 | 「依賴未重寫的 PRD-020」標記 | 核准後解除 | PRD-020 |
+| TS-020、TS-019、TS-010、TS-029 | 全文 | 依新 AC 撰寫 / 重寫 | 四卡 |
+| 程式註解 | `LegacyTrustScoreService`、`AdminTrustScoreController`、`AdminKycList` | 「PRD-020 主流程 E」改 PRD-029 | PRD-029 |
