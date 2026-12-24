@@ -2,13 +2,13 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
+| 狀態 | In Review（2026-12-24 PRD-019 / 010 / 020 / 029 核准回寫：範圍加入 PRD-010、PRD-029，移除 PRD-020，轉介改寫自 SD-SUPPLY 移入，見 §13；前次 Approved 使用者 2026-12-10） |
 | 建立日期 | 2026-12-07 |
-| 涵蓋 PRD | PRD-017（Approved 2026-12-07）。`00-SD-PLAN.md` §0 另列 PRD-010（信任圈 / 轉介）、PRD-020（ADMIN 後台）歸本 SD，兩者仍 Draft，核准後再併入本文件；本版只設計 PRD-017 |
-| 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
+| 涵蓋 PRD | PRD-017（Approved 2026-12-07，本版完整設計）；PRD-010（信任邀請、信任圈、婉拒後轉介，Approved 2026-12-24）、PRD-029（保母管理清單與內部信用指標，Approved 2026-12-24）：本版只登記範圍、歸屬與待設計項（§2.6），API、DDL、狀態機與 AC 對應待下一輪 /sd 增補。PRD-020 已改歸 SD-ORDER（PRD-020 CQ-11，2026-12-24），不再屬本 SD |
+| 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。2026-12-24 起另擁有（設計待下一輪，§2.6）：`trust_relationships`（既有，信任邀請 / 信任圈，PRD-010；需改造）、`referral_logs`（既有，轉介紀錄，PRD-010；需改造為每訂單一筆轉介 + 被推薦保母明細）、信用指標稽核表（新，PRD-029 BR-7，表名待定，append-only）、`profiles.trust_score` 欄位（PRD-029 BR-1；`profiles` 表本身歸 SD-IDENTITY，本 SD 只擁有此欄的寫入）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
 | 依賴的 SD | SD-ORDER（新增 `OrderQueryService.findOwnerIdsWithUnfinishedOrders`，核准後修訂，CQ-1）；SD-NOTIFY（`NotificationService.enqueue()` 加 `category`、5 個類型範本、`NotificationQueryForTest.findByIds`、C11 可選 `?recipientUserId=`，過渡變更，CQ-2）；SD-IDENTITY（未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、`UserDisplayQuery.sitterDisplayNames`（既有過渡實作 `TransitionalUserDisplayQuery`，SD-SUPPLY DN-1 完整退回規則的唯一實作）、帳號註銷時呼叫本 SD 的 `KycAccountLifecycle.onAccountClosed`、KT3，CQ-10）；SD-SUPPLY（同期撰寫：本 SD 不直接呼叫其介面；顯示名稱規則 DN-1、轉介候選條件 §2.5、`SitterPublicProfileServiceImpl` 等過渡改寫歸 SD-SUPPLY）；SD-GLOBAL-SPEC（冪等 §2.4 含新增 `IdempotencyService.hasActiveClaim`、實體基底 §2.5、例外對映 §2.6、空白與字數 §2.7、分頁 §2.8、內部端點 §3.7、稽核 §4.3）。需同步修訂的文件見 §14 |
 | 遵守 | `SD-GLOBAL-SPEC.md`、`SD-FRONTEND-SPEC.md`、`docs/sa/00-DOMAIN-BASELINE.md`（下稱 baseline；§3.6 CQ-73 已於 2026-12-07 修訂含保母 KYC 通知）、`SD-ORDER.md`（判斷順序代號 G1–G7 沿用其 §6.1） |
-| 取代 | SD-017（本 SD 核准後由使用者改 `Superseded`）；SD-010、SD-020 待 PRD-010 / 020 併入時再處理 |
+| 取代 | SD-017（本 SD 核准後由使用者改 `Superseded`）；SD-010 待 PRD-010 設計完成後由使用者改 `Superseded`；SD-020 改由 SD-ORDER 取代（PRD-020 CQ-11） |
 
 > 共用概念（角色、SaaS 方案與「只擋新生意」、訂單狀態、錯誤碼與判斷順序、時間規則）一律引用 baseline，本文件不重新定義。保母認證狀態值與轉移以 PRD-017 §5 為準。
 > 禁止貼實作程式碼；類別只寫名稱與一句責任。DDL 為契約的一部分，照寫。
@@ -64,10 +64,10 @@
 | 訂閱逾期鎖定 | SD-BILLING | `SubscriptionStatus.locked` = 逾期 或 `SitterStanding.suspended`（SD-ORDER §2.4.2 既有語意），BILLING 實作時呼叫本 SD |
 | 角色切換、保母帳號是否有效（有 SITTER profile 且未註銷）、帳號 Email / 姓名、帳號註銷 | SD-IDENTITY | 本 SD 呼叫 `SitterAccountQuery`、`AccountQuery`；註銷時由 IDENTITY 呼叫本 SD hook |
 | 保母顯示名稱（規則 DN-1：公開名稱 → 帳號名稱） | 規則：SD-SUPPLY §2.3 DN-1；完整退回的唯一實作：SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`（內部呼叫 SD-SUPPLY `findDisplayNames` 再退回 `users.full_name`） | 本 SD 只呼叫 `UserDisplayQuery.sitterDisplayNames`，不自行組合退回、不呼叫 `PublicProfileQuery.findDisplayName`（它只回公開名稱） |
-| `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` 的過渡改寫（含轉介候選條件） | SD-SUPPLY（同一次發布；轉介條件以 SD-SUPPLY §2.5 為準） | 本 SD 只提供 `SitterStandingQuery` 五值語意（§2.3.1）；§8.5 M8 列檢查清單 |
+| `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto` 的過渡改寫；`ReferralService` 第一次發布的過渡改寫（SD-SUPPLY §2.5，已實作） | SD-SUPPLY（同一次發布）。2026-12-24 起 `ReferralService` 後續改寫歸本 SD（§2.6，PRD-010 BR-11） | 本 SD 只提供 `SitterStandingQuery` 五值語意（§2.3.1）；§8.5 M8 列檢查清單 |
 | 通知範本渲染、偏好、Email 投遞與重試 | SD-NOTIFY | 本 SD 在轉移交易內 `enqueue()` 並決定 `mandatory` 與類別 |
-| 信用分數（`profiles.trust_score`）、信任圈、轉介 | PRD-020 / PRD-010（Draft） | 現有端點原樣保留、不在本版設計（§8.5 M12） |
-| ADMIN 後台入口與保母管理清單 | PRD-020（Draft） | 本版只提供過渡入口（§9.1、CQ-6） |
+| 信用分數（`profiles.trust_score`，PRD-029）、信任圈與轉介（PRD-010） | **本 SD**（2026-12-24 PRD-010、PRD-029 Approved 後併入） | 範圍已登記於 §2.6，細部設計待下一輪 /sd；設計完成前現有端點原樣保留（§8.5 M2、M12） |
+| ADMIN 後台導覽入口（PRD-020） | SD-ORDER（PRD-020 CQ-11） | 導覽「實名認證審核」連本 SD `/admin/kyc`、「保母管理」連本 SD `/admin/sitters`（PRD-029）；本 SD 不擁有導覽。保母管理清單屬本 SD（PRD-029，§2.6），取代 `/admin/kyc` 的 sitterId 過渡查詢框（CQ-6） |
 
 ### 2.3 對外提供
 
@@ -121,6 +121,35 @@
 | `KycAccountLifecycle.onAccountClosed` | `UUID userId`、`OffsetDateTime closedAt` | 無 | `MANDATORY` | 無業務例外；DB 例外使註銷交易回滾 |
 | `KycTestSupport.setStanding`（只給 test-data，ArchUnit 限呼叫者） | `UUID sitterId`、`KycStatus status`、`String suspendReason`（SUSPENDED 時預設「E2E 測試停權」） | 無 | `REQUIRED` | 無 |
 | `KycTestSupport.purgeForUsers`（只給 cleanup） | `Set<UUID> userIds` | `List<String>` 物件鍵 | `MANDATORY` | 無 |
+
+### 2.6 PRD-010、PRD-029 範圍登記（2026-12-24 Approved；細部待設計（/sd 下一輪））
+
+> 本節只記錄範圍、歸屬、已知約束與待設計項，不是契約。下一輪 /sd 依 PRD-010、PRD-029 撰寫完整 §1 AC 對應、§3 狀態機、§5 DDL、§6 API、§9 前端後，取代本節。
+
+**PRD-010 信任圈與婉拒後轉介**（AC 依 PRD-010 §8，3 個子模組）
+
+| # | 項目 | 已知約束 | 狀態 |
+|---|------|---------|------|
+| P10-1 | 信任邀請紀錄 DDL：改造 `trust_relationships`（目前 `requester_id` / `target_id` 皆 NOT NULL、`(requester_id, target_id)` 全唯一、只有 `PENDING` / `ACCEPTED`）為：邀請者、正規化 `target_email`、受邀帳號可空（不可投遞）、五狀態 `PENDING` / `ACCEPTED` / `DECLINED` / `WITHDRAWN` / `REMOVED`、送出 / 回應 / 移除時間；同一對保母不分方向至多一筆可投遞的 `PENDING` 或 `ACCEPTED`（例：partial unique on `(LEAST, GREATEST)`）；每次送出一筆 | PRD-010 BR-2、BR-3、BR-21、BR-25、§5 T1~T9；遷移相容前一版程式 | 待設計（/sd 下一輪） |
+| P10-2 | 狀態機與併發：`stateDiagram-v2`；T6 反向邀請視為接受、兩人同時互送只成立一筆；接受 vs 撤回跨使用者互斥（409 `TRUST_REQUEST_STATE_CONFLICT`）；接受時雙方 50 位上限（跨列序列化，鎖鍵需涵蓋兩位保母，避免死鎖的取鎖順序） | PRD-010 BR-3、BR-7、BR-8；GLOBAL §2.3 | 待設計（/sd 下一輪） |
+| P10-3 | 邀請 API：`targetEmail` 送出一律 202 同 body（防列舉，目標相關判斷在 202 之後）；已送出清單、收到的邀請（分頁）、信任圈清單、接受 / 拒絕 / 撤回 / 移除；錯誤碼 `TRUST_INVITE_SELF_NOT_ALLOWED`、`TRUST_CIRCLE_LIMIT_REACHED`、`TRUST_INVITE_PENDING_LIMIT_REACHED`、`TRUST_REQUEST_STATE_CONFLICT`；Email 比對需 SD-IDENTITY 提供依正規化 Email 查保母帳號的介面 | PRD-010 BR-2、BR-6、BR-8、BR-9、BR-21、BR-26；PRD-001 BR-14 | 待設計（/sd 下一輪） |
+| P10-4 | 轉介：候選查詢以 `orderId`（飼主取自訂單，刪除 `?ownerId=`，GLOBAL §3.4 例外已刪）、前置條件用 SD-ORDER `OrderQueryService.isDeclinedBySitter`；候選 = 夥伴中對訂單 owner `bookability = BOOKABLE`（SD-ORDER `SitterBookabilityQuery` 批次版，SD-ORDER §2.4.1 待設計註記；本 SD 提出需求）；送出帶 `Idempotency-Key`、同一訂單一次（409 `REFERRAL_ALREADY_SENT`）、送出時重驗（422 `REFERRAL_TARGET_INVALID` 不指出是誰）；`referral_logs` 改為訂單唯一的轉介 + 被推薦保母明細 | PRD-010 BR-10~BR-12、BR-17、BR-18、BR-20；SD-SUPPLY §2.5（已取代）、RR-2（移入） | 待設計（/sd 下一輪） |
+| P10-5 | 飼主轉介明細頁 `/owner/referrals/{referralId}`（只有訂單 owner 可讀；`owner-referral-*`；已註銷保母顯示「帳號已移除」） | PRD-010 BR-24、CQ-21 | 待設計（/sd 下一輪） |
+| P10-6 | 通知：`REFERRAL_RECOMMENDED` 1 則 + 1 封列出全部、`TRUST_CIRCLE_INVITED` 只對可投遞紀錄；停發 `TRUST_CIRCLE_ACCEPTED`、`REFERRAL_RECEIVED`（SD-NOTIFY §13.10 N-1、N-2，含範本列刪除順序） | PRD-010 BR-13、BR-14 | 待設計（/sd 下一輪） |
+| P10-7 | 註銷掛勾：SD-IDENTITY 註銷同交易呼叫本 SD（與 `KycAccountLifecycle.onAccountClosed` 同一掛勾點，§2.3.2）執行 BR-23 T7~T9 | PRD-010 BR-23、CQ-20；CQ-10 | 待設計（/sd 下一輪）；介面待 SD-IDENTITY |
+| P10-8 | 前端：`/sitter/trust-circle`（`sitter-trust-circle-*`，刪除 `trust-search-*`）、婉拒成功對話框轉介選單（`sitter-referral-*`；入口 `sitter-order-decline-btn-referral` 屬 SD-ORDER §9.1）；舊 `/sitter/referral/:ownerId` 路由去留 | PRD-010 §9 畫面 | 待設計（/sd 下一輪） |
+
+**PRD-029 保母管理清單與內部信用指標**（AC 依 PRD-029 §8，2 個子模組）
+
+| # | 項目 | 已知約束 | 狀態 |
+|---|------|---------|------|
+| P29-1 | 保母管理清單 API（ADMIN）：分頁、依指標低到高、同分 Email 字母序；Email 部分比對、不分大小寫、萬用字元字面化、strip 後為空 = 不搜尋；排除已註銷；每列姓名（帳號姓名）、Email、KYC 五值、停權、指標、高風險（< 60）。Email 屬 SD-IDENTITY，需其提供搜尋介面（含排序所需欄位，避免跨模組 N+1） | PRD-029 §4.1、BR-4、BR-11、BR-14、BR-15；PRD-029 §9.1 SD-IDENTITY 列 | 待設計（/sd 下一輪） |
+| P29-2 | 調整 API：增減值非 0、絕對值 1–100；原因 strip 後 1–200；必帶 `Idempotency-Key`；保母指標列鎖（`SELECT … FOR UPDATE`）序列化兩位 ADMIN；調整後 < 0 → 422 `TRUST_SCORE_BELOW_MIN`（`currentScore`）；回應含前後值；已註銷 → 404；不通知 | PRD-029 §4.2、BR-2、BR-3、BR-8、BR-9、BR-14 | 待設計（/sd 下一輪） |
+| P29-3 | 信用指標稽核表（新，append-only，`AppendOnlyRepository`）與調整歷史 API（新到舊、分頁、操作者 Email 或「系統」） | PRD-029 BR-7、BR-12；NFR-003 SEC-AUDIT-1~3 | 待設計（/sd 下一輪） |
+| P29-4 | 遷移：先把 < 0 改 0 並逐位寫 `SYSTEM` 稽核（可重跑），再加 `CHECK (trust_score >= 0)`；兩步的發布順序需相容前一版程式（舊程式可寫負值，約束須在舊 revision 無流量後的 contract 加） | PRD-029 §4.4、BR-2、BR-13 | 待設計（/sd 下一輪） |
+| P29-5 | 取代現行端點：`GET /api/admin/sitters/trust-scores`、`POST /api/admin/sitters/{sitterId}/trust-score/adjust`（`AdminTrustScoreController` / `LegacyTrustScoreService`，§8.5 M2、M3、M12；現況寫通用 audit log `ADMIN_TRUST_SCORE_ADJUST`、無下限、無列鎖） | PRD-029 §9 API | 待設計（/sd 下一輪） |
+| P29-6 | 前端：`/admin/sitters`（PRD-029 §9 全部 testid）、`/admin/trust-scores` 轉址；每列連 `/admin/kyc/sitters/{sitterId}` 與 `/admin/subscription?sitterId={sitterId}`（後者頁面屬 SD-BILLING / PRD-012 Draft） | PRD-029 §4.1、§9 畫面；SD-FRONTEND-SPEC §2.13 | 待設計（/sd 下一輪） |
+| P29-7 | 指標不得出現在任何 OWNER / SITTER / 匿名回應（現況 `SitterTrustScoreDto` 只在 ADMIN 端點；需確認其他 DTO 未帶出） | PRD-029 BR-5、BR-6 | 待設計（/sd 下一輪；以 ArchUnit 或回應掃描測試保證） |
 
 ---
 
@@ -774,16 +803,16 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | # | 檔案（現況） | 現況 | 處置 |
 |---|------------|------|------|
 | M1 | `SitterKycController` | `/api/sitter/kyc`、`/status`、`/media/{type}`、`/open`；`@RequirePlan(FREE)`；舊包裝格式 `{code:200,data}` | 改為 K1 / K2 / K9；刪 `/open`、`/media`、`/status`；`/api/sitter/kyc` 本身不再有任何映射（§6.2）；移除 `@RequirePlan`；回應改 GLOBAL 格式 |
-| M2 | `AdminKycController` | 詳情以 `recordId`、review 單一端點收 `action`、停權不收原因下限、解除不收原因；全部要 `Idempotency-Key`（`LegacyIdempotencyService`，重複回 409 `DUPLICATE_REQUEST`）；簽名網址另開端點 | 改為 K3–K8；不收 `Idempotency-Key`；信用分數兩支端點移到 `AdminTrustScoreController`（路徑不變） |
+| M2 | `AdminKycController` | 詳情以 `recordId`、review 單一端點收 `action`、停權不收原因下限、解除不收原因；全部要 `Idempotency-Key`（`LegacyIdempotencyService`，重複回 409 `DUPLICATE_REQUEST`）；簽名網址另開端點 | 改為 K3–K8；不收 `Idempotency-Key`；信用分數兩支端點移到 `AdminTrustScoreController`（路徑不變）。2026-12-24：兩支端點將由 PRD-029 正式設計取代（清單分頁 / Email 搜尋、調整冪等與列鎖、下限 0、稽核表，§2.6 P29-1~P29-5，待設計） |
 | M3 | `KycService` / `KycServiceImpl` | 單一交易內上傳 GCS（交易內外部 I/O）、信任客戶端 `Content-Type`（G-15）、狀態檢查無鎖、稽核寫 `log_user_action`、通知走 `@Async AFTER_COMMIT`、每小時 5 次上限（BR-21 已移除）、簽名 10 分鐘、`setOpen(false)` | 拆為 `KycSubmissionService`、`KycReviewService`、`SitterSuspensionService`、`KycQueryService`、`KycStandingLock`、`KycFileInspector`、`KycAuditWriter`、`KycNotifier`、`KycFileRetentionJob`、`KycOrphanCleanupJob`；信用分數方法移到 `LegacyTrustScoreService`（行為不變） |
 | M4 | `TransitionalSitterStandingQuery` | 讀 `profiles.kyc_status`、`SUSPENDED` 壓成 `VERIFIED` | 刪除，改 `SitterStandingQueryImpl`（§2.3.1） |
 | M5 | `BookingRules` | `sitterStandingQuery.get(id).verified()` | 改 `kycPassed()` |
 | M6 | `TransitionalSubscriptionQuery` | 停權讀 `profiles.kyc_status = SUSPENDED` | 改呼叫 `SitterStandingQuery.get(id).suspended()` |
 | M7 | `Profile` 實體 | 映射 `kyc_status`、`is_open` | 移除兩個映射（欄位於本 SD contract 刪）；SD-SUPPLY 同次發布移除其他公開檔案欄位映射，同一檔案、不同欄位 |
-| M8 | `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` | 讀 `profiles.kyc_status` / `isOpen`、`gated`、「保母休息中」 | **由 SD-SUPPLY 改寫**（同一次發布，SD-SUPPLY §8.4；`ReferralService` 候選條件見 SD-SUPPLY §2.5，本 SD 不重述）。本 SD 只負責檢查清單：合併前 `grep` 確認 main 程式碼無任何讀寫 `profiles.kyc_status`、`Profile.kycStatus`、`isOpen` 的地方，且無 `"VERIFIED".equals(standing.kycStatus())` 類比對 |
+| M8 | `SitterPublicProfileServiceImpl`、`PublicProfileResponse`、`FavoriteSitterService`、`FavoriteSitterDto`、`ReferralService` | 讀 `profiles.kyc_status` / `isOpen`、`gated`、「保母休息中」 | **由 SD-SUPPLY 改寫**（同一次發布，SD-SUPPLY §8.4；`ReferralService` 第一次發布的過渡條件見 SD-SUPPLY §2.5，已實作。2026-12-24 起 `ReferralService` 後續改寫歸本 SD，§2.6 P10-4）。本 SD 只負責檢查清單：合併前 `grep` 確認 main 程式碼無任何讀寫 `profiles.kyc_status`、`Profile.kycStatus`、`isOpen` 的地方，且無 `"VERIFIED".equals(standing.kycStatus())` 類比對 |
 | M10 | `AuthService` | 建 profile 時寫 `kycStatus`；`deactivateAccount` 無 KYC 處理 | 移除 `kycStatus` 寫入；`deactivateAccount` 同交易呼叫 `KycAccountLifecycle.onAccountClosed`（過渡，CQ-10）；它是目前唯一寫 `users.is_deleted=true` 的正式路徑（KT3 共用同一註銷核心），新增註銷路徑時同樣須呼叫（§2.3.2） |
 | M11 | `PaymentService`（收款帳號建 profile） | 寫 `kycStatus("UNVERIFIED")` | 移除 |
-| M12 | `AdminKycController` 信用分數、`SitterTrustScoreDto.kycStatus` | 逐筆 `userRepository.findById`（N+1）讀 profile kycStatus | 只把 `kycStatus` 改為 `SitterStandingQuery.getAll`；其餘留待 PRD-020 |
+| M12 | `AdminKycController` 信用分數、`SitterTrustScoreDto.kycStatus` | 逐筆 `userRepository.findById`（N+1）讀 profile kycStatus | 只把 `kycStatus` 改為 `SitterStandingQuery.getAll`；其餘留待 PRD-029（2026-12-24 Approved，原「PRD-020 主流程 E」）：§2.6 P29-1~P29-7，待設計；程式註解「PRD-020 主流程 E」實作時改 PRD-029 |
 | M13 | `NotificationListener`、`KycReviewedEvent`、`SitterSuspendedEvent`、`SitterUnsuspendedEvent` | `@Async AFTER_COMMIT` 呼叫 `createNotification`（失敗不補） | 三個 handler 與事件刪除，改交易內 `enqueue` |
 | M14 | `NotificationService.enqueue`、`NotificationCommand`、`NotificationTemplates` | 類別寫死 `ORDER_AFFAIR` | 新增 `category`（預設 `ORDER_AFFAIR`）、5 個範本、`NotificationQueryForTest.findByIds`（SD-NOTIFY 過渡，CQ-2） |
 | M15 | `MediaStorageService.uploadKycFile`（GCS / Local） | 物件鍵 `kyc/{sitterId}/{type}.{客戶端副檔名}`，重提覆寫舊物件 | 刪除方法；改 `uploadPrivateIfAbsent` + §5.2 鍵 |
@@ -813,7 +842,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | `/admin/kyc/sitters/:sitterId`（TID-10 / TID-14，新；取代 `/admin/kyc/:kycRecordId`） | ADMIN | K4、K5、K6、K7、K8 | 詳情骨架 | 無紀錄：`admin-kyc-sitter-no-record`「尚無認證資料」（仍可依狀態停權 / 解除） | 404「找不到此認證申請」；503「檔案服務暫時無法使用」 | 同上 | `admin-kyc-sitter-status-badge`、`admin-kyc-sitter-email`、`admin-kyc-sitter-full-name`、`admin-kyc-sitter-submitted-at`、`admin-kyc-sitter-image-id-card-front`、`admin-kyc-sitter-image-selfie`、`admin-kyc-sitter-reject-reason`、`admin-kyc-sitter-suspend-reason`、`admin-kyc-sitter-btn-approve`、`admin-kyc-sitter-input-reject-reason`、`admin-kyc-sitter-btn-reject`、`admin-kyc-sitter-input-suspend-reason`、`admin-kyc-sitter-btn-suspend`、`admin-kyc-sitter-input-unsuspend-reason`、`admin-kyc-sitter-btn-unsuspend`、`admin-kyc-sitter-input-reject-reason-error`、`admin-kyc-sitter-input-suspend-reason-error`、`admin-kyc-sitter-input-unsuspend-reason-error`、`admin-kyc-sitter-error`、`admin-kyc-sitter-btn-reload`（重抓 K4）、`admin-kyc-sitter-legacy-file-id-card-front`、`admin-kyc-sitter-legacy-file-selfie` |
 
 - 詳情頁依 `kycStatus` 顯示動作區：`PENDING_REVIEW` → 核准 / 退件；`VERIFIED` → 停權；`SUSPENDED` → 解除停權；其他無動作。
-- `/admin/kyc` 的 sitterId 查詢框是 PRD-020「保母管理」入口完成前的過渡入口（CQ-6）。
+- `/admin/kyc` 的 sitterId 查詢框是 PRD-029 保母管理清單 `/admin/sitters`（Email 搜尋）上線前的過渡入口（CQ-6；2026-12-24 起正式入口由 PRD-029 取代，原寫「PRD-020『保母管理』」）。`/admin/sitters` 上線時移除查詢框與 `admin-kyc-lookup-*` testid（§2.6 P29-6）。
 
 ### 9.2 共通行為
 
@@ -985,7 +1014,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | CQ-3 | 飼主停權通知的 PRD-014 偏好類別 | `ORDER_AFFAIR` | 已決（使用者 2026-12-07 採預設） |
 | CQ-4 | 飼主停權通知的標題、連結，及顯示名稱為空時的寫法 | 標題「保母暫停接受新預約」；連結 `/owner/orders`；`UserDisplayQuery.sitterDisplayNames` 無值（公開名稱與帳號名稱皆空）時以「您預約的保母」取代「保母 {顯示名稱}」 | 已決（使用者 2026-12-07 採預設） |
 | CQ-5 | 保母 KYC 通知標題（PRD 只給內文 / 橫幅字） | 依 §7.2 | 已決（使用者 2026-12-07 採預設） |
-| CQ-6 | PRD-020 保母管理入口未定，ADMIN 如何進入非待審保母的停權頁 | 過渡：`/admin/kyc` 以 sitterId 查詢；PRD-020 改寫時改為 Email 搜尋 / 保母清單 | 已決（使用者 2026-12-07 採預設） |
+| CQ-6 | PRD-020 保母管理入口未定，ADMIN 如何進入非待審保母的停權頁 | 過渡：`/admin/kyc` 以 sitterId 查詢；PRD-020 改寫時改為 Email 搜尋 / 保母清單 | 已決（使用者 2026-12-07 採預設）。2026-12-24 更新：正式入口為 PRD-029 保母管理清單 `/admin/sitters`（Email 搜尋，PRD-029 BR-10），每列連 `/admin/kyc/sitters/{sitterId}`；`/admin/sitters` 上線後移除 `/admin/kyc` 的 sitterId 查詢框（`admin-kyc-lookup-*`），隨 §2.6 P29-6 設計 |
 | CQ-7 | 遷移前已停權的保母沒有原因 | 回填「遷移前停權，原因未記錄」 | 已決（使用者 2026-12-07 採預設） |
 | CQ-8 | `profiles.is_open` 由誰刪 | 只由本 SD contract（`V20261212_40`，原 `V20261207_30`）刪，`IF EXISTS`；前置 SD-SUPPLY expand 已執行、SD-SUPPLY 程式不讀該欄（§5.3） | 已決（與 SD-SUPPLY 協調 2026-12-07；SD-SUPPLY 需同步修訂表頭與 contract） |
 | CQ-9 | 與 SD-SUPPLY 同期撰寫的 Flyway 版號衝突 | TRUST `V20261207_10` / `V20261212_40`；SUPPLY `V20261207_20` / `V20261212_30`；contract 版號必須大於第一次發布已套用的最大版號（§5.1 版號規則） | 已決（與 SD-SUPPLY 協調 2026-12-07；第 2 輪審查 R2-B1 將 TRUST contract 由 `_11` 改 `_30`；2026-12-12 兩支 contract 改為 `V20261212_40` / `_30`，依 SD-NOTIFY CQ-4，使用者 2026-12-12 決定） |
@@ -999,6 +1028,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 狀態 Approved → In Review（範圍與擁有表變更）：表頭涵蓋 PRD 加 PRD-010、PRD-029（只登記範圍）、移除 PRD-020（改歸 SD-ORDER），擁有的 Table 加 `trust_relationships`、`referral_logs`、信用指標稽核表（新）、`profiles.trust_score` 欄位，取代欄 SD-020 改由 SD-ORDER；§2.2 第 69–70 行改為本 SD 範圍 / SD-ORDER 導覽，`ReferralService` 後續改寫自 SD-SUPPLY 移入；新增 §2.6 範圍登記與待設計 P10-1~P10-8、P29-1~P29-7；CQ-6 正式入口改 PRD-029 `/admin/sitters`；§8.5 M2 / M8 / M12 改指 PRD-029 / 本 SD；§9.1 過渡查詢框說明改 PRD-029。PRD-017 的既有設計內容未改 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-010 §9.2、PRD-029 §9.1） |
 | 2026-12-19 | 第二次發布（狀態維持 Approved）：contract `V20261212_40__trust_kyc_contract.sql` 由 `db/pending/*.sql.next` 移入 `db/migration`，與 SD-NOTIFY `_20`、SD-SUPPLY `_30` 同批；唯讀預檢 `trust_contract_precheck.sql` 2026-12-19 於正式站執行，c0 expand 已套 / contract 未套 / 兩欄仍在，c01–c04 全為 0；`KycMigrationIntegrationTest` 改以真 Flyway 依版號跑 `db/migration`（`ScratchDatabase.migrateWithPending` 移除），`fullChainFromEmpty` 改停在 `20261212.10` 驗第一次發布狀態 | 第二次發布 |
 | 2026-12-16 | 飼主停權通知 `SITTER_SUSPENDED_OWNER` 的保母名稱維持 SD-SUPPLY DN-1（`UserDisplayQuery.sitterDisplayNames`，TS-J05 Q-2、CQ-4 不變），內容無變更（狀態不變）。同日曾改為「只用公開名稱」，已撤回 | 使用者 2026-12-16 改決定，維持 DN-1 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.5 T-1 ~ T-4：§2.4 SD-NOTIFY 介面列與 §7.2 前註改用新 `NotificationCommand`（`SITTER_SUSPENDED_OWNER` 的 `subjectUserId = sitterId`）、範本改引用 SD-NOTIFY §7.3 第 3 組（T-1、T-2）；§9.1 `/sitter/kyc` 補雙角色以 OWNER 開啟先出現 BR-25 切換提示（T-3）；§10.2 `emailPreferences` 400 欄位名改 `emailPreferences.{類別}`、`NotificationEmailDispatchScopeIntegrationTest` 移交 SD-NOTIFY、Email 派送觸發改引用 NC1；§12 CQ-2 改已決；§14 SD-NOTIFY 列改已接手（T-4） | SD-NOTIFY 同批文件回寫（實作審查 #2） |

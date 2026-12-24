@@ -2,10 +2,10 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
+| 狀態 | In Review（2026-12-24 PRD-019 / 010 / 020 / 029 核准回寫：PRD-020 併入、E29 / E2 / E27 / E28 契約與 §9 ADMIN 畫面變更，見 §13） |
 | 核准 | 前次核准：使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13）。2026-12-20 核准後修訂（熟客名單（保母登錄）免填 `SITTER_LISTED`，依 PRD-001 §9.3 X-4；PRD-001 / 005 / 006 與 baseline 2026-12-19 同批核准）；使用者 2026-12-20 核准。2026-12-20 R1 實作審查追加門禁 NULL 列兩處修正（M34），使用者 2026-12-20 再核准 |
 | 建立日期 | 2026-11-22 |
-| 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；PRD-005、PRD-006 於 2026-12-19 核准後修訂再核准（熟客名單（保母登錄））；對應表見 `00-SD-PLAN.md` §0） |
+| 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；PRD-005、PRD-006 於 2026-12-19 核准後修訂再核准（熟客名單（保母登錄））；對應表見 `00-SD-PLAN.md` §0）；PRD-020（Approved 2026-12-24；ADMIN 後台導覽、待辦清單、訂單唯讀頁、O16 作廢畫面、O15 / O17 調解與調解結果呈現，歸屬依 PRD-020 CQ-11；API 原本即屬本 SD，§1.10） |
 | 擁有的 Table | `orders`、`order_items`、`order_item_pets`、`order_answers`、`order_plan_snapshots`、`order_snapshots`、`payments`、`payment_submissions`、`modification_requests`、`order_logs`、`admin_tasks`（只有本 SD 能寫；其他 SD 走本 SD 的 Service）。`idempotency_records` 改由 SD-GLOBAL-SPEC §2.4 擁有（共用冪等機制，DDL 仍在本遷移第 12 段建立） |
 | 依賴的 SD | **同一次發布**（CQ-21 已決，清單見 §8.4）：SD-FULFILL（`VisitCommandService` / `VisitQueryService`，`visits` 建立 / 取消 / 關閉、行程狀態查詢）、SD-NOTIFY（`enqueue()`、投遞欄位遷移、C11 job）、SD-CARE / SD-IDENTITY / SD-TRUST 各一個查詢方法。其他：SD-SUPPLY（方案、問卷題目、公開狀態、我的最愛、收款帳號 `PayoutAccountQuery`）；SD-NOTIFY（`NotificationService.enqueue()`、Email 投遞排程）；SD-TRUST（KYC / 停權狀態）；SD-BILLING（訂閱等級與鎖定即時查詢）；SD-IDENTITY（門禁名單 `GatekeeperQuery`、熟客名單（保母登錄）查詢 `RegularListQuery`，後者 2026-12-20 新增，§2.4.2、§8.5）；SD-CARE（毛孩存在 / 歸屬 / 邏輯刪除） |
 | 遵守 | `SD-GLOBAL-SPEC.md`（§2.3、§4.2 依其註記以 baseline 為準）、`SD-FRONTEND-SPEC.md`、`docs/sa/00-DOMAIN-BASELINE.md` 第 2 版 |
@@ -18,7 +18,7 @@
 
 ## 1. AC 對應實作
 
-> 8 張 PRD 共 **156 條 AC**（PRD-005 24、PRD-006 20、PRD-007 24、PRD-016 24、PRD-023 22、PRD-024 16、PRD-026 8、PRD-027 18）。API 欄以 §2.3 端點代號（E*、C*）與路徑表示，request / response 與錯誤碼見 §6。「訂單鎖」= §3.6.1 `OrderLockService.lockForTransition`（`FOR NO KEY UPDATE` + `lock_timeout 3s`）；「排程鎖」= `tryLockForCron`（`SKIP LOCKED`）；「三段式」= §3.6.2 冪等流程。測試欄的整合測試類別為新建測試（§10.3），`@DisplayName` 以 `PRD-NNN AC-x.y` 開頭。
+> 9 張 PRD 共 **177 條 AC**（PRD-005 24、PRD-006 20、PRD-007 24、PRD-016 24、PRD-023 22、PRD-024 16、PRD-026 8、PRD-027 18；PRD-020 21，2026-12-24 併入，§1.10）。API 欄以 §2.3 端點代號（E*、C*）與路徑表示，request / response 與錯誤碼見 §6。「訂單鎖」= §3.6.1 `OrderLockService.lockForTransition`（`FOR NO KEY UPDATE` + `lock_timeout 3s`）；「排程鎖」= `tryLockForCron`（`SKIP LOCKED`）；「三段式」= §3.6.2 冪等流程。測試欄的整合測試類別為新建測試（§10.3），`@DisplayName` 以 `PRD-NNN AC-x.y` 開頭。
 
 ### 1.1 PRD-005 公開預約頁與送出預約
 
@@ -222,7 +222,7 @@
 
 ### 1.9 PRD-009 後端測試對應（AC 本體與畫面歸 SD-FULFILL §1.4；E2 / E3 / E25 / E26 / E30 / C8 由本 SD 擁有，後端測試由本 SD 承擔）
 
-> 不計入本 SD 的 156 條。畫面互動（AC-1.7 等）由 TS-009 驗證；行程端 `careLog.submitted` / `deadlineAt` 由 SD-FULFILL `OrderVisitListIntegrationTest` 驗證。
+> 不計入本 SD 的 177 條。畫面互動（AC-1.7 等）由 TS-009 驗證；行程端 `careLog.submitted` / `deadlineAt` 由 SD-FULFILL `OrderVisitListIntegrationTest` 驗證。
 
 | PRD | AC | 本 SD 端點 | 後端測試類別 |
 |-----|----|-----------|-------------|
@@ -250,6 +250,34 @@
 | PRD-009 | AC-3.6 飼主訂單分頁歸屬與載入更多 | E3 | `OrderHistoryIntegrationTest` |
 | PRD-009 | AC-3.7 飼主歷史卡片、篩選與空狀態 | E3 `status` / `month` | `OrderHistoryIntegrationTest` |
 | PRD-009 | AC-3.8 修改單、淨額 0、排序與訂單編號 | E30 | `SitterLedgerIntegrationTest` |
+
+### 1.10 PRD-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（2026-12-24 併入）
+
+> PRD-020 只定義畫面、操作流程與可觀察結果；轉移的後端規則沿用 PRD-007（O16）、PRD-024（O15 / O17）既有對應列，本表只列 PRD-020 新增或改變的部分。「畫面」測試由 TS-020（依 PRD-020 重寫）驗證，後端欄位由右欄類別驗證。
+
+| PRD | AC | API / 畫面 | Table / 欄位 | 鎖 / 交易 | 測試 |
+|-----|----|-----------|-------------|----------|------|
+| PRD-020 | AC-1.1 導覽與角色 | 畫面：ADMIN 登入後導向 `/admin/tasks`（SD-FRONTEND-SPEC §2.13）；`/admin/*` 共用導覽 `admin-nav-*`（§9.1）；OWNER / SITTER 不渲染 | — | — | TS-020（畫面）；`frontend/src/components/admin/AdminNav.test.tsx`（§10.3 前端元件測試） |
+| PRD-020 | AC-1.2 ADMIN 端點越權 | E16、E27、E28、E29：OWNER / SITTER → G3 403 `ROLE_MISMATCH`；無 token → G1 401 | 不變 | 鎖前 | `OrderIdentitySecurityTest` |
+| PRD-020 | AC-1.3 待辦清單 | E28 `status=OPEN` / `RESOLVED`、`created_at` 由舊到新、`resolution`；`size` > 50 → 400 `field=size`、`max=50` | `admin_tasks`（`OPEN` 走 `ix_admin_tasks_open_list`；`RESOLVED` 不另建索引，§11.4） | 唯讀 | `AdminTaskListIntegrationTest`（新） |
+| PRD-020 | AC-1.4 訂單唯讀頁內容 | E27（含 `payments[].accountSnapshot`、`modifications`、`adminTasks[]`、`logs[]` 正序、`allowedActions`）；畫面依 `allowedActions` 顯示 `admin-mediation-btn-submit` / `btn-admin-void` | — | 唯讀 | `AdminOrderQueryIntegrationTest` |
+| PRD-020 | AC-1.5 唯讀範圍與寫入不擴大 | E27 `AdminOrderAccessPolicy`；E29 對範圍外 → G5 403、範圍內非 `DISPUTED` → 409 `ORDER_STATE_CONFLICT`（`currentStatus`）；不存在 → 404 | `admin_tasks`（曾有任何待辦） | 鎖前（403 / 404）；訂單鎖（409） | `AdminOrderQueryIntegrationTest` |
+| PRD-020 | AC-1.6 O16 作廢畫面 | E16；畫面 `btn-admin-void`、`admin-void-input-reason`（1–200）、`admin-void-btn-confirm` | 同 PRD-007 AC-3.6 | 訂單鎖 | `AdminVoidIntegrationTest`（後端依 PRD-007 AC-3.6）；TS-020（畫面） |
+| PRD-020 | AC-1.7 O16 舊畫面與競爭 | E16 403 `FORBIDDEN`（取鎖前待辦已關閉）/ 409 `PAYMENT_STATE_CONFLICT`（鎖後重驗）；兩位 ADMIN 同時作廢只 1 筆 log、每方 1 則通知 | `order_logs`、`notifications` | 鎖前授權 + 訂單鎖 | `AdminVoidConcurrencyIntegrationTest`（新增兩位 ADMIN 案例） |
+| PRD-020 | AC-1.8 方案與鎖定不影響 ADMIN | E16、E29 不呼叫 `PlanPolicy` | — | 訂單鎖 | `SubscriptionLockedOrderIntegrationTest`（新增 E16 / E29 案例：FREE + 鎖定、停權） |
+| PRD-020 | AC-2.1 O15 登記調解退款 | E29（頂層 `basis`、`adjustment.amount`）；畫面確認框 `admin-mediation-confirm-dialog`（預估結果依 E27 `visits[]`，§9.2） | `payments`（`ADMIN_ADJUSTMENT`、`adjustment_basis = basis`）、`visits`、`admin_tasks`、`order_logs` `ORDER_MEDIATED` | 訂單鎖 | `MediationIntegrationTest`；TS-020（確認框） |
+| PRD-020 | AC-2.2 O17 無已提供服務 | E29 → `CANCELLED`（`cancelled_by=ADMIN`、`ADMIN_MEDIATED`）；未填調解退款不建 `ADMIN_ADJUSTMENT` | `orders`、`modification_requests` REJECTED、`payments` VOID | 訂單鎖 | `MediationIntegrationTest` |
+| PRD-020 | AC-2.3 SUBMITTED 退款標示與上限連動 | E29 400 `field=refundDecisions`（`paymentIds`）→ 422 `INVALID_ADJUSTMENT_AMOUNT`（`maxAmount` = 已收淨額 − 本次自動補登） | `payments`（`source_payment_id`） | 訂單鎖 | `MediationIntegrationTest` |
+| PRD-020 | AC-2.4 有進行中行程不可調解 | E29 409 `VISITS_NOT_FINISHED`（`visitIds`） | 不變 | 訂單鎖 | `MediationIntegrationTest` |
+| PRD-020 | AC-2.5 欄位驗證 | E29 G6：`basis` strip 後 1–500 code point（含 U+3000）、`adjustment.amount` 1–999,999 整數 | 不變 | 鎖前 | `MediationIntegrationTest` |
+| PRD-020 | AC-2.6 兩位 ADMIN 同時調解 | E29 鎖後 409 `ORDER_STATE_CONFLICT`（`currentStatus`） | `order_logs` 1 筆 | 訂單鎖序列化 | `MediationConcurrencyIntegrationTest`（新） |
+| PRD-020 | AC-2.7 冪等 | E29 `@Idempotent`：同 key 同內容回放；不同內容 422 `IDEMPOTENCY_KEY_REUSED`；缺 key 400 `field=Idempotency-Key` | `idempotency_records` | 三段式 | `MediationIntegrationTest`（§10.2 冪等共通必測） |
+| PRD-020 | AC-2.8 與保母開始行程競爭 | E29 vs SD-FULFILL 開始行程（經 `OrderLockService`） | — | 訂單鎖序列化 | `MediationConcurrencyIntegrationTest`（新） |
+| PRD-020 | AC-3.1 ORDER_MEDIATED 通知 | `enqueue(ORDER_MEDIATED)` 雙方、`ORDER_AFFAIR`、`mandatory=false`、參數 `outcomeLabel`（§7.2）；範本 SD-NOTIFY §7.3 | `notifications`（SD-NOTIFY） | 同交易 | `MediationIntegrationTest` |
+| PRD-020 | AC-3.2 調解作廢補款通知不可關閉 | `enqueue(SUPPLEMENT_VOIDED_BY_ADMIN)` 雙方、`mandatory=true` | `notifications` | 同交易 | `MediationIntegrationTest` |
+| PRD-020 | AC-3.3 飼主 / 保母看到調解結果 | E2 `mediation`（§6.3）；畫面 `owner-order-detail-mediation-result`、`sitter-order-detail-mediation-result` | 讀 `order_logs` `ORDER_MEDIATED`、`payments`（`ADMIN_ADJUSTMENT`） | 唯讀 | `OrderDetailMediationIntegrationTest`（新）；TS-020（畫面） |
+| PRD-020 | AC-3.4 O17 取消結果與 ADMIN 頁 | E2 / E27 `mediation`、`cancellation.reasonCode=ADMIN_MEDIATED`；畫面「平台調解後取消」、`admin-order-mediation-result` | 同上 | 唯讀 | `OrderDetailMediationIntegrationTest`（新）；TS-020（畫面） |
+| PRD-020 | AC-3.5 通知寫入失敗整筆回滾 | E29；`enqueue` 例外 → 500 `INTERNAL_ERROR`、整筆回滾（§7.3） | 全部不變 | 同交易 | `MediationIntegrationTest`（以 `@MockitoSpyBean NotificationService` 注入例外） |
 
 ---
 
@@ -344,7 +372,7 @@
 | E25 | POST | `/api/orders/{orderId}/complete` | OWNER | O11 | PRD-009 |
 | E26 | POST | `/api/orders/{orderId}/service-disputes` | OWNER | O13 | PRD-009 |
 | E27 | GET | `/api/admin/orders/{orderId}` | ADMIN | 唯讀詳情（可讀範圍：`DISPUTED` 或曾有任何待辦） | PRD-020 |
-| E28 | GET | `/api/admin/tasks` | ADMIN | 待辦列表（`status=OPEN`，分頁） | PRD-020 |
+| E28 | GET | `/api/admin/tasks` | ADMIN | 待辦列表（`status=OPEN` 預設 / `RESOLVED`，分頁；PRD-020 BR-3 兩個分頁） | PRD-020 |
 | E29 | POST | `/api/admin/orders/{orderId}/mediation` | ADMIN | O15 / O17（終態由系統依行程判斷，CQ-57） | PRD-020 |
 | E30 | GET | `/api/orders/sitter/ledger` | SITTER | 帳務總覽（payments 加總） | PRD-009 |
 | E31 | GET | `/api/sitters/{sitterId}/booking-context` | 匿名 / 任一角色 | 可預約判斷、門禁過濾後方案、問卷是否需填與題目 | PRD-005 |
@@ -397,6 +425,8 @@
 | `OrderQueryService.hasActiveOrderBetween` | `UUID sitterId`、`UUID ownerId` | `boolean`（非 `COMPLETED` / `CANCELLED`） | `SUPPORTS` | 無 |
 | `OrderQueryService.findOwnerIdsWithUnfinishedOrders` | `UUID sitterId` | `Set<UUID>`（該保母主狀態非 `COMPLETED` / `CANCELLED` 的訂單之相異 `owner_id`，含 `PENDING`；無則空集合） | `SUPPORTS`（唯讀）；單次 `SELECT DISTINCT owner_id`（走 `orders` 的保母索引），不逐筆查 | 無 |
 | `SitterBookabilityQuery.evaluate` | `UUID sitterId`、`UUID viewerId`（匿名 null） | `Bookability`（`SELF` / `NOT_VERIFIED` / `UNAVAILABLE` / `PAUSED` / `BOOKABLE`）= `BookingRules.evaluate(sitterId, viewerId, PlanPolicy.status(sitterId)).bookability()`；判斷順序同 E31（§6.3） | `SUPPORTS`（唯讀、不取鎖） | 無；**不含 404**（呼叫端先以 `PublicProfileQuery.sitterExists` 判斷）。E31 改為呼叫本介面取得 `bookability`，不另寫一份判斷 |
+
+- **`SitterBookabilityQuery` 批次版（待設計（/sd 下一輪），2026-12-24 PRD-019 / 010 核准回寫）**：PRD-019 保母清單（每位飼主 ≤ 50 位，PRD-019 BR-1、§9 效能）與 PRD-010 轉介候選（夥伴 ≤ 50 位，PRD-010 BR-7、§9 效能）都要對一位 viewer 計算多位保母的 `bookability`。本 SD 目前只有單筆 `evaluate`，其內部 `GatekeeperQuery.evaluate`、`SitterStandingQuery.get`、`SubscriptionQuery.current`、月額度計數皆為單筆查詢，50 位逐筆呼叫約 50 × 5 次查詢，超出 Cloud Run 小連線池（Hikari ≤ 2）下單一請求可接受的查詢量。批次版（暫名 `evaluateAll(Collection<UUID> sitterIds, UUID viewerId)` → `Map<UUID, Bookability>`，上限 50，語意與判斷順序必須與單筆版完全相同、不含 404）由 SD-SUPPLY（PRD-019 增補）與 SD-TRUST（PRD-010 併入）下一輪提出需求，本 SD 屆時以修訂加入，並一併要求依賴介面的批次版（`GatekeeperQuery`、`SubscriptionQuery`、月額度計數；`SitterStandingQuery.getAll` 已有）。在批次版核准前，呼叫端不得自行組合判斷（PRD-019 BR-5、PRD-010 BR-11 要求與預約頁同一判斷）。
 
 #### 2.4.2 其他 SD 實作、本 SD 呼叫
 
@@ -720,7 +750,7 @@ sequenceDiagram
 
 #### 3.6.5 `admin_tasks`
 
-見 §3.5；DDL 見 §5.1。ADMIN 列表 E28 只讀此表（依 `created_at`，`ix_admin_tasks_open`）。
+見 §3.5；DDL 見 §5.1。ADMIN 列表 E28 只讀此表（依 `created_at` 由舊到新；`status=OPEN` 走 `ix_admin_tasks_open_list`，`status=RESOLVED` 不另建索引，§11.4）。
 
 #### 3.6.6 GCS 上傳、簽名網址與孤兒檔清除
 
@@ -896,7 +926,7 @@ sequenceDiagram
     participant NOT as SD-NOTIFY
     participant DB as PostgreSQL
     FE->>SVC: POST /api/admin/orders/{id}/mediation（JWT ADMIN, Idempotency-Key）
-    Note over SVC,DB: 交易 A：404；可讀範圍（403）；欄位（400）；認領
+    Note over SVC,DB: 交易 A：404；可讀範圍（403）；欄位（400：basis、adjustment.amount、refundDecisions 格式）；認領
     Note over SVC,DB: 交易 B
     SVC->>DB: 鎖訂單 FOR NO KEY UPDATE
     SVC->>SVC: DISPUTED？（409）
@@ -907,15 +937,17 @@ sequenceDiagram
     SVC->>DB: 未結束變更 REJECTED、ended_at
     SVC->>DB: UNPAID / SUBMITTED payment VOID；flush
     SVC->>DB: exported=true 的退款：INSERT ADMIN_ADJUSTMENT VERIFIED（source_payment_id）
-    SVC->>DB: 手動調解：INSERT ADMIN_ADJUSTMENT VERIFIED（adjustment_basis）
+    SVC->>DB: 手動調解：INSERT ADMIN_ADJUSTMENT VERIFIED（adjustment_basis = 頂層 basis）
     SVC->>DB: 有 DONE / CLOSED_BY_SYSTEM 行程 → COMPLETED（completed_by=ADMIN），否則 CANCELLED（ADMIN_MEDIATED）
     SVC->>DB: 所有 OPEN admin_tasks → RESOLVED ADMIN_MEDIATED
-    SVC->>DB: INSERT order_logs ORDER_MEDIATED
-    SVC->>NOT: enqueue 雙方 ORDER_MEDIATED；作廢 SUBMITTED 補款時另發 SUPPLEMENT_VOIDED_BY_ADMIN
+    SVC->>DB: INSERT order_logs ORDER_MEDIATED（payload 含 basis 全文）
+    SVC->>NOT: enqueue 雙方 ORDER_MEDIATED（outcomeLabel 已結案 / 已取消）；作廢 SUBMITTED 補款時另發 SUPPLEMENT_VOIDED_BY_ADMIN
     SVC->>DB: 冪等紀錄 COMPLETED
     Note over SVC,DB: commit B
     SVC-->>FE: 200
 ```
+
+- 畫面在呼叫 E29 前先顯示確認框 `admin-mediation-confirm-dialog`（PRD-020 BR-7、CQ-13）：預估結果只依同一次 E27 回應的 `visits[]` 計算（任一 `DONE` / `CLOSED_BY_SYSTEM` →「結案」，否則「取消」），不另呼叫 API；按確認才產生 `Idempotency-Key` 並送出。終態仍由交易 B 依鎖後行程判斷，畫面以 E29 回應 `status` 為準（§9.2）。
 
 ---
 
@@ -1527,7 +1559,7 @@ Response 201：`{ "orderId", "status": "PENDING", "baseAmount", "reviewExpiresAt
 
 #### E2 `GET /api/orders/{orderId}`
 
-Response 200：`{ "orderId", "status", "role": "OWNER|SITTER", "counterpart": { "userId", "displayName" }, "firstServiceDate", "lastServiceDate", "reviewExpiresAt", "baseAmount", "quote": { "original": { "baseAmount", "surchargeAmount", "discountAmount", "pricingNotes", "totalAmount", "quotedAt" }, "adjustments": [ { "modificationId", "kind", "type", "effectiveAt", "removedVisitDates", "addedItems": [ { "date", "planTitle", "dailyCount" } ], "totalBefore", "totalAfter", "amountChange" } ], "totalAmount", "quotedAt" } | null, "sitterTier", "modificationPricingMode", "groups": [ { "orderItemId", "source", "planId", "planTitle", "unitPrice", "bookableFrom", "bookableTo", "dates", "dailyCount", "pets": [ { "petId", "name", "type", "deleted" } ] } ], "visits": [ { "visitId", "serviceDate", "planId", "status", "completedAt", "careLogSubmitted" } ], "questionnaireStatus", "questionnaireExemptReason", "payments": [ 摘要同 E10 但不含帳號快照 ], "openModification": { "modificationId", "status", "initiatedBy" } | null, "cancellation": { "cancelledBy", "reasonCode", "reason", "cancelledAt" } | null, "completedAt", "disputeWindowEndsAt", "netPaid", "serverTime", "completionHint": { "code", "autoCompleteAt" } | null, "allowedActions": [ "WITHDRAW", "DECLINE", "QUOTE", "SITTER_CANCEL", "REQUEST_MODIFICATION", "COMPLETE", "REPORT_SERVICE_ISSUE", "PAYMENT_DISPUTE" ] }`
+Response 200：`{ "orderId", "status", "role": "OWNER|SITTER", "counterpart": { "userId", "displayName" }, "firstServiceDate", "lastServiceDate", "reviewExpiresAt", "baseAmount", "quote": { "original": { "baseAmount", "surchargeAmount", "discountAmount", "pricingNotes", "totalAmount", "quotedAt" }, "adjustments": [ { "modificationId", "kind", "type", "effectiveAt", "removedVisitDates", "addedItems": [ { "date", "planTitle", "dailyCount" } ], "totalBefore", "totalAfter", "amountChange" } ], "totalAmount", "quotedAt" } | null, "sitterTier", "modificationPricingMode", "groups": [ { "orderItemId", "source", "planId", "planTitle", "unitPrice", "bookableFrom", "bookableTo", "dates", "dailyCount", "pets": [ { "petId", "name", "type", "deleted" } ] } ], "visits": [ { "visitId", "serviceDate", "planId", "status", "completedAt", "careLogSubmitted" } ], "questionnaireStatus", "questionnaireExemptReason", "payments": [ 摘要同 E10 但不含帳號快照 ], "openModification": { "modificationId", "status", "initiatedBy" } | null, "cancellation": { "cancelledBy", "reasonCode", "reason", "cancelledAt" } | null, "mediation": { "outcome": "COMPLETED|CANCELLED", "mediatedAt", "basis", "adjustments": [ { "paymentId", "amount", "source": "MANUAL|EXPORTED_REFUND" } ] } | null, "completedAt", "disputeWindowEndsAt", "netPaid", "serverTime", "completionHint": { "code", "autoCompleteAt" } | null, "allowedActions": [ "WITHDRAW", "DECLINE", "QUOTE", "SITTER_CANCEL", "REQUEST_MODIFICATION", "COMPLETE", "REPORT_SERVICE_ISSUE", "PAYMENT_DISPUTE" ] }`
 
 - **報價明細三段**（使用者決定 2026-11-22，畫面 `owner-order-detail-quote-breakdown` 雙方共用）：`quote.original` = O2 當下的 `base_amount` / `surcharge_amount` / `discount_amount` / `pricing_notes`，原總額 = `base + surcharge − discount`（O2 後這三欄不再改，不需新欄位）；`quote.adjustments[]` 依 `effectiveAt` 正序列出每一筆改變總額的事件：`kind=SETTLED`（一般變更 `SETTLED`，`totalAfter = new_total_amount`，`effectiveAt = ended_at`）與 `kind=SUPPLEMENT_EXPIRED`（補款逾時重算，`totalBefore` / `totalAfter` 取自該筆 `SUPPLEMENT_EXPIRED` log 的 `totalAmountBefore` / `totalAmountAfter`）；`initiated_by=SYSTEM` 的退款變更 `SETTLED` 不改總額，不列入；`amountChange = 0` 的事件（例：純新增變更的補款逾時）不列入；`totalBefore` 為前一列 `totalAfter`（第一列為原總額），`amountChange = totalAfter − totalBefore`；`removedVisitDates` / `addedItems` 取自該變更的 `quoted_content`（`SUPPLEMENT_EXPIRED` 列只有被取消行程的日期）。
 - `quote.totalAmount` 為**目前生效**的 `orders.total_amount`（報價後；變更 `SETTLED` 或補款逾時重算後即為新值），必等於最後一列 `totalAfter`（無調整時等於原總額）；`groups[].unitPrice`：報價後取 `order_plan_snapshots.unit_price`，報價前取送單時的 `order_items.booked_unit_price`。
@@ -1539,6 +1571,7 @@ Response 200：`{ "orderId", "status", "role": "OWNER|SITTER", "counterpart": { 
 - `visits[].careLogSubmitted`：行程日誌是否已送出，取自 SD-FULFILL `VisitView.careLogSubmitted`（PRD-009 BR-24、§4.1）。
 - `serverTime`：產生本回應時注入 `Clock` 的時間（ISO-8601）。`completionHint`、`allowedActions`、`disputeWindowEndsAt` 全部以這同一個時間點、同一次讀取的資料計算，畫面不得自行以瀏覽器時間或 HTTP `Date` 標頭判斷（SD-FULFILL CQ-10）。
 - `completionHint`（只對 OWNER、訂單 `IN_PROGRESS` 時回傳；PRD-009 §4.1 依序取第一個成立者）：(i) 有未結束變更 → `MODIFICATION_IN_PROGRESS`；(ii) 有效行程有 `PENDING` / `IN_PROGRESS` → `VISITS_NOT_FINISHED`；(iii) 有效行程皆已結束、有 `DONE` 行程日誌未送出且 `serverTime ≥ completed_at + CARE_LOG_EDIT_HOURS` → `CARE_LOG_EXPIRED`（帶 `autoCompleteAt` = `completion_basis_at + AUTO_COMPLETE_HOURS`）；(iv) 有 `DONE` 行程日誌未送出但仍在編輯期 → `CARE_LOG_PENDING`；(v) 以上皆不成立 → `null`，且 `allowedActions` 含 `COMPLETE`。日誌送出狀態與期限取自 SD-FULFILL `VisitQueryService.listVisits`。
+- **`mediation`（2026-12-24，PRD-020 §4.6、BR-15）**：只在訂單經 O15 / O17 結束時回傳（判定 = 有一筆 `order_logs.action_type = 'ORDER_MEDIATED'`；每單至多一筆，因 E29 只在 `DISPUTED` 可執行且執行後即終態），否則為 null 不輸出。OWNER、SITTER（E2）與 ADMIN（E27）回傳內容相同。`outcome` = 該 log payload `outcome`；`mediatedAt` = 該 log `created_at`（與 `completed_at` / `cancelled_at` 同交易同一 `Clock` 值）；`basis` = 該 log payload `basis`（strip 後全文，1–500 字）；`adjustments[]` = 本訂單 `purpose = 'ADMIN_ADJUSTMENT'` 的 payments，依 `created_at`、`id` 正序，`source` = `source_payment_id IS NULL` → `MANUAL`（手動調解退款，每單至多一筆，`ux_payments_adjustment_manual`），非 null → `EXPORTED_REFUND`（已匯出退款的等額補登）；沒有則為空陣列（畫面顯示「無調解退款」）。資料來源全部是既有欄位（§11.4「調解結果的資料來源」），不需遷移；讀取多 1 次 `order_logs` 查詢（`order_id` + `action_type`，走既有 `ix_order_logs_action`），payments 沿用 E2 既有那次查詢。2026-12-24 之前已調解、log payload 無 `basis` 的訂單（只有勾選手動調整時才有 `adjustment.basis`）：`basis` 退回該筆 `MANUAL` payment 的 `adjustment_basis`，仍無則不輸出（前端顯示「（未記錄）」）。O17 的 `cancellation.reasonCode = ADMIN_MEDIATED` 照常回傳，畫面取消結果顯示「平台調解後取消」（PRD-020 §4.6 第 2 點）。
 - `allowedActions` 只是畫面提示，由同一套前置條件計算；後端每個寫入端點仍各自檢查。錯誤：G1、G3（ADMIN → `ROLE_MISMATCH`，ADMIN 走 E27）、G4、G5。
 
 #### E3 `GET /api/orders/owner`、E4 `GET /api/orders/sitter`
@@ -1705,22 +1738,25 @@ Request：`description` 必填，去除頭尾空白後以 Unicode code point 計
 
 #### E27 `GET /api/admin/orders/{orderId}`
 
-Response 200：E2 的全部欄位（`role`=`ADMIN`、`allowedActions` 只含 `VOID_INITIAL_PAYMENT` / `MEDIATE`）＋ `payments`（含 `accountSnapshot`）＋ `modifications`（同 E18）＋ `adminTasks[]`（`taskId`、`type`、`status`、`resolution`、`createdAt`）＋ `logs[]`（`actionType`、`operatorRole`、`operatorUserId`、`payload`、`createdAt`，時間正序）。錯誤：G1、G3、G4、G5（非 `DISPUTED` 且從未有任何待辦）。
+Response 200：E2 的全部欄位（`role`=`ADMIN`、`allowedActions` 只含 `VOID_INITIAL_PAYMENT` / `MEDIATE`；`mediation` 規則同 E2，O15 / O17 訂單才回傳）＋ `payments`（含 `accountSnapshot`）＋ `modifications`（同 E18）＋ `adminTasks[]`（`taskId`、`type`、`status`、`resolution`、`createdAt`）＋ `logs[]`（`actionType`、`operatorRole`、`operatorUserId`、`payload`、`createdAt`，時間正序）。錯誤：G1、G3、G4、G5（非 `DISPUTED` 且從未有任何待辦）。
 
 #### E28 `GET /api/admin/tasks`
 
-Query：`status`（預設 `OPEN`）、`type`（選填）、`page`、`size`。Response 200（分頁）：`content[]` = `{ "taskId", "type", "orderId", "paymentId", "status", "createdAt" }`，`created_at` 由舊到新。錯誤：G1、G3、400。
+Query：`status`（`OPEN` 預設 / `RESOLVED`；其他值 → 400 `field=status`）、`type`（選填，`INITIAL_PAYMENT_UNVERIFIED` / `MODIFICATION_PAYMENT_DISPUTE` / `SERVICE_DISPUTE`；其他值 → 400 `field=type`）、`page`、`size`（預設 20、上限 50；超過 → 400 `field=size`、payload `max=50`，PRD-020 EX-17）。Response 200（分頁）：`content[]` = `{ "taskId", "type", "orderId", "paymentId", "status", "resolution", "createdAt", "resolvedAt" }`；`resolution`（`SITTER_VERIFIED` / `SITTER_REJECTED` / `ADMIN_VOIDED` / `ADMIN_MEDIATED`）與 `resolvedAt` 只在 `RESOLVED` 時輸出。兩種 `status` 都依 `created_at`、`id` 由舊到新（PRD-020 BR-3）。`RESOLVED` 列出的訂單都在 ADMIN 唯讀範圍內（曾有待辦，`AdminOrderAccessPolicy`），點選後 E27 必為 200。錯誤：G1、G3、400（以上參數）。
 
 #### E29 `POST /api/admin/orders/{orderId}/mediation`（O15 / O17）
 
 | 欄位 | 型別 | 必填 | 規則 |
 |------|------|------|------|
-| `refundDecisions[]` | array | 有 `SUBMITTED` 退款時必填 | 每筆 `paymentId` + `exported` boolean；必須涵蓋所有 `SUBMITTED` 退款（缺 → 400，payload `paymentIds`） |
-| `adjustment` | object | | `amount` 1–999,999、`basis` 1–500 字（CQ-7 已決） |
+| `basis` | string | ✓ | 調解依據（2026-12-24 起頂層必填，PRD-020 BR-9、CQ-4）：去頭尾空白（GLOBAL §2.7）後 1–500 code point；只有空白、缺欄或超過 → 400 `field=basis`。存 strip 後的值；寫入 `ORDER_MEDIATED` log payload `basis`，有手動調解退款時同值寫入該筆 `payments.adjustment_basis` |
+| `refundDecisions[]` | array | 有 `SUBMITTED` 退款時必填 | 每筆 `paymentId`（UUID 字串）+ `exported` boolean；格式錯、`exported` 缺漏、同一 `paymentId` 重複 → G6 400 `field=refundDecisions`。必須涵蓋所有 `SUBMITTED` 退款：缺漏者於鎖後判斷 → 400 `field=refundDecisions`、payload `paymentIds`（未標示的 id，PRD-020 EX-10）；列出非本訂單 `SUBMITTED` 退款的 id 一律忽略（不影響結果，避免以舊畫面送出時因該筆已變狀態而失敗） |
+| `adjustment` | object | | 調解退款（選填；不送或 null = 不登記）：只有 `amount`，整數 1–999,999（型別規則依 §6.1；0、負數、小數、超過 → 400 `field=adjustment.amount`）。`adjustment.basis` 自 2026-12-24 起不再是契約欄位（依據一律用頂層 `basis`） |
 
-Response 200：`{ "orderId", "status": "COMPLETED|CANCELLED", "adjustmentPaymentIds": [] }`
+- **過渡相容（滾動部署，先後端再前端）**：舊前端只在勾選手動調整時送 `adjustment.basis`、不送頂層 `basis`。新後端在頂層 `basis` 缺欄（不是空字串）且 `adjustment.basis` 有值時，以 `adjustment.basis` 當作 `basis`（套同一驗證）；兩者都有時以頂層為準。舊前端未填調解金額的送出會因缺 `basis` 得 400，屬 PRD-020 BR-9 新規則（前端部署後即消失）。新前端上線後的下一次後端發布移除此退回（§8.4.2 新增 M35）。
 
-錯誤：G4 → G5（非可讀範圍）→ G6（`refundDecisions` 缺漏、`adjustment` 範圍）→ G7 → L → 409 `ORDER_STATE_CONFLICT`（非 `DISPUTED`）→ 409 `VISITS_NOT_FINISHED`（有 `IN_PROGRESS` 行程）→ 422 `INVALID_ADJUSTMENT_AMOUNT`（手動金額 > 已收淨額 − 本次自動補登）。終態由系統依行程判斷（CQ-57），不收參數。
+Response 200：`{ "orderId", "status": "COMPLETED|CANCELLED", "adjustmentPaymentIds": [] }`（`adjustmentPaymentIds` 依建立順序：先自動補登、後手動）。畫面成功後重抓 E27，以 `mediation` 渲染結果區塊（PRD-020 §4.5 第 4 點）。
+
+錯誤（PRD-020 §7 EX-1~EX-19 對應）：G1 401（EX-1）→ G2 冪等回放（EX-15）→ G3 403 `ROLE_MISMATCH`（EX-2）→ G4 404（EX-4）→ G5 403 `FORBIDDEN`（範圍外，EX-3；先於欄位驗證與狀態檢查）→ G6 400 `VALIDATION_FAILED`（`Idempotency-Key`、`basis`、`adjustment.amount`、`refundDecisions` 格式；EX-11）→ G7 422 `IDEMPOTENCY_KEY_REUSED` / 409 `IDEMPOTENCY_IN_PROGRESS`（EX-16）→ L 409 `ORDER_BUSY`（EX-14）→ 409 `ORDER_STATE_CONFLICT`（非 `DISPUTED`，`currentStatus`；EX-8）→ 409 `VISITS_NOT_FINISHED`（有 `IN_PROGRESS` 行程，`visitIds`；EX-9、EX-13）→ 400 `VALIDATION_FAILED`（`field=refundDecisions`、`paymentIds`；EX-10）→ 422 `INVALID_ADJUSTMENT_AMOUNT`（手動金額 > 已收淨額 − 本次自動補登，`maxAmount`；EX-12）→ 500 `INTERNAL_ERROR`（outbox 寫入失敗整筆回滾；EX-19）。全部由 `OrderException`（`OrderErrorCode`）/ `IdempotencyException` / `OrderBusyException` 拋出，經 §6.4 `OrderExceptionHandler` 對映。終態由系統依行程判斷（CQ-57），不收參數。不呼叫 `PlanPolicy`（PRD-020 EX-21）。
 
 #### E30 `GET /api/orders/sitter/ledger`
 
@@ -1909,7 +1945,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | `ORDER_COMPLETED` | O11（E25）/ O12（C8） | OWNER / SYSTEM | `completedBy`、`completionBasisAt` |
 | `SERVICE_DISPUTE_OPENED` | O13（E26） | OWNER | `description`、`adminTaskId` |
 | `PAYMENT_DISPUTE_OPENED` | O14（E24） | OWNER / SITTER | `description`、`modificationId`、`paymentId`、`adminTaskId` |
-| `ORDER_MEDIATED` | O15 / O17（E29） | ADMIN | `outcome`（`COMPLETED` / `CANCELLED`）、`refundDecisions[]`（`paymentId`、`exported`）、`adjustmentPaymentIds`、`adjustmentAmount`、`basis`、`rejectedModificationIds`、`cancelledVisitIds`、`resolvedAdminTaskIds` |
+| `ORDER_MEDIATED` | O15 / O17（E29） | ADMIN | `outcome`（`COMPLETED` / `CANCELLED`）、`refundDecisions[]`（`paymentId`、`exported`）、`adjustmentPaymentIds`、`adjustmentAmount`（手動調解退款金額；未登記為 null）、`basis`（2026-12-24 起必有，頂層 `basis` strip 後全文；E2 / E27 `mediation.basis` 的來源）、`rejectedModificationIds`、`cancelledVisitIds`、`resolvedAdminTaskIds` |
 
 ### 7.2 通知（`NotificationService.enqueue()`）
 
@@ -1959,7 +1995,7 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | O10 | `ORDER_CANCELLED_BY_MODIFICATION` | 雙方 | ✗ | 「訂單已取消」（PRD-023 §4.5） |
 | O14 | `PAYMENT_DISPUTE_OPENED` | 另一方 | ✗ | 「訂單已進入爭議處理」（PRD-024 §4.1）；ADMIN 不通知 |
 | O13 | `SERVICE_DISPUTE_OPENED` | SITTER | ✗ | 「飼主回報服務問題，訂單進入爭議處理」（PRD-009 BR-20、baseline CQ-82）；ADMIN 不通知（CQ-9 已決） |
-| O15 / O17 | `ORDER_MEDIATED` | 雙方 | ✗ | 範本由 SD-NOTIFY 擬定（PRD-020 改寫時定義） |
+| O15 / O17 | `ORDER_MEDIATED` | 雙方 | ✗ | 「平台已完成此訂單的調解，結果：{已結案 / 已取消}」（PRD-020 BR-13、CQ-10）；參數 `outcomeLabel`（O15「已結案」、O17「已取消」，由 `OrderNotifier` 依 E29 終態給值，一律傳）；類別 `ORDER_AFFAIR`、Email 依偏好；範本 SD-NOTIFY §7.3（2026-12-24 改 `ACTIVE`） |
 | O15 / O17 作廢 `SUBMITTED` 補款 | `SUPPLEMENT_VOIDED_BY_ADMIN` | 雙方 | ✓（2026-12-15 改不可關閉，PRD-014 BR-4、baseline CQ-73；SD-NOTIFY §13.3 O-4） | 「此筆補款由雙方自行處理」（PRD-024 BR-15） |
 | O11 | `ORDER_COMPLETED_BY_OWNER` | SITTER | ✗ | 「飼主已確認結案」（PRD-009 BR-20、baseline CQ-82） |
 | O12 | `ORDER_AUTO_COMPLETED` | OWNER、SITTER（各一則） | ✗ | 「訂單已自動結案」（PRD-009 BR-20、baseline CQ-82） |
@@ -2135,6 +2171,8 @@ ADMIN 不可呼叫（G3 → 403 `ROLE_MISMATCH`）。
 | M32 | `OrderRepository.java:69–85` `findOrdersPendingMediaExpiryWarning`（native SQL 讀 `service_report_media.is_deleted`，SD-FULFILL 刪該欄後每次排程 SQL 失敗；且是本 SD Repository 直讀 SD-FULFILL 的表） | PRD-013 媒體到期提醒候選 | 拆成兩步：本 SD 新增 `OrderQueryService.findCompletedOrdersPendingMediaExpiryWarning(OffsetDateTime from, OffsetDateTime to, int limit)`（只讀 `orders` / `order_snapshots`：`COMPLETED`、`media_expiry_warned=false`、`completed_at + media_retention_days` 落在提醒視窗）；是否仍有未清除媒體改呼叫 SD-FULFILL `CareLogMediaRetentionPort.hasUnpurgedMedia(Set<UUID> orderIds)`；協調者為 `MediaExpiryWarningBatchProcessor`（SD-CARE 範圍，同發布改寫；歸屬與 SD-FULFILL F-M22 協調，本列只負責 `orders` 部分） |
 | M33 | `e2e/journeys/order-modification-negotiation.spec.ts`、`e2e/journeys/trust-gating-boundary.spec.ts` | 讀舊訂單 / 變更 / 付款 API 與狀態 | **本 SD 認領訂單相關步驟**（送單、報價、付款、變更協商、結案的 API 呼叫與斷言）依 §6 改寫；行程相關步驟（F1 回應形狀、`scheduledAt`、`/api/visits/{id}/start`）由 SD-FULFILL F-M25 改寫；同一支 spec 兩邊同一次 PR 修改 |
 | M34 | `QuestionnaireExemptReason`（只有 `REGULAR_OWNER`、`NO_ACTIVE_QUESTIONS`）；`BookingRules.questionnaire`（熟客 → 無題目兩段）；前端 `SitterOrderDetail.tsx` 免填標籤（`REGULAR_OWNER` 以外一律顯示「免填：保母無題目」） | 無 `SITTER_LISTED` | 2026-12-20 核准後修訂：列舉加 `SITTER_LISTED`；`BookingRules.questionnaire` 依 §3.4 改三段短路，注入 `RegularListQuery`；新增 `TransitionalRegularListQuery`（恆 false，§2.4.2）；遷移 `V20261220_10`（§5.1.1b）；前端標籤改為三值明確對映（§9.2），未知值不得落入「保母無題目」。另含（審查 I1、I2）：`PublicBookingPage.tsx` 收到 409 `QUESTIONNAIRE_CHANGED` 時以 `payload.questions` 渲染問卷並視為需填（現況 `questionnaireRequired` 只看 E31 `required`，收到 409 後問卷仍不渲染、再送仍 409，§9.2）；`TransitionalGatekeeperQuery` 先濾掉 `target_user_id IS NULL` 的列再判斷：黑名單比對、白名單比對與「是否啟用白名單模式」的判定都排除 NULL 列（現況 `Objects.equals(r.getTargetUserId(), viewerId)` 遇 NULL 列對匿名訪客成立，且任何 NULL 白名單列都會開啟白名單模式；R2 後可能誤判，§8.5）；（2026-12-20 R1 實作審查追加，使用者決定）同理修正非過渡的兩處：`GatekeeperController` 門禁規則列表排除 `target_user_id` 為 NULL 的列（R1 不解讀也不顯示，避免保母誤刪 R2 規則；`toDto` 另防 NULL 不查帳號；現況 `findById(null)` 拋例外 → 列表 500），`GatekeeperService.isBlocked` 判定白名單模式（全域 / 方案）前先濾掉 NULL 列（現況影響 `ServicePlanService` 方案過濾與 `ReferralService` 推薦，與 E31 結果不一致）。測試 `GatekeeperNullTargetIntegrationTest`（門禁規則列表含 NULL 列回 200 且不列出 NULL 列、公開方案列表與推薦不因 NULL 白名單列被過濾）。與 R1 同次發布，可早於 SD-IDENTITY 部署（§8.5） |
+| M35 | `ModificationRequests.Mediation` / `Adjustment`、`AdminOrderService.parse` / `mediate`、`OrderDetailResponse`（E2 / E27）、`AdminOrderController.tasks` 與 `ModificationResponses.AdminTaskItem`（E28）、`OrderNotifier`（`ORDER_MEDIATED`）；前端 `AdminOrderPage.tsx`、`AdminTasksPage.tsx`、`OwnerOrderDetail`、`SitterOrderDetail`、`/admin/*` 共用版面（2026-12-24，PRD-020） | 依據只在 `adjustment.basis`（勾選手動調整才必填）；E2 / E27 無調解結果；E28 只用 `OPEN`、無 `resolution`；`ORDER_MEDIATED` 傳 `NotificationParams.empty()`；畫面無確認框、無已處理分頁、無調解結果區塊、無 ADMIN 導覽 | 依 §6.3 E29（頂層 `basis` 必填、`adjustment` 只留 `amount`、過渡退回 `adjustment.basis`）、E2 / E27 `mediation`、E28 `status=RESOLVED` 與 `resolution` / `resolvedAt`；`ORDER_MEDIATED` 帶 `outcomeLabel`（§7.2）；前端依 §9.1 / §9.2 / §9.4。與 SD-NOTIFY `V20261224_10` 同一次發布（範本以可空區段寫 `outcomeLabel`，兩者先後不影響，SD-NOTIFY §5.4） |
+| M36 | `AdminOrderService.parse` 的 `adjustment.basis` 退回（M35 過渡） | 為相容舊前端而保留 | 新前端部署並驗收後的下一次後端發布刪除；之後 `adjustment.basis` 視為未知欄位忽略，缺頂層 `basis` 一律 400 |
 
 #### 8.4.3 刪除或改語意的 API
 
@@ -2185,15 +2223,16 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 |------|------|---------|------|----|------|-------|-------------------|
 | `/booking/:sitterId`（本頁即保母公開檔案頁，PRD-018 BR-9；舊 `/sitter/:sitterId/profile` 以 React Router `Navigate`（`replace`）轉址至此，不再有獨立公開頁） | 匿名 / 任一角色（送單限 OWNER） | E31、SP5（SD-SUPPLY `GET /api/sitters/{sitterId}/profile`，與 E31 並行）、E1 | 頁首骨架（SP5）、方案區骨架（E31） | 無方案：`public-booking-unavailable-message` 顯示 E31 對應文案；頁首自介 / 標籤 / 區域缺 → 該區塊不渲染，無頭像 → 預設頭像 | 404「找不到此保母」；送出錯誤依 §6.5 對應 PRD-005 §7 文案；**送出收到 403 `SUBSCRIPTION_LOCKED`**：保留已選方案、日期、毛孩與問卷答案，重抓 E31 與 SP5，依新的 `bookability=PAUSED` 顯示「保母目前暫停接受新預約」並停用送出（TS-JOURNEY-05 Q-6，使用者 2026-12-07 決定） | 非 OWNER 角色送單：「請切換為飼主身分後再預約」；未登入送單導向登入並保留內容；未登入時方案區上方顯示提示「送出前需先登入，登入後會回到此頁並保留已選內容」（`public-booking-login-hint`，使用者 2026-11-22 同意）；保母公開檔案頁「立即預約」對匿名訪客直接導向本頁，不再先導註冊（使用者 2026-11-22 同意；2026-12-10 起公開檔案即本頁，舊路由只轉址） | `public-booking-unavailable-message`、`public-booking-login-hint`、`public-booking-plan-card-{planId}`、`public-booking-group-{index}`、`public-booking-group-{index}-pet-checkbox-{petId}`、`public-booking-no-pet-message`、`public-booking-pet-type-warning`、`public-booking-estimate-amount`、`public-booking-amount-limit-message`、`public-booking-question-{questionId}`、`public-booking-question-{questionId}-error`（超過字數「最多 N 字」並停用送出，SD-FRONTEND-SPEC §2.9）、`public-booking-review-expires-at`、`public-booking-urgent-hint`、`public-booking-btn-submit`（PRD-005 §9）；頁首 `public-booking-sitter-name`、`public-booking-sitter-avatar`（預設頭像帶 `data-default="true"`）、`public-booking-sitter-bio`、`public-booking-sitter-bio-toggle`、`public-booking-sitter-tags`、`public-booking-sitter-tag-{n}`、`public-booking-sitter-areas`、`public-booking-sitter-area-{n}`（文字「{city}{district}」）（SD-SUPPLY §9.3） |
 | `/owner/orders` | OWNER | E3 | 列表骨架 | 評估中 / 進行中分頁「尚無訂單」；歷史分頁（`owner-orders-history-empty`）未套用篩選且無資料 →「尚無歷史訂單」、套用篩選後無結果 →「沒有符合條件的訂單」；每批 20 筆，`owner-orders-history-btn-load-more` 載入下一批（PRD-009 BR-23） | 重試按鈕 | 角色不符導向角色切換 | `owner-orders-tab-evaluating`、`owner-orders-tab-active`、`owner-orders-tab-history`（PRD-009）、`owner-order-card-{orderId}`、`owner-orders-history-filter-status`、`owner-orders-history-select-month`、`owner-orders-history-btn-load-more`、`owner-orders-history-empty`（PRD-009）；分頁名稱見 §9.3（原：沿用現有列表 testid，SD-FRONTEND-SPEC §4 範例格式） |
-| `/owner/orders/:orderId` | OWNER | E2、E10、E12、E13、E8、E11、E14、E25、E26 | 詳情骨架 | 尚無 payment 時不顯示付款區塊（PRD-007 AC-1.1） | 404「找不到此訂單」；`ORDER_BUSY` 自動重試一次後「系統忙碌，請稍後再試」 | 403「無權限操作此訂單」 | `owner-order-detail-quote-breakdown`（PRD-006）；`owner-order-detail-btn-withdraw`、`owner-order-withdraw-input-reason`、`owner-order-withdraw-btn-confirm`、`owner-order-detail-withdraw-blocked-message`（PRD-026）；`owner-order-detail-cancel-result`（PRD-027）；`payment-amount`、`payment-account-snapshot`、`payment-due-at`、`proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`、`submission-history`、`btn-verify-payment`（退款確認）（PRD-007）；頁面不得出現 `order-total-amount` |
+| `/owner/orders/:orderId` | OWNER | E2、E10、E12、E13、E8、E11、E14、E25、E26 | 詳情骨架 | 尚無 payment 時不顯示付款區塊（PRD-007 AC-1.1） | 404「找不到此訂單」；`ORDER_BUSY` 自動重試一次後「系統忙碌，請稍後再試」 | 403「無權限操作此訂單」 | `owner-order-detail-quote-breakdown`（PRD-006）；`owner-order-detail-btn-withdraw`、`owner-order-withdraw-input-reason`、`owner-order-withdraw-btn-confirm`、`owner-order-detail-withdraw-blocked-message`（PRD-026）；`owner-order-detail-cancel-result`（PRD-027）；`payment-amount`、`payment-account-snapshot`、`payment-due-at`、`proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`、`submission-history`、`btn-verify-payment`（退款確認）（PRD-007）；`owner-order-detail-mediation-result`（O15 / O17，§9.2，PRD-020 AC-3.3）；頁面不得出現 `order-total-amount` |
 | `/sitter/orders` | SITTER | E4 | 列表骨架 | 各分頁「尚無訂單」 | 重試 | 角色不符導向角色切換 | `sitter-orders-tab-evaluating`、`sitter-orders-tab-active`、`sitter-orders-tab-history`、`sitter-order-card-{orderId}`（§9.3） |
-| `/sitter/orders/:orderId`（新；`/sitter/eval/:orderId` 轉址至此；O2 報價成功後留在本頁，以 E6 回應立即重新渲染為「待付款」狀態，並使 E2 / E4 列表 query 失效重抓，不整頁 reload） | SITTER | E2、E5、E6、E7、E9、E10、E12–E15 | 詳情骨架 | 同上 | 同上 | 同上 | `sitter-order-eval-review-expires-at`、`sitter-order-eval-pet-{petId}`、`sitter-order-eval-pet-deleted-label-{petId}`、`sitter-order-eval-regular-badge`、`sitter-order-eval-questionnaire-answers`、`sitter-order-eval-questionnaire-exempt-label`、`sitter-order-eval-precheck-banner`、`sitter-order-eval-btn-quote-original`、`sitter-order-eval-btn-quote-adjust`、`sitter-order-eval-input-surcharge`、`sitter-order-eval-input-discount`、`sitter-order-eval-input-pricing-notes`、`sitter-order-eval-btn-quote-submit`（PRD-006）；`sitter-order-eval-btn-decline`、`sitter-order-decline-input-reason`、`sitter-order-decline-btn-quick-reason-{n}`、`sitter-order-decline-btn-confirm`、`sitter-order-decline-btn-referral`、`sitter-order-detail-btn-cancel`、`sitter-order-cancel-input-reason`、`sitter-order-cancel-btn-quick-reason-{n}`、`sitter-order-cancel-btn-confirm`、`sitter-order-cancel-blocked-message`（PRD-027）；`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`、`submission-history`、`payment-amount`，退款上傳用 `proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`（PRD-007 AC-1.2） |
+| `/sitter/orders/:orderId`（新；`/sitter/eval/:orderId` 轉址至此；O2 報價成功後留在本頁，以 E6 回應立即重新渲染為「待付款」狀態，並使 E2 / E4 列表 query 失效重抓，不整頁 reload） | SITTER | E2、E5、E6、E7、E9、E10、E12–E15 | 詳情骨架 | 同上 | 同上 | 同上 | `sitter-order-eval-review-expires-at`、`sitter-order-eval-pet-{petId}`、`sitter-order-eval-pet-deleted-label-{petId}`、`sitter-order-eval-regular-badge`、`sitter-order-eval-questionnaire-answers`、`sitter-order-eval-questionnaire-exempt-label`、`sitter-order-eval-precheck-banner`、`sitter-order-eval-btn-quote-original`、`sitter-order-eval-btn-quote-adjust`、`sitter-order-eval-input-surcharge`、`sitter-order-eval-input-discount`、`sitter-order-eval-input-pricing-notes`、`sitter-order-eval-btn-quote-submit`（PRD-006）；`sitter-order-eval-btn-decline`、`sitter-order-decline-input-reason`、`sitter-order-decline-btn-quick-reason-{n}`、`sitter-order-decline-btn-confirm`、`sitter-order-decline-btn-referral`、`sitter-order-detail-btn-cancel`、`sitter-order-cancel-input-reason`、`sitter-order-cancel-btn-quick-reason-{n}`、`sitter-order-cancel-btn-confirm`、`sitter-order-cancel-blocked-message`（PRD-027）；`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`、`submission-history`、`payment-amount`，退款上傳用 `proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`（PRD-007 AC-1.2）；`sitter-order-detail-mediation-result`（O15 / O17，§9.2，PRD-020 AC-3.3） |
 | `/orders/:orderId/modify` | OWNER / SITTER | E2、E32（試算）、E17 | 骨架；試算中金額區顯示「計算中…」並停用送出 | 無 `PENDING` 行程時不顯示入口（PRD-016 §9） | 依 §6.5 對應 PRD-016 §7 文案；E32 回 400 / 409 / 422 / 403 時金額區隱藏數字、顯示同一錯誤文案並停用送出 | 403 | `order-modify-type-{type}`、`order-modify-visit-checkbox-{visitId}`、`order-modify-add-item-{index}`、`order-modify-input-reason`、`order-modify-btn-submit`（PRD-016） |
 | `/orders/:orderId/modifications/:modificationId`（新；取代 `/sitter/orders/:orderId/quote`、`/owner/orders/:orderId/modification-confirm`） | OWNER / SITTER | E19、E33（SITTER 報價表單試算）、E20–E24、E10、E11、E14 | 骨架 | — | 逾期：隱藏動作、顯示「此變更請求已逾期」 | 403 | `modification-detail-diff`、`modification-detail-expires-at`、`modification-detail-result-message`（`SETTLED`：退款方向「變更已完成」，其餘「變更已生效」）、`modification-btn-quote`、`modification-btn-reject`、`modification-input-reject-reason`、`modification-btn-withdraw`（PRD-016）；`modification-btn-accept`（PRD-023）；`modification-btn-payment-dispute`、`payment-dispute-input-description`、`payment-dispute-btn-submit`、`payment-dispute-available-at`（PRD-024）；補款 / 退款區塊沿用 `payment-amount`、`payment-account-snapshot`、`payment-due-at`、`proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`、`submission-history`、`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`（PRD-007、PRD-023 §9） |
 | 變更歷史（訂單詳情內區塊） | OWNER / SITTER | E18 | 骨架 | 「尚無變更紀錄」（PRD-016 §4.6） | 重試 | — | `modification-history-item-{modificationId}`、`modification-history-empty`（PRD-016） |
 | `/sitter/ledger`（保母「收款」分頁，PRD-009 BR-22） | SITTER | E30 | 骨架 | 總收入 $ 0 並顯示「本月沒有已結束的訂單」（`sitter-ledger-empty`） | 重試 | 角色不符 | `sitter-ledger-select-month`、`sitter-ledger-total-income`、`sitter-ledger-item-{orderId}`、`sitter-ledger-empty`（PRD-009） |
-| `/admin/tasks`（新） | ADMIN | E28 | 骨架 | 「目前沒有待辦」（文案待 PRD-020） | 重試 | 非 ADMIN 不顯示選單 | `admin-task-item-{taskId}`（§9.3）；其餘 PRD-020 改寫時定義 |
-| `/admin/orders/:orderId`（新；取代 `/admin/resolve/:orderId`） | ADMIN | E27、E10、E12、E13、E16、E29 | 骨架 | — | 403「無權限檢視此訂單」 | 同左 | `btn-admin-void`、`payment-account-snapshot`、`submission-history`（PRD-007）；`admin-void-input-reason`、`admin-void-btn-confirm`（§9.3）；其餘 PRD-020 改寫時定義 |
+| `/admin/*` 共用版面（2026-12-24，PRD-020 §4.1、BR-1；桌機優先，不要求手機版面） | ADMIN | 無（各頁自行呼叫） | — | — | — | OWNER / SITTER 不渲染任何 `admin-nav-*`；直接開 `/admin/*` 的行為見 §12 CQ-53 | 導覽 `admin-nav-tasks`「待辦」→ `/admin/tasks`、`admin-nav-kyc`「實名認證審核」→ `/admin/kyc`、`admin-nav-forbidden-keywords`「敏感詞庫」→ `/admin/forbidden-keywords`、`admin-nav-subscription`「訂閱開通」→ `/admin/subscription`、`admin-nav-sitters`「保母管理」→ `/admin/sitters`（PRD-020 AC-1.1）。後三者頁面屬 SD-SUPPLY / SD-BILLING / SD-TRUST，本 SD 只提供入口；`/admin/sitters` 未實作前導覽仍顯示，連到 SD-FRONTEND-SPEC §2.13 定義的路由 |
+| `/admin/tasks`（ADMIN 登入後預設頁，SD-FRONTEND-SPEC §2.13） | ADMIN | E28（`status=OPEN` / `RESOLVED`，`size=20`，「載入更多」或上一頁 / 下一頁沿用 E28 分頁） | 列表骨架 | 待處理分頁「目前沒有待辦」、已處理分頁「目前沒有已處理的待辦」，兩者皆 `admin-tasks-empty`（PRD-020 BR-3） | 重試按鈕 | 同上 | `admin-tasks-tab-open`（預設）、`admin-tasks-tab-resolved`、`admin-task-item-{taskId}`（整列可點，導向 `/admin/orders/{orderId}`；顯示類型「首次付款待核對 / 款項爭議 / 服務爭議」、`orderId`、建立時間 Asia/Taipei `YYYY-MM-DD HH:mm`；已處理分頁另顯示 `resolution`「保母已確認 / 保母已駁回 / 平台已作廢 / 平台已調解」）、`admin-tasks-empty`（PRD-020 §4.2、§9） |
+| `/admin/orders/:orderId`（新；取代 `/admin/resolve/:orderId`） | ADMIN | E27、E10、E12、E13、E16、E29 | 骨架 | 各區塊無資料時不渲染該區（無 payment、無變更、無待辦） | 404「找不到此訂單」；寫入錯誤依 §9.4；E13 503 只影響圖片位置「憑證圖片暫時無法載入，請稍後再試」（PRD-020 EX-18） | 403「無權限檢視此訂單」（回應不含訂單資料，畫面不渲染任何訂單區塊） | 容器 `admin-order-detail`；唯讀區沿用 `owner-order-detail-quote-breakdown` 內的報價明細 testid（§9.3）、`payment-account-snapshot`、`submission-history`（PRD-007）、`modification-history-item-{modificationId}`（PRD-016）；寫入入口只依 E27 `allowedActions`（PRD-020 BR-5）：`VOID_INITIAL_PAYMENT` → `btn-admin-void`、`admin-void-input-reason`（strip 後 1–200，否則確認鈕停用）、`admin-void-btn-confirm`；`MEDIATE` → 調解區 `admin-mediation-refund-{paymentId}-exported`、`admin-mediation-refund-{paymentId}-not-exported`（每筆 `SUBMITTED` 退款必選）、`admin-mediation-input-amount`（選填 1–999,999 整數）、`admin-mediation-input-basis`（必填 strip 後 1–500）、`admin-mediation-btn-submit`（全部必選與依據合格才啟用）、確認框 `admin-mediation-confirm-dialog`、`admin-mediation-confirm-dialog-btn-confirm`、`admin-mediation-confirm-dialog-btn-cancel`（§9.2）；都不含 → 不渲染任何寫入按鈕，也不渲染任何「確認收款」按鈕（PRD-020 BR-6）；O15 / O17 訂單顯示 `admin-order-mediation-result`（§9.2）（PRD-020 §9） |
 
 ### 9.2 共通行為
 
@@ -2212,6 +2251,9 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 - **預約頁頁首（`/booking/:sitterId`，2026-12-10 核准後修訂，SD-SUPPLY R-2）**：頁首**只依 SP5 回應的 `bookability`** 渲染，方案區 / 送出區**只依 E31**；兩請求並行，可能跨越一次狀態變更，各自依自己的回應，不互相推導。`bookability` 為 `NOT_VERIFIED` / `UNAVAILABLE` 時不渲染任何 `public-booking-sitter-*`。自介以共用 Text Clamp 收合（SD-FRONTEND-SPEC Text Clamp 規則：5 行，切換鈕 `public-booking-sitter-bio-toggle`「顯示更多」/「隱藏內容」，未超過 5 行不顯示切換；細節見 SD-SUPPLY §9.4）；文字一律以 React 文字節點輸出（SEC-WEB-6），自介 `white-space: pre-wrap`、`overflow-wrap: anywhere`。頁首其餘規則見 SD-SUPPLY §9.2。
 - **送出遇 403 `SUBSCRIPTION_LOCKED`**（保母在瀏覽期間被停權或訂閱鎖定）：不清除使用者已選內容；重抓 E31 與 SP5，頁面依新回應重新渲染（`PAUSED` 時方案區顯示「保母目前暫停接受新預約」、送出鈕停用）；不自動重送。
 - **變更金額一律取伺服器試算**（使用者 2026-11-22 決定）：變更精靈（E17 前）呼叫 E32、協商頁保母報價表單（E20 前）呼叫 E33，畫面上的系統計價、新總額、差額與「新總額不可小於 0 / 超過上限」提示全部取自試算回應或其錯誤碼；前端**不得**以 E2 `visits[]` 加總快照單價（移除現行 `estimateSystemAmount`）。觸發時機：減少目標、新增項目、加減金額任一變動後防抖 400 ms 呼叫一次，只採用最後一次請求的回應（較早的回應晚到則丟棄）；OWNER 的 `reason` 變動不觸發；SITTER 的 `reason` / `adjustmentReason` 變動也要觸發（保母試算會驗證文字欄位，未填時金額區顯示該欄錯誤）。CQ-50：OWNER 精靈金額標「預估新總額 $ X（以保母報價為準）」，差額同樣標「預估」；SITTER 不加「預估」。試算回應前與試算失敗時送出鈕停用；送出成功後以 E17 / E20 回應的金額為準。OWNER 精靈的新總額旁標示為系統計價（文案見 §12 待釐清）。
+- **調解確認框（`/admin/orders/:orderId`，PRD-020 §4.5 第 2 點、BR-7）**：按 `admin-mediation-btn-submit` 只開 `admin-mediation-confirm-dialog`，不呼叫 E29。內文「依目前行程，送出後訂單將結案」或「…將取消」：依畫面上這次 E27 回應的 `visits[]` 計算，有任一 `DONE` / `CLOSED_BY_SYSTEM` → 結案，否則取消；有填調解退款時另一行「調解退款 $ {amount}」（SD-FRONTEND-SPEC §6.4.1）。`-btn-confirm` 才產生 `Idempotency-Key` 並送 E29；`-btn-cancel` 關閉、不送出、保留已填內容。提示只是預估，成功後以 E29 回應 `status` 與重抓的 E27 為準。
+- **調解結果區塊（PRD-020 §4.6、BR-15）**：E2 / E27 回 `mediation` 時渲染（`owner-order-detail-mediation-result`、`sitter-order-detail-mediation-result`、`admin-order-mediation-result`，三處內容相同）：標題「平台調解結果」；結果 `outcome=COMPLETED`「已結案」/ `CANCELLED`「已取消」；調解時間 `mediatedAt`（Asia/Taipei `YYYY-MM-DD HH:mm`）；`adjustments[]` 每筆一行金額（`$ 1,800`；`source=EXPORTED_REFUND` 的行可附「（已匯出退款補登）」說明），空陣列顯示「無調解退款」；依據 `basis` 全文（React 文字節點、`white-space: pre-wrap`）。O17 另在取消結果處顯示「平台調解後取消」（`cancellation.reasonCode=ADMIN_MEDIATED`，沿用 `owner-order-detail-cancel-result`）。區塊內無任何操作按鈕；O11 / O12 結案的訂單不渲染此區塊（`mediation` 不輸出）。
+- **ADMIN 頁面格式**：時間一律 Asia/Taipei `YYYY-MM-DD HH:mm`、金額 `$ 1,800`（PRD-020 BR-17）。E16 / E29 的 `ORDER_BUSY` 以同 key 自動重試一次、`IDEMPOTENCY_IN_PROGRESS` 同 key 自動重試不提示（同上方共通規則，PRD-020 EX-14、EX-16）。
 
 ### 9.3 本 SD 補定的 testid（PRD 未定義，TS 撰寫回饋，使用者 2026-11-22 同意）
 
@@ -2222,8 +2264,8 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | 單筆 payment 區塊容器 | `payment-block-{paymentId}` | 多筆 payment 並存時定位；PRD-007 的 `payment-amount` 等元件位於此容器內 |
 | 駁回送出 | `reject-submit-btn` | 搭配 PRD-007 `reject-reason-input` |
 | 逾期駁回確認框 | `reject-overdue-dialog`、`reject-overdue-dialog-btn-confirm`、`reject-overdue-dialog-btn-cancel` | PRD-007 BR-22 兩種文案共用 |
-| ADMIN 作廢 | `admin-void-input-reason`、`admin-void-btn-confirm` | 搭配 PRD-007 `btn-admin-void` |
-| ADMIN 待辦列表項 | `admin-task-item-{taskId}` | E28 每列 |
+| ADMIN 作廢 | `admin-void-input-reason`、`admin-void-btn-confirm` | 搭配 PRD-007 `btn-admin-void`；2026-12-24 起 PRD-020 §9 已正式定義同名 testid |
+| ADMIN 待辦列表項 | `admin-task-item-{taskId}` | E28 每列；2026-12-24 起 PRD-020 §9 已正式定義（另含分頁與空狀態 testid，見 §9.1） |
 | 退款頁爭議入口 | `payment-refund-dispute-link` | PRD-007 §4.2「如有異議，請申報款項爭議」，導向協商頁 `modification-btn-payment-dispute` |
 | submission 歷史單筆 | `submission-history-item-{submissionId}`、`submission-history-image-{submissionId}` | 位於 PRD-007 `submission-history` 內 |
 | 變更報價調整輸入 | `modification-input-surcharge`、`modification-input-discount`、`modification-input-adjustment-reason` | E17（SITTER）/ E20；FREE / BASIC 或鎖定時停用 |
@@ -2240,6 +2282,24 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 
 - PRD-006 選 A（使用者 2026-11-22）：`precheck` 任一不過（鎖定 / 額度滿 / 無收款帳號）時 `sitter-order-eval-btn-quote-original`、`sitter-order-eval-btn-quote-adjust`、`sitter-order-eval-btn-quote-submit` 全部停用，優先於 PRD-006 AC-3.2。
 - 以上補充名稱需由主流程回寫對應 PRD §9（PRD-006 / 007 / 009 / 016 / 027），回寫前以本表為準。
+
+### 9.4 ADMIN 寫入錯誤文案（PRD-020 §7；2026-12-24）
+
+| 端點 | 錯誤碼 | 文案（`admin-order-detail` 內錯誤區） | 後續 |
+|------|--------|-----------------------------------|------|
+| E16 | 403 `FORBIDDEN`（待辦已關閉） | 「此待辦已處理，無法作廢」 | 重抓 E27 |
+| E16 | 409 `PAYMENT_STATE_CONFLICT` | 「此訂單目前不可作廢」 | 重抓 E27 |
+| E16 | 400 `VALIDATION_FAILED`（`field=reason`） | 欄位下方錯誤訊息（前端已在 strip 後 0 或 > 200 字時停用確認鈕，只在繞過前端時出現；文案沿用 PRD-007 原因欄） | 不重抓 |
+| E29 | 409 `ORDER_STATE_CONFLICT` | 「此訂單已不在爭議處理中，請重新整理」 | 重抓 E27 |
+| E29 | 409 `VISITS_NOT_FINISHED` | 「仍有進行中的行程，請待行程結束後再調解」 | 不重抓 |
+| E29 | 400 `VALIDATION_FAILED`（`field=refundDecisions`，帶 `paymentIds`） | 「請標示每筆已上傳的退款是否已實際匯出」 | 重抓 E27 付款區 |
+| E29 | 400 `VALIDATION_FAILED`（`field=basis`） | 「請填寫調解依據（最多 500 字）」 | 不重抓 |
+| E29 | 400 `VALIDATION_FAILED`（`field=adjustment.amount`） | 「調解退款須為 1 至 999,999 的整數」 | 不重抓 |
+| E29 | 422 `INVALID_ADJUSTMENT_AMOUNT` | 「調解退款不得超過 $ {maxAmount}」 | 不重抓 |
+| E16 / E29 | 403 `FORBIDDEN`（範圍外） | 「無權限檢視此訂單」 | 不重抓 |
+| E16 / E29 | 422 `IDEMPOTENCY_KEY_REUSED` | 「請重新送出」（下次送出產生新 key） | 不重抓 |
+| E16 / E29 | 409 `ORDER_BUSY`（自動重試後仍失敗） | 「系統忙碌，請稍後再試」 | 不重抓 |
+| E16 / E29 | 500 `INTERNAL_ERROR` | 「系統錯誤，請稍後再試」 | 不重抓 |
 
 ---
 
@@ -2267,7 +2327,7 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 
 | 類別 | 涵蓋 AC | 必測情境 |
 |------|---------|---------|
-| `OrderIdentitySecurityTest` | PRD-005 AC-1.8；PRD-006 AC-1.4、AC-3.1；PRD-007 AC-1.3、AC-2.5；PRD-016 AC-1.7；PRD-024 AC-1.5；PRD-026 AC-1.6 | 每支 E 端點：未登入 401、錯角色 403 `ROLE_MISMATCH`、他人 403 `FORBIDDEN`、不存在 404、子資源不屬路徑訂單 404、混合角色端點「當事人用錯角色」→ 403 `ROLE_MISMATCH`（G4a，例：該單保母以 OWNER token 呼叫 E14 / E17）、當事人角色正確但方向不符 → 403 `FORBIDDEN`、本人成功（多帶亂填的身分欄位被忽略） |
+| `OrderIdentitySecurityTest` | PRD-020 AC-1.2；PRD-005 AC-1.8；PRD-006 AC-1.4、AC-3.1；PRD-007 AC-1.3、AC-2.5；PRD-016 AC-1.7；PRD-024 AC-1.5；PRD-026 AC-1.6 | 每支 E 端點：未登入 401、錯角色 403 `ROLE_MISMATCH`、他人 403 `FORBIDDEN`、不存在 404、子資源不屬路徑訂單 404、混合角色端點「當事人用錯角色」→ 403 `ROLE_MISMATCH`（G4a，例：該單保母以 OWNER token 呼叫 E14 / E17）、當事人角色正確但方向不符 → 403 `FORBIDDEN`、本人成功（多帶亂填的身分欄位被忽略） |
 | `InternalCronSecurityTest` | PRD-027 AC-2.4 | C1–C10 缺 / 錯 secret、一般使用者 token → 403；log 不含 secret |
 | `BookingContextIntegrationTest` | PRD-005 AC-1.1–1.8、AC-3.7 | 匿名 / OWNER / SITTER 檢視；五種 `bookability`；門禁依等級過濾；`UNAVAILABLE` 三情境回應相同；OWNER 在熟客名單（mock `RegularListQuery` true）→ `questionnaire.required=false`、`exemptReason=SITTER_LISTED`、`questions` 空陣列；熟客優先 `REGULAR_OWNER`；匿名與 SITTER token 不呼叫 `isListed`；（2026-12-20 第 2 輪 N3）R1 過渡門禁：ULTIMATE 保母另有 `target_user_id` 為 NULL 的全域黑名單與全域白名單規則各一筆（原生 SQL 造資料，模擬 R2 的 Email-only 規則；R1 schema 的 `target_user_id` 為 `NOT NULL`（V20260527_01），測試內先 `ALTER TABLE gatekeeper_rules ALTER COLUMN target_user_id DROP NOT NULL` 造資料、finally 刪列並還原約束。R2 寫入 Email-only 規則前須有放寬此約束的遷移，屬 §8.5 允許的擴張），匿名與登入飼主的 E31 `bookability` 仍為 `BOOKABLE`、方案清單不被過濾（白名單模式不啟用） |
 | `BookingIntegrationTest` | PRD-005 AC-1.2–1.8、AC-2.1–2.3、AC-2.5–2.8、AC-3.1–3.3 | 業務規則逐條與先後順序；毛孩 403 先於 400；訂單、群組、毛孩綁定、行程、`ORDER_CREATED` 一次建立；`review_expires_at` 一般 / 緊急單；`PRICE_CHANGED`；金額上限邊界 999,999；同一飼主對同一保母第 4 張 `PENDING` → 422 `PENDING_ORDER_LIMIT_REACHED`（`limit=3`）、其中 1 張轉 `PENDING_PAYMENT` / `CANCELLED` 後可再送、不同保母或不同飼主不受影響、判斷晚於 `MONTHLY_QUOTA_REACHED`（NFR-003 CQ-43；不測同人並行）；AC-1.7 情境 4 的 5 張 `PENDING` 測試資料須來自不同飼主 |
@@ -2284,7 +2344,10 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | `PaymentReviewIntegrationTest` | PRD-007 AC-2.1–2.6、AC-2.8 | O5 + 月額度計數 + 待辦關閉；補款 / 退款確認連動；駁回保留歷史；退款不可駁回 403 先於 409；`submissionId` 過期；Resend 失敗不回滾 |
 | `PaymentCronIntegrationTest` | PRD-007 AC-3.2–3.5 | C2 條件（`SUBMITTED`、已過 `due_at`、緊急單不發）與重跑不重發；C3 O8 + 取消共同附帶動作；C3 略過 `SUBMITTED`；C4 建待辦、重跑不重建、保母先確認則不建 |
 | `AdminVoidIntegrationTest` | PRD-007 AC-3.6、AC-3.7 | O16 全部附帶；待辦非 OPEN / 非 INITIAL → 403（不取鎖）；submission 維持 `SUBMITTED`、`voided=true` |
-| `AdminVoidConcurrencyIntegrationTest` | PRD-007 AC-3.8 | 確認 / 駁回 vs 作廢兩執行緒；不會同時有 `CONFIRMED` 與 `CANCELLED` 的 log |
+| `AdminVoidConcurrencyIntegrationTest` | PRD-007 AC-3.8；PRD-020 AC-1.7 | 確認 / 駁回 vs 作廢兩執行緒；不會同時有 `CONFIRMED` 與 `CANCELLED` 的 log；（2026-12-24）兩位 ADMIN 同時作廢：後到者依是否已過授權檢查得 403 `FORBIDDEN` 或 409 `PAYMENT_STATE_CONFLICT`，作廢 log 1 筆、每方 `PAYMENT_VOIDED_BY_ADMIN` 1 則 |
+| `AdminTaskListIntegrationTest`（新，2026-12-24） | PRD-020 AC-1.3 | E28 `status=OPEN` / `RESOLVED` 各自只含該狀態、`created_at` 由舊到新（同時間依 `id`）、`RESOLVED` 帶 `resolution` / `resolvedAt`、`OPEN` 不輸出兩欄；`size=101` → 400 `field=size`、`max=50`；`status=FOO` / `type=FOO` → 400；`RESOLVED` 列出的訂單 E27 皆 200 |
+| `MediationConcurrencyIntegrationTest`（新，2026-12-24） | PRD-020 AC-2.6、AC-2.8 | 兩位 ADMIN 同時調解（不同 key）：後到者 409 `ORDER_STATE_CONFLICT`（`currentStatus`），只 1 筆 `ORDER_MEDIATED` log 與先到者的 `ADMIN_ADJUSTMENT`；保母開始行程 vs 調解兩執行緒，依鎖先後各得 PRD-020 AC-2.8 的結果 |
+| `OrderDetailMediationIntegrationTest`（新，2026-12-24） | PRD-020 AC-3.3、AC-3.4 | E2（OWNER / SITTER）與 E27 對 O15 / O17 回相同 `mediation`：`outcome`、`mediatedAt` = log `created_at`、`basis` 全文、`adjustments[]` 順序與 `source`（`MANUAL` / `EXPORTED_REFUND`）、無調解退款為空陣列；O11 / O12 結案與非終態訂單不輸出 `mediation`；舊資料 log 無 `basis` 時退回 `MANUAL.adjustment_basis`、兩者皆無不輸出 `basis` |
 | `ModificationInitiateIntegrationTest` | PRD-016 AC-1.1–1.6、AC-1.8、AC-3.8 | OWNER `REQUESTED` / SITTER `QUOTED`；不可發起四種錯誤先後；毛孩範圍、數量上限；`PLAN_NOT_IN_ORDER` |
 | `ModificationQuoteIntegrationTest` | PRD-016 AC-2.1–2.5、AC-2.7、AC-2.8 | 計價範圍含 `DONE` / `CLOSED_BY_SYSTEM`；FREE / BASIC / 鎖定依系統計算；PRO 加減；`INVALID_VISIT_DATE` 先於 `PLAN_REQUIRED`；方案區間依報價當下等級 |
 | `ModificationLifecycleIntegrationTest` | PRD-016 AC-2.6、AC-3.1、AC-3.2、AC-3.4；PRD-023 AC-1.6 | 拒絕（雙方各自可拒絕的狀態）、撤回權限（SYSTEM 變更 403）、期限以時間判斷、`ended_at` |
@@ -2297,11 +2360,11 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | `SupplementExpiryIntegrationTest` | PRD-023 AC-2.4–2.8、AC-3.6 | C6 vs 保母確認補款兩執行緒：確認先 → C6 鎖後重驗 payment 非 `UNPAID` 略過；C6 先 → 確認得 409 `PAYMENT_STATE_CONFLICT`（PRD-023 EX-9）；重算與下限 0；只扣本次取消；T9 系統退款列欄位逐一斷言（`type=CHANGE`、`reason`、`new_total_amount`、`system_amount`、`quoted_*` / `agreed_*`、`initiated_by_user_id=NULL`、`source_modification_id`）；flush 順序不撞 partial unique；`SUBMITTED` 不逾時；駁回後下一輪逾時；單筆失敗整筆回滾 |
 | `PaymentDisputeIntegrationTest` | PRD-024 AC-1.1–1.4、AC-1.6–1.8 | 兩種申報條件；72h 自目前 submission 起算與駁回重傳重算；`disputeAvailableAt`；雙方同時申報只一筆待辦；申報 vs 確認併發 |
 | `DisputeFreezeIntegrationTest` | PRD-024 AC-2.1、AC-2.2 | 所有 payment / 變更端點 409 `ORDER_STATE_CONFLICT`（撤回由發起者呼叫；另一例非發起者撤回 → 403 `FORBIDDEN`）（發起不回 `MODIFICATION_IN_PROGRESS`）；行程照常開始、主狀態不變 |
-| `MediationIntegrationTest` | PRD-024 AC-2.3、AC-2.4 | `UNPAID` 退款作廢；`SUBMITTED` 退款已匯出 / 未匯出；未標示 400 且整筆不生效；補款作廢不登記金額；終態由行程判斷；`INVALID_ADJUSTMENT_AMOUNT` |
-| `AdminOrderQueryIntegrationTest` | PRD-024 AC-2.5 | 可讀範圍：`DISPUTED`、有 OPEN 待辦、只有 RESOLVED 待辦（放寬後仍可讀）→ 200，從未有待辦 → 403；寫入端點 E16 / E29 不因唯讀放寬而可用；回應含快照與 log |
+| `MediationIntegrationTest` | PRD-024 AC-2.3、AC-2.4；PRD-020 AC-2.1–2.5、AC-2.7、AC-3.1、AC-3.2、AC-3.5 | `UNPAID` 退款作廢；`SUBMITTED` 退款已匯出 / 未匯出；未標示 400 且整筆不生效；補款作廢不登記金額；終態由行程判斷；`INVALID_ADJUSTMENT_AMOUNT`（`maxAmount`）；（2026-12-24）頂層 `basis` 必填、strip 後 1–500 code point 邊界（500 通過、501 / 只有 U+3000 → 400 `field=basis`）、`adjustment.amount` 0 / 1,000,000 / 小數 → 400；過渡：只帶 `adjustment.basis` 時當作 `basis`、兩者並存以頂層為準；`ORDER_MEDIATED` 通知雙方各 1 則且 `outcomeLabel` 依終態、Email 依偏好；作廢 `SUBMITTED` 補款另發 `SUPPLEMENT_VOIDED_BY_ADMIN`（`mandatory`）；`enqueue` 拋例外 → 500 且訂單、行程、payment、待辦、log、通知全部不變；冪等回放回應相同、不重複建立 `ADMIN_ADJUSTMENT` / log / 通知 |
+| `AdminOrderQueryIntegrationTest` | PRD-024 AC-2.5；PRD-020 AC-1.4、AC-1.5 | 可讀範圍：`DISPUTED`、有 OPEN 待辦、只有 RESOLVED 待辦（放寬後仍可讀）→ 200，從未有待辦 → 403；寫入端點 E16 / E29 不因唯讀放寬而可用；回應含快照與 log |
 | `CompletionIntegrationTest` | PRD-024 AC-2.6；PRD-009 AC-1.1–1.6、AC-2.5–2.8 | E25（O11）/ E26（O13）全部錯誤先後、冪等（同 key 換訂單 → 422）、併發（O11 vs C8、O13 vs C8 視窗邊界，鎖後時間判斷）、說明去空白與 code point 計數；O11 / O13 遇未結束變更 409；錯誤先後（CQ-6）；C8 排除有未結束變更的訂單；O11 通知 SITTER、O12 通知雙方、O13 通知 SITTER（站內必寫、Email 依偏好；回放與重跑不重複） |
 | `CompletionBasisIntegrationTest` | PRD-024 AC-2.7；PRD-009 AC-1.6、AC-2.1–2.4、AC-2.6 | C8 / O12：時間點、不看日誌、略過條件、計數 / 失敗隔離 / 重跑 / 403、通知雙方；`DONE` = `completed_at + 24h`、`CLOSED_BY_SYSTEM` = 關閉時間、只有 `SETTLED` 推遲；行程未全結束為 NULL；O13 視窗 `DISPUTE_WINDOW_ENDS_AT` 邊界 |
-| `SubscriptionLockedOrderIntegrationTest` | PRD-024 AC-2.8 | 鎖定保母的發起 / 報價 / 拒絕 / 撤回 / 確認 / 上傳退款 / 申報皆不回 `SUBSCRIPTION_LOCKED` |
+| `SubscriptionLockedOrderIntegrationTest` | PRD-024 AC-2.8；PRD-020 AC-1.8 | 鎖定保母的發起 / 報價 / 拒絕 / 撤回 / 確認 / 上傳退款 / 申報皆不回 `SUBSCRIPTION_LOCKED`；（2026-12-24）FREE 且訂閱鎖定、停權保母的訂單，ADMIN E16 / E29 皆 200 且結果與 ULTIMATE 相同 |
 | `OrderWithdrawIntegrationTest` | PRD-026 AC-1.1–1.5、AC-1.8 | O3 / O6、`expectedStatus`、原因空白存 null、期限後仍可撤回、排程後到略過 |
 | `OrderWithdrawConcurrencyIntegrationTest` | PRD-026 AC-1.7 | 撤回 vs 報價、撤回 vs 婉拒；`cancelledBy` 為先到者；訂單列被持有 > 3 秒 → 409 `ORDER_BUSY` + `Retry-After: 1`（AC-1.7 情境 3） |
 | `SitterDeclineIntegrationTest` | PRD-027 AC-1.1–1.4、AC-1.6、AC-1.7 | 訂單列被持有 > 3 秒 → 409 `ORDER_BUSY` + `Retry-After: 1`；原因含 U+3000 / U+00A0 的 strip 邊界；原因規則；鎖定 / 額度滿仍可婉拒；期限後仍可、C1 後到略過；`ORDER_REJECTED` 供轉介判斷 |
@@ -2319,8 +2382,9 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | `InternalTestDataErrorFormatIntegrationTest` | 共用（§10.4） | test-data 端點與帶 `orderId` 的排程非 2xx 皆為 §2.6 格式（`code` / `message` / `payload.field` / `traceId`，無框架預設欄位）：403 `FORBIDDEN`、404 `NOT_FOUND`、400 `VALIDATION_FAILED` |
 | `LockFreshnessIntegrationTest` | 共用（§3.6.1） | 先載入 `Order`（經 `Visit.order`）再 `lockForTransition`，斷言回傳為鎖後的值；後續語句 55P03 / 40P01 對映 `ORDER_BUSY` 並刪除冪等紀錄 |
 
-共 **51 個測試類別**（其中 `OrderLockServiceTest`、`OrderLogWriterTest`、`OrphanProofSweepIntegrationTest`、`OrderAggregateArchTest`、`E2eJourneyCleanupIntegrationTest`、`LockFreshnessIntegrationTest`、`InternalTestDataIntegrationTest`、`InternalTestDataErrorFormatIntegrationTest` 8 個驗證共用機制，不直接對應 AC）。C7 殭屍清理的測試歸 SD-FULFILL `CloseZombieVisitsIntegrationTest`。PRD-009 的 AC 本體在 SD-FULFILL §1.4，後端測試對應見本 SD §1.9。前端互動類 AC（PRD-005 AC-2.4、PRD-006 AC-2.7 畫面部分、PRD-007 AC-2.3 確認框、PRD-016 AC-3.5 畫面、PRD-027 AC-1.2 / AC-1.5）另由 TS-005 / 006 / 007 / 016 / 027 的 E2E 驗證。
+共 **54 個測試類別**（2026-12-24 PRD-020 併入新增 `AdminTaskListIntegrationTest`、`MediationConcurrencyIntegrationTest`、`OrderDetailMediationIntegrationTest`）（其中 `OrderLockServiceTest`、`OrderLogWriterTest`、`OrphanProofSweepIntegrationTest`、`OrderAggregateArchTest`、`E2eJourneyCleanupIntegrationTest`、`LockFreshnessIntegrationTest`、`InternalTestDataIntegrationTest`、`InternalTestDataErrorFormatIntegrationTest` 8 個驗證共用機制，不直接對應 AC）。C7 殭屍清理的測試歸 SD-FULFILL `CloseZombieVisitsIntegrationTest`。PRD-009 的 AC 本體在 SD-FULFILL §1.4，後端測試對應見本 SD §1.9。前端互動類 AC（PRD-005 AC-2.4、PRD-006 AC-2.7 畫面部分、PRD-007 AC-2.3 確認框、PRD-016 AC-3.5 畫面、PRD-027 AC-1.2 / AC-1.5）另由 TS-005 / 006 / 007 / 016 / 027 的 E2E 驗證。
 
+- **前端元件測試（2026-12-24，PRD-020；不計入上列後端類別數）**：`frontend/src/components/admin/AdminNav.test.tsx`（ADMIN 角色渲染 5 個 `admin-nav-*` 與目標路由、OWNER / SITTER 不渲染）；`frontend/src/pages/admin/AdminOrderPage.test.tsx`（`allowedActions` 決定寫入入口；調解確認框預估結果：有 `DONE` → 結案、只有 `PENDING` / `CANCELLED` → 取消；按取消不呼叫 E29；調解結果區塊「無調解退款」）。寫法同下列 `PublicBookingPage.test.tsx`。
 - **前端元件測試（2026-12-20，審查 I1；不計入上列後端類別數）**：`frontend/src/pages/client/PublicBookingPage.test.tsx`（vitest + `react-dom/client` + `act`，沿用既有元件測試寫法，專案未安裝 Testing Library；mock API）：(1) E31 回 `required=false`（`exemptReason=SITTER_LISTED`）、E1 回 409 `QUESTIONNAIRE_CHANGED`（payload 含必填 Q1）→ 出現 `public-booking-question-{Q1}`、送出鈕在 Q1 未答時停用；補答後送出的請求 body 含 `answers`，且使用新的 `Idempotency-Key`；(2) E31 回 `required=false`（`exemptReason=NO_ACTIVE_QUESTIONS`）、E1 回 409（保母新增必填題）→ 同 (1)；(3) 收到 409 後未自動重送（E1 只被呼叫 1 次直到使用者再按送出）。另 `SitterOrderDetail` 免填標籤三值與未知值（§9.2）放在 `frontend/src/pages/sitter/SitterOrderDetail.test.tsx`（兩頁 mock 的 `hooks/useOrders` 互相衝突，不併檔）。
 
 - **`DISPUTED` 訂單**：E2 不回 `disputeWindowEndsAt`（只在 `IN_PROGRESS` 且條件成立時回傳），TS 需要爭議視窗時以 `inspect` 的 `completionBasisAt` + 48h 計算。
@@ -2358,7 +2422,7 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | #4 GCS 上傳在 DB 交易內 | 三段式第 2 段：上傳在交易外、先於交易 B；失敗刪物件 + C10 兜底 | 交易內上傳：上傳期間佔連線、持有訂單鎖，其他當事人被 `ORDER_BUSY` |
 | #5 冪等回 409 而非回放；先查再寫有競態 | `idempotency_records` 存 hash 與回應，同 key 同內容回放；認領用 `INSERT ... ON CONFLICT`；處理中 `locked_until` 30 秒可接手；`claim_token` 讓被接手的原請求無法完成、刪紀錄或刪物件 | 只存 key 回 409：網路重試的客戶端看到錯誤 |
 | #6 verify / reject 不加鎖、各 Service 鎖策略不一 | 單一入口 `OrderLockService`，所有改訂單 / payment / 變更 / 行程的操作（含 SD-FULFILL）都經它；鎖後 refresh 與「先鎖 orders」的鎖順序規則；`OrderAggregateArchTest` 強制；`VisitReportService` 繞過鎖的路徑同發布改寫（§8.4 M1）；`orders` 等實體保留 `@Version` 防線 | 各 Service 自行 `findByIdForUpdate`：容易漏鎖、鎖子列而非父列會讓跨實體轉移互相看不到 |
-| #12 無錯誤碼表與 AC 對應表、貼實作程式碼 | §1 列 156 條 AC；§6.5 錯誤碼總表 38 項；§3 / §6.3 每個轉移與端點列錯誤碼與例外類別；全文不貼 Entity / Converter / Listener | — |
+| #12 無錯誤碼表與 AC 對應表、貼實作程式碼 | §1 列 156 條 AC（2026-12-24 併入 PRD-020 後 177 條）；§6.5 錯誤碼總表 38 項；§3 / §6.3 每個轉移與端點列錯誤碼與例外類別；全文不貼 Entity / Converter / Listener | — |
 | #13 一份 SD 混付款憑證、收款帳號設定、訂單詳情端點 | 收款帳號設定歸 SD-SUPPLY（PRD-025），本 SD 只依賴 `PayoutAccountQuery`；訂單詳情是訂單聚合的一部分，與付款同屬本 SD | — |
 
 ### 11.2 使用者決策（2026-11-22 全部採用建議）
@@ -2390,6 +2454,9 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | 決策 | 選擇 | 捨棄方案與理由 |
 |------|------|---------------|
 | 清空方式 | `TRUNCATE` 明列所有表、不加 `CASCADE` | `TRUNCATE orders CASCADE`：會靜默清掉任何新增的 FK 參照表 |
+| 調解結果的資料來源（2026-12-24，PRD-020 §4.6） | E2 / E27 `mediation` 由既有資料組成：`order_logs` 的 `ORDER_MEDIATED`（`outcome`、`basis`、`created_at`）+ `payments` 的 `ADMIN_ADJUSTMENT`；不新增欄位、不需遷移 | 在 `orders` 新增 `mediated_at` / `mediation_basis`：需新遷移與回填、與 log 重複存一份；log 為 append-only、與轉移同交易寫入，已是唯一可信來源。代價：E2 多 1 次以 `ix_order_logs_action` 為索引的單列查詢 |
+| E28 `RESOLVED` 分頁的索引（2026-12-24） | 不新增索引；`RESOLVED` 依 `created_at` 排序走全表排序 | 新增 `ix_admin_tasks_resolved_list (created_at) WHERE status = 'RESOLVED'`：`admin_tasks` 只在付款逾時升級與爭議時產生，MVP 量級（推測：數百列內）排序成本可忽略；量級超過約 1 萬列時再以新遷移補索引 |
+| E29 依據欄位（2026-12-24，PRD-020 BR-9） | 頂層 `basis` 必填；`adjustment` 只留 `amount`；過渡期接受 `adjustment.basis` 當作 `basis`（M35 / M36） | 不留過渡：舊前端在滾動部署空窗期所有含調解金額的送出都 400；ADMIN 操作量小，但無代價可避免 |
 | 鎖 SQL | native `SET LOCAL lock_timeout` + `FOR NO KEY UPDATE`；SQLSTATE 55P03 / 40P01 → `ORDER_BUSY` | JPA `PESSIMISTIC_WRITE`：產生的鎖模式依 dialect 版本而異，可能變成 `FOR UPDATE`，與子表 FK 的 `FOR KEY SHARE` 互斥 |
 | `@Version` 衝突 | 409 `ORDER_BUSY` + `Retry-After: 1`（baseline §3.7，CQ-2 已決） | 409 `ORDER_STATE_CONFLICT`：防線觸發時狀態未必改變，回狀態錯誤會誤導前端 |
 | 角色不符與非當事人分開對映 | `@PreAuthorize` 拒絕（`AuthorizationDeniedException`）→ `ROLE_MISMATCH`；歸屬不符由 Service 拋 `OrderException(FORBIDDEN)` | 兩者都用 `AccessDeniedException`：`GlobalExceptionHandler` 無法分辨，PRD 的 AC 要求兩種碼 |
@@ -2469,6 +2536,8 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | CQ-50 | 變更精靈（OWNER）顯示 E32 試算的新總額時的標示文案：OWNER 的試算只有系統計價，PRO / ULTIMATE 未鎖定的保母報價時可能再加減；PRD-016 未定（編號跳過 43–49，避免與 NFR-003 / baseline 同號 CQ 混淆） | 「預估新總額 $ X（以保母報價為準）」；差額以同樣方式標「預估」；SITTER 精靈與報價表單不加「預估」 | 已決（使用者 2026-11-22 同意建議值） |
 | CQ-51 | 試算端點是否連 `reason` / `adjustmentReason` 一併驗證（使用者指示「驗證錯誤與送出相同」） | 不驗證文字欄位，其餘完全相同（§11.4、§6.3 E32 / E33）；若要求字面一致，改為驗證並由前端在原因未填前不呼叫試算 | 已決（使用者 2026-11-22）：飼主改單（OWNER 呼叫 E32）不驗證 `reason`；SITTER 呼叫 E32 / E33 照送出端點驗證 `reason` / `adjustmentReason` |
 | CQ-52 | 預約頁（`/booking/:sitterId`）對熟客名單（保母登錄）上的飼主，是否顯示免填說明（例「您無需填寫事前問卷」）？PRD-005 AC-3.7 只要求不顯示問卷、E31 回 `SITTER_LISTED`，未定義飼主端文案；熟客（`REGULAR_OWNER`）現況也不顯示說明（2026-12-20 新增） | 不顯示任何說明，三種免填一致只隱藏問卷區（§9.2）；日後若要顯示，由 PRD-005 定文案與 testid 後再改 | 已決（使用者 2026-12-20） |
+| CQ-53 | （2026-12-24，PRD-020 EX-2 vs SD-TRUST / SD-SUPPLY §9.1）OWNER / SITTER 直接開 `/admin/*`：PRD-020 EX-2 寫「顯示『無權限』」；SD-TRUST、SD-SUPPLY 依使用者 2026-12-10 決定「非 ADMIN 直接開啟沿用 `RequireRole` 導回」 | 建議：所有 `/admin/*` 統一沿用 `RequireRole` 導回（現況導 `/demo`），PRD-020 EX-2「使用者看到」欄回寫為「導回首頁（`RequireRole`）」。理由：PRD-020 AC 未斷言該文案、2026-12-10 決定較早且已實作於 `/admin/kyc` 與 `/admin/forbidden-keywords`，統一一套前端守衛；API 層 403 `ROLE_MISMATCH` 不變。替代：所有 `/admin/*` 改顯示「無權限」頁（需改 SD-TRUST / SD-SUPPLY §9.1 與現有 E2E） | Open（需使用者決定；決定前 §9.1 以建議值實作） |
+| CQ-54 | （2026-12-24）2026-12-24 之前已調解、log payload 無 `basis` 的訂單，調解結果區塊的依據 | 退回該筆手動 `ADMIN_ADJUSTMENT` 的 `adjustment_basis`；仍無則顯示「（未記錄）」（§6.3 E2 `mediation`）。產品未上線，正式站應無此類資料（推測） | Open（建議採預設值） |
 
 依賴（同一次發布，§8.4.1）：SD-FULFILL（visit 介面、開始 / 結束行程經鎖、`IN_PROGRESS` 逾時出口、行程造資料端點）、SD-NOTIFY（`enqueue()`、投遞欄位遷移、C11）、SD-CARE / IDENTITY / TRUST 各一個查詢方法、SD-SUPPLY / BILLING 的過渡查詢方法。非同發布：SD-BILLING 重寫時移除 `subscriptions.monthly_order_count`；PRD-009（O11–O13 文案與畫面）與 PRD-020（ADMIN 待辦 / 調解畫面）改寫時對齊 §6.3 E25–E30；PRD-023 §3 / EX-2 依 CQ-41 回寫。
 
@@ -2478,6 +2547,7 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | PRD-020 併入（狀態 Approved → In Review）：表頭涵蓋 PRD 加 PRD-020；§1 AC 177 條、新增 §1.10（PRD-020 21 條）；§2.3.4 E28 兩種 `status`；§2.4.1 新增 `SitterBookabilityQuery` 批次版待設計註記（PRD-019 / PRD-010 需求，下一輪 SD-SUPPLY / SD-TRUST 提出）；§4.5 序列圖與確認框說明；§6.3 E2 / E27 新增 `mediation`（`outcome`、`mediatedAt`、`basis`、`adjustments[]` 含 `source`）、E28 `status=RESOLVED`、`resolution`、`resolvedAt`、`size` 上限 400、E29 頂層 `basis` 必填、`adjustment` 只留 `amount`、錯誤碼依 PRD-020 EX-1~EX-21 完整列出、過渡接受 `adjustment.basis`；§7.1 `ORDER_MEDIATED` payload `basis` 必有；§7.2 `ORDER_MEDIATED` 文案與參數 `outcomeLabel`；§8.4.2 新增 M35 / M36；§9.1 新增 `/admin/*` 共用導覽列、改寫 `/admin/tasks`（兩分頁、兩種空狀態、ADMIN 預設頁）與 `/admin/orders/:orderId`（PRD-020 §9 全部 testid），飼主 / 保母訂單頁加調解結果區塊；§9.2 確認框與調解結果區塊規則；新增 §9.4 ADMIN 寫入錯誤文案；§10.3 新增 3 個測試類別（共 54）與前端元件測試；§11.4 新增 3 項技術決策；§12 新增 CQ-53（非 ADMIN 開 `/admin/*`）、CQ-54（舊資料依據）。無新表、無新錯誤碼；新遷移只有 SD-NOTIFY `V20261224_10`（範本） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-020 §9.2） |
 | 2026-12-20 | 狀態改為 Approved（R1 實作審查追加門禁 NULL 列兩處修正） | 使用者 2026-12-20「核准 SD-ORDER」 |
 | 2026-12-20 | R1 實作審查追加（狀態 Approved → In Review）：`/code-review` 發現 R1 宣稱可容忍 R2 的 Email-only 門禁列，但非過渡的 `GatekeeperController.toDto`（NULL → 500）與 `GatekeeperService.isBlocked`（NULL 白名單列開啟白名單模式，方案列表 / 推薦與 E31 不一致）未處理；併入 M34 與 §8.5 R1 列 | 使用者 2026-12-20 決定併進 R1；`reports/code-review/SD-ORDER-R1.md` |
 | 2026-12-20 | R1 實作回寫（實作細節，本列本身不改狀態；狀態變更見上一列）：§6.3 E5 `questionnaire.answers` 免填時固定回 `[]`（修訂前程式已是此行為、前端已依此處理，屬補寫既有行為而非契約變更，故不退回 In Review）；§8.5、§10.3 測試替身改 `@MockitoSpyBean`；§10.3 N3 註明測試內暫時放寬 `target_user_id NOT NULL`；前端元件測試改用 `react-dom/client` + `act`、`SitterOrderDetail.test.tsx` 另開檔 | `reports/code-review/SD-ORDER-R1.md` |
