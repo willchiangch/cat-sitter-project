@@ -4,7 +4,7 @@
 |------|------|
 | 負責 SA | AI (Antigravity) |
 | 建立日期 | 2026-05-09 |
-| 狀態 | Draft |
+| 狀態 | Needs Clarification |
 | 影響模組 | frontend / backend |
 | 影響實體 (Entities) | 我的最愛 (Favorite Sitter) |
 | 相依共用設計 | PRD-001 (角色檔案)、PRD-018 (公開狀態) |
@@ -94,3 +94,19 @@
 ## 備註 / 設計限制
 
 - 無。
+
+---
+
+## 待釐清事項
+
+> 審查第 1 輪（`docs/reviews/PRD-019-favorite-sitters.review.md`，2026-12-24）提出。
+
+| CQ | 問題 | 建議預設值 | 狀態 |
+|----|------|-----------|------|
+| CQ-1 | 手動加入的「代碼」是什麼？要不要保留 Email 搜尋？ | 代碼 = 保母預約連結中的 sitterId（可貼完整 `/booking/{sitterId}` 網址或只貼 id）；不提供 Email 搜尋（防帳號列舉）；不存在、沒有 SITTER profile、已註銷三者回應相同 404「查無此保母，請確認代碼」；存在的保母不論 `bookability` 都可加入，回應不因此不同 | Open |
+| CQ-2 | 訂單 `COMPLETED` 頁的「收藏此保母」按鈕要不要做？（無出處，送單時已自動加入，PRD-005 BR-14） | 不做，刪除 | Open |
+| CQ-3 | 卡片顯示哪些欄位？（標籤已於 2026-12-10 從卡片移除待本卡定；frontend-spec 的「評價」無對應功能） | 顯示名稱（DN-1）、頭像、狀態文案；不含標籤、評價、服務區域；各 `bookability` 值顯示欄位相同 | Open |
+| CQ-4 | 各 `bookability` 的卡片文案與可否點擊 | `BOOKABLE`「可預約」；`PAUSED`「暫停接受新預約」；`NOT_VERIFIED`「尚未完成實名認證」；`UNAVAILABLE`「不開放預約」；皆可點擊進入 `/booking/{sitterId}` | Open |
+| CQ-5 | 飼主能否把自己帳號的 SITTER profile 加入清單？ | 不能：422 `FAVORITE_SELF_NOT_ALLOWED` | Open |
+| CQ-6 | 清單中的保母註銷後怎麼呈現？ | 卡片保留、顯示「帳號已移除」、不可點擊、可移除、計入 50 位上限 | Open |
+| CQ-7 | 匿名訪客在預約頁按 ♥ | 導向 `/login?redirect=/booking/{sitterId}`；登入後不自動加入 | Open |
