@@ -70,9 +70,14 @@
 
 **D. ADMIN 人工開通 / 展期（2026-12-24 自 PRD-020 主流程 B.2 併入；使用者決定 2026-12-24，PRD-020 CQ-1、CQ-7、CQ-8）**
 
-> 本段為 MVP 現行唯一的訂閱變更方式（線上訂閱付款延後，見上方「現行實作」）。本段規則已依 baseline 定案；本卡其餘段落（A~C、方案表）仍為舊版，待整卡依新範本改寫。
+> 本段為 MVP 現行唯一的訂閱變更方式（線上訂閱付款延後，見上方「現行實作」）。本段規則已依 baseline 定案；本卡其餘段落（A~C、方案表）仍為舊版，待整卡依新範本改寫。**已知矛盾**：舊段 C.1「效期屆滿當日 23:59 回落 Free」與本段 D.3 / baseline §2.2「到期日隔天 00:00 起鎖定（`SUBSCRIPTION_LOCKED`），不回落 FREE」不一致，以 D.3 / baseline 為準；整卡改寫時刪除 C 段降級邏輯，並把 D 段 AC 獨立成子模組（跨卡檢查第 2 輪 D-5）。
 
-1. **入口**：ADMIN 後台導覽「訂閱開通」`/admin/subscription`（PRD-020 §4.1），或從保母管理清單該列的「訂閱」連結進入（PRD-029 §4.1，帶入該保母）。頁面顯示該保母目前等級與到期日。
+1. **入口與選定保母**：
+   - 從保母管理清單該列的「訂閱」連結進入：`/admin/subscription?sitterId={sitterId}`（PRD-029 §4.1），頁面直接載入該保母；
+   - 從後台導覽「訂閱開通」進入 `/admin/subscription`（不帶參數，PRD-020 §4.1）：頁面先顯示 Email 搜尋欄（`admin-sub-input-email`、`admin-sub-btn-search`），沿用 PRD-029 保母管理清單的搜尋規則與 API（部分比對、不分大小寫、萬用字元字面化、排除已註銷帳號；PRD-029 §4.1、BR-11、BR-14），列出符合的保母（`admin-sub-search-row-{sitterId}`，顯示姓名與 Email），點選後網址改為 `/admin/subscription?sitterId={sitterId}` 並載入；無結果顯示「沒有符合條件的保母」；
+   - `sitterId` 不存在保母 profile 或帳號已註銷 → 頁面顯示「找不到此保母」並回到搜尋欄（讀取 API 回 404 `NOT_FOUND`）；
+   - 載入後顯示該保母目前等級與到期日（`admin-sub-current`，FREE 顯示「免費（無到期日）」）。讀取目前訂閱的 ADMIN API（現行 `GET /api/admin/subscriptions/{sitterId}`）由 SD-BILLING 設計，權限同設定端點（OWNER / SITTER → 403 `ROLE_MISMATCH`）。
+   - 輸入欄 testid：等級 `admin-sub-select-tier`、到期日 `admin-sub-input-expires-on`、原因 `admin-sub-input-reason`、送出 `admin-sub-btn-save`、結果訊息 `admin-sub-message`（取代現行 `admin-sub-input-sitter-id`、`admin-sub-btn-lookup`、`admin-sub-select-plan`、`admin-sub-input-expired-at`）。
 2. **輸入**：
    - 等級：`FREE` / `BASIC` / `PRO` / `ULTIMATE` 四選一（baseline §2.1；畫面顯示為免費 / 基礎 / 專業 / 頂級）；
    - 到期日：日期，格式 `YYYY-MM-DD`（Asia/Taipei 日曆日，不收時間；後端換算失效時點 = 隔天 00:00 Asia/Taipei，回應也回日期）（CQ-D3），`BASIC` / `PRO` / `ULTIMATE` 必填且須 ≥ 今天（Asia/Taipei）；`FREE` 不可帶；
@@ -93,7 +98,7 @@
 | 效期內嘗試降級 | 系統不開放介面主動降級，需待原方案到期自動回落至 Free 後再重新訂購低階方案。 |
 | D：未登入呼叫人工開通端點 | 401 `UNAUTHENTICATED`。 |
 | D：OWNER / SITTER 呼叫人工開通端點（含保母替自己升級） | 403 `ROLE_MISMATCH`，訂閱不變。 |
-| D：對象不存在保母 profile（帳號不存在或只有飼主 profile） | 404 `NOT_FOUND`「找不到此保母」，訂閱不變。（現況只查帳號存在，未檢查保母 profile，需修正） |
+| D：對象不存在保母 profile（帳號不存在、只有飼主 profile，或帳號已註銷；讀取與設定皆同） | 404 `NOT_FOUND`「找不到此保母」，訂閱不變。（現況只查帳號存在，未檢查保母 profile，需修正） |
 | D：等級不在四選一；非 FREE 缺到期日、到期日不是 `YYYY-MM-DD`（例：帶時間）或早於今天（Asia/Taipei）；FREE 帶到期日；原因空白或 > 200 字 | 400 `VALIDATION_FAILED`（`field` 指出欄位），訂閱與稽核不變。 |
 | D：稽核或通知寫入失敗 | 整筆回滾，訂閱不變、稽核與通知 0 筆，500 `INTERNAL_ERROR`。 |
 | D：重複送出（同內容） | 不需 `Idempotency-Key`；結果相同，每次各寫一筆稽核與一則通知（主流程 D.5）。 |
@@ -124,12 +129,13 @@
 - [x] **AC-6 (開通權限，現行 MVP)**：正式站只有 `ADMIN` 角色能變更訂閱等級（非 ADMIN 呼叫管理員開通端點回 403、未登入 401）；保母自助切換端點在 prod profile 不存在（404）；保母端鎖定畫面不顯示任何升級 / 模擬按鈕，改顯示「請聯繫平台管理員開通」。迴歸：`GatekeeperSubscriptionProdProfileTest`、`e2e/gatekeeper-flow.spec.ts` TS-001-02。
 - [ ] **AC-4 (媒體卡控連動)**：上傳照片時，後端必須根據目前方案等級進行 `count` 檢查，禁止超出數量上限。
 - [ ] **AC-5 (降級邏輯驗證)**：模擬到期未續費，帳號權限需在寬限期後準確回落至體驗版。
-- [ ] **AC-7 (人工開通 PRO)**：Given 保母 S 為 FREE、今天 2026-12-24（Asia/Taipei），When ADMIN 在 `/admin/subscription` 選 `PRO`、到期日 2027-01-31、原因「早鳥免月費一個月」送出（`admin-sub-btn-save`），Then 200，回應等級 `PRO`、到期日 2027-01-31；S 下一次以加價報價（PRD-006）不再回 403 `PLAN_REQUIRED`；稽核 `ADMIN_SUBSCRIPTION_SET` 新增 1 列（操作者、S、前 `FREE` / 無到期日、後 `PRO` / 2027-01-31、原因、UTC 時間）；S 有 1 則站內通知「平台已將你的方案調整為專業，有效至 2027-01-31」，類別 `ACCOUNT_AUTH`，Email 為待寄送（即使 S 曾嘗試關閉也一樣）。When 到期日以 `2027-01-31T00:00:00Z` 送出，Then 400 `VALIDATION_FAILED`。對應：主流程 D.2~D.4、D.6
+- [ ] **AC-7 (人工開通 PRO)**：Given 保母 S 為 FREE、今天 2026-12-24（Asia/Taipei），When ADMIN 在 `/admin/subscription?sitterId={S}` 以 `admin-sub-select-tier` 選 `PRO`、`admin-sub-input-expires-on` 填 2027-01-31、`admin-sub-input-reason` 填「早鳥免月費一個月」並按 `admin-sub-btn-save`，Then 200，回應等級 `PRO`、到期日 2027-01-31；S 下一次以加價報價（PRD-006）不再回 403 `PLAN_REQUIRED`；稽核 `ADMIN_SUBSCRIPTION_SET` 新增 1 列（操作者、S、前 `FREE` / 無到期日、後 `PRO` / 2027-01-31、原因、UTC 時間）；S 有 1 則站內通知「平台已將你的方案調整為專業，有效至 2027-01-31」，類別 `ACCOUNT_AUTH`，Email 為待寄送（即使 S 曾嘗試關閉也一樣）。When 到期日以 `2027-01-31T00:00:00Z` 送出，Then 400 `VALIDATION_FAILED`。對應：主流程 D.2~D.4、D.6
 - [ ] **AC-8 (到期日界線)**：Given S 為 `PRO`、到期日 2027-01-31，When S 於 2027-01-31T15:59:59Z（Asia/Taipei 2027-01-31 23:59:59）以加價報價，Then 200（不回 403）；When 於 2027-01-31T16:00:00Z（Asia/Taipei 2027-02-01 00:00）報價，Then 403 `SUBSCRIPTION_LOCKED`（baseline §2.2）。對應：主流程 D.3
 - [ ] **AC-9 (人工開通欄位驗證)**：Given S 為 `PRO`、到期日 2027-01-31，When ADMIN 送出下列任一：等級 `PREMIUM`；`BASIC` 未帶到期日；`ULTIMATE` 到期日 2026-12-23（今天 2026-12-24）；`FREE` 帶到期日 2027-03-01；原因空白、只有全形空白或 201 字，Then 皆 400 `VALIDATION_FAILED`，S 仍為 `PRO` / 2027-01-31，稽核不新增。When 到期日 = 今天 2026-12-24，Then 200。對應：主流程 D.2、例外 D
-- [ ] **AC-10 (人工降為 FREE)**：Given S 為 `PRO`、到期日 2027-01-31、已設定黑名單（PRD-001），When ADMIN 選 `FREE`（不帶到期日）、原因「停止合作」送出，Then 200，回應等級 `FREE`、無到期日；S 下一次以加價報價 → 403 `PLAN_REQUIRED`；黑名單上的飼主開啟 S 的預約頁不再被黑名單擋下（baseline §2.1、PRD-005 BR-6）；已報價訂單的快照不變；稽核新增 1 列（前 `PRO` / 2027-01-31、後 `FREE` / 無）。對應：主流程 D.3、D.4
+- [ ] **AC-10 (人工降為 FREE)**：Given S 為 `PRO`、到期日 2027-01-31、已設定黑名單（PRD-001），When ADMIN 選 `FREE`（不帶到期日）、原因「停止合作」送出，Then 200，回應等級 `FREE`、無到期日；S 下一次以加價報價 → 403 `PLAN_REQUIRED`；黑名單上的飼主 O 查 S 的預約頁資料，E31 `bookability` = `BOOKABLE`（設定前為 `UNAVAILABLE`），畫面不顯示「保母目前不開放預約」（baseline §2.1、PRD-005 BR-6）；已報價訂單的快照不變；稽核新增 1 列（前 `PRO` / 2027-01-31、後 `FREE` / 無）。對應：主流程 D.3、D.4
 - [ ] **AC-11 (人工開通權限與對象)**：When OWNER token 或 SITTER token（S 以自己的 id 升級）呼叫人工開通端點，Then 403 `ROLE_MISMATCH`，訂閱不變；When 無 token，Then 401；When ADMIN 對只有飼主 profile 的帳號或不存在的 id 送出，Then 404 `NOT_FOUND`。Given 注入「寫稽核後交易失敗」，When ADMIN 送出 AC-7，Then 500，S 仍為 `FREE`、稽核與通知皆 0 筆新增。對應：例外 D
 - [ ] **AC-12 (併發與重送)**：Given S 為 `FREE`，When ADMIN-A 設 `PRO` / 2027-01-31、ADMIN-B 設 `BASIC` / 2027-02-28 同時送出（皆不帶 `Idempotency-Key`），Then 兩者皆 200；S 最終為後提交者的值；稽核恰 2 列且首尾相接（例：`FREE` → `PRO` / 2027-01-31、`PRO` / 2027-01-31 → `BASIC` / 2027-02-28）；S 有 2 則通知。When ADMIN 以相同內容再送一次，Then 200、值不變、稽核再新增 1 列。對應：主流程 D.5、例外 D
+- [ ] **AC-13 (選定保母)**：Given 保母 S（Email `alice.sitter@example.com`，`PRO` / 2027-01-31）、已註銷保母 S7，When ADMIN 開啟 `/admin/subscription?sitterId={S}`，Then `admin-sub-current` 顯示「專業」與「2027-01-31」，`admin-sub-select-tier` 預選 `PRO`。When 從導覽開啟 `/admin/subscription`（無參數），Then 顯示 `admin-sub-input-email`、不顯示 `admin-sub-current`；輸入「ALICE」按 `admin-sub-btn-search`，Then 出現 `admin-sub-search-row-{S}`，點選後網址為 `/admin/subscription?sitterId={S}` 並顯示 S 的目前方案；輸入 S7 的 Email，Then 顯示「沒有符合條件的保母」。When 開啟 `/admin/subscription?sitterId={S7}` 或不存在的 id，Then 顯示「找不到此保母」與搜尋欄，讀取 API 回 404 `NOT_FOUND`。對應：主流程 D.1
 
 ---
 
@@ -159,6 +165,16 @@
 
 ---
 
+## 需回寫的文件（主流程 D；本次不修改，核准後由主流程處理）
+
+| 文件 | 位置 | 回寫內容 | 觸發 |
+|------|------|---------|------|
+| baseline（Approved） | §3.6「通知」不可關閉類別清單 | 加入「ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`）」 | D.6（CQ-D1；跨卡檢查第 2 輪 R2-6、D-2） |
+| PRD-014（Approved） | §4.4 事件表 | 新增一列：ADMIN 人工設定訂閱（D.6）；收件 SITTER；對象 平台；類別 `ACCOUNT_AUTH`；不可關閉；來源 SD-BILLING；表頭相依 PRD 的 PRD-012 一併註記 | D.6 |
+| SD-NOTIFY（Approved） | 範本表 / 種子 | 新增範本：「平台已將你的方案調整為 {等級}，有效至 {到期日}」與 FREE 版「平台已將你的方案調整為免費方案」，`ACCOUNT_AUTH`、`mandatory` | D.6 |
+| 00-SD-PLAN | §0 SD-BILLING 列 | 註明 PRD-012 主流程 D（ADMIN 人工開通）歸 SD-BILLING | D |
+| SD-FRONTEND-SPEC | 路由表 | `/admin/subscription` 支援 `?sitterId=`；無參數時顯示 Email 搜尋 | D.1 |
+
 ## 待釐清事項
 
 > 只列主流程 D（2026-12-24 併入）相關項目；本卡其餘段落整卡改寫時另行審查。
@@ -175,3 +191,4 @@
 |------|------|----------------|
 | 2026-12-24 | 新增主流程「D. ADMIN 人工開通 / 展期」（入口、輸入、生效、稽核、不做項目）、例外處理 D 列、AC-7~AC-11（5 條）、待釐清 CQ-D1~D3；「現行實作」與備註「推廣優惠排除」改指向主流程 D。本卡其餘段落未改寫，狀態維持 Draft（整卡依新範本改寫時再送審） | 使用者決定 2026-12-24（PRD-020 CQ-1 拆卡、CQ-7 規則、CQ-8 不做折扣碼）；PRD-020 審查第 1 輪 #9 |
 | 2026-12-24 | CQ-D1~D3 定案並寫入主流程 D：D.5 絕對值設定、訂閱列鎖、不要求 `Idempotency-Key`、每次一筆稽核；D.6 通知保母（站內 + Email，`ACCOUNT_AUTH`）；D.2 / D.7 到期日改 `YYYY-MM-DD` 與既有資料轉換；例外 D 改寫；AC-7 補通知與日期格式，新增 AC-12（併發與重送），D 段 AC 共 6 條。狀態維持 Draft | 使用者決定 2026-12-24 |
+| 2026-12-24 | 依跨卡檢查第 2 輪 D 段修正：D-1 主流程 D.1 改寫（`/admin/subscription?sitterId={id}`；無參數時以 Email 搜尋選保母，沿用 PRD-029 清單搜尋；不存在 / 已註銷 → 404「找不到此保母」；目前方案顯示與讀取 API），新增 AC-13；D-2 新增「需回寫的文件」（baseline §3.6、PRD-014 事件列、SD-NOTIFY 範本、00-SD-PLAN、SD-FRONTEND-SPEC）；D-3 補 testid（`admin-sub-select-tier`、`admin-sub-input-expires-on`、`admin-sub-input-reason`、`admin-sub-current`、搜尋欄），AC-7 改用 testid；D-4 AC-10 改以 E31 `bookability` 斷言；D-5 在 D 段引言註明舊 C.1 與 D.3 的矛盾以 D.3 為準，整卡改寫時刪除並獨立子模組。D 段 AC 共 7 條。狀態維持 Draft | 跨卡檢查第 2 輪（`docs/reviews/_prd-cross-check.md` §3 D-1~D-5、R2-5、R2-6）；使用者決定 2026-12-24 |
