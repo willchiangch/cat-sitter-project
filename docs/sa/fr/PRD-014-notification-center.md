@@ -122,7 +122,7 @@
 | N-39 | 停權（含原因） | PRD-017 BR-19 | SITTER | 平台 | ACCOUNT_AUTH | 不可（KYC） | SD-TRUST |
 | N-40 | 停權通知未結束訂單的飼主（每位一則） | PRD-017 BR-19；baseline §2.2 | OWNER | 該保母（關聯訂單留空，CQ-20） | ORDER_AFFAIR（使用者決定 2026-12-07，SD-TRUST CQ-3） | 可 | SD-TRUST |
 | N-41 | 解除停權（不含原因） | PRD-017 BR-19 | SITTER | 平台 | ACCOUNT_AUTH | 不可（KYC） | SD-TRUST |
-| N-44 | 婉拒後轉介成功（`REFERRAL_RECOMMENDED`）：一次轉介 1 則站內 + 1 封 Email，不論選幾位；內容含原保母顯示名稱、推薦語（空白時省略）、全部被推薦保母的顯示名稱與 `/booking/{sitterId}` 連結；站內連結 = `/owner/referrals/{referralId}`；不做 Push | PRD-010 BR-13、BR-24（2026-12-24 核准）；CQ-9 | OWNER（訂單 owner） | 原保母 | REFERRAL | 可 | SD-TRUST |
+| N-44 | 婉拒後轉介成功（`REFERRAL_RECOMMENDED`）：一次轉介 1 則站內 + 1 封 Email，不論選幾位；內容含原保母顯示名稱、推薦語（空白時省略）、全部被推薦保母的顯示名稱（純文字）；Email 只附 1 個「查看轉介」連結 → `/owner/referrals/{referralId}`，預約連結只在該頁；站內連結 = `/owner/referrals/{referralId}`；不做 Push | PRD-010 BR-13、BR-24（2026-12-24 核准）；SD-NOTIFY N-1（使用者決定 2026-12-24）；CQ-9 | OWNER（訂單 owner） | 原保母 | REFERRAL | 可 | SD-TRUST |
 | N-47 | ADMIN 調解結案（O15 / O17，`ORDER_MEDIATED`）「平台已完成此訂單的調解，結果：{已結案 / 已取消}」 | PRD-020 BR-13（2026-12-24 核准） | OWNER、SITTER | 訂單另一方 | ORDER_AFFAIR | 可 | SD-ORDER |
 | N-48 | 收到信任邀請（`TRUST_CIRCLE_INVITED`）：只對可投遞的邀請紀錄；每次建立（含再邀請）都發；含邀請者顯示名稱，連結信任圈管理頁 | PRD-010 BR-13、BR-22（2026-12-24 核准） | SITTER（受邀者） | 邀請者保母 | REFERRAL | 可 | SD-TRUST |
 
@@ -391,6 +391,7 @@ stateDiagram-v2
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-24 | §4.4 A 表 N-44 對齊 PRD-010 BR-13 修訂：被推薦保母名稱改純文字，Email 只附 1 個「查看轉介」連結 → `/owner/referrals/{referralId}`，不含 `/booking/{sitterId}`。狀態維持 In Review，AC 不變 | SD-NOTIFY N-1（使用者決定 2026-12-24）；PRD-010 BR-13 |
 | 2026-12-24 | 使用者決定寫入（狀態維持 In Review）：(1) N-49 維持 B 表，§4.4 加註 PRD-012 核准後移入 A 表；(2) CQ-27 已決：`REFERRAL` 顯示名稱「信任圈與轉介」、說明「保母夥伴邀請、婉拒後的轉介推薦」，§4.3、§4.4 說明、BR-18、AC-3.1 改為字面；(3) CQ-28 已決：上線轉換保留舊 `REFERRAL` Email 值、不重設為開啟，BR-26、AC-3.8（P 的「信任圈與轉介」仍關閉、N-48 Email 不寄送）、G-10 同步。AC 數不變（8 / 8 / 8） | 使用者決定 2026-12-24（CQ-27、CQ-28、N-49 位置） |
 | 2026-12-24 | 核准後回寫，狀態 Approved → In Review（新增事件、開放 `REFERRAL` 類別、改 BR-4 / BR-18 / EX-10 / AC-3.1 / AC-3.7 屬規格內容變更）。表頭相依 PRD：PRD-010、PRD-020 移入已核准觸發來源，補 PRD-019；§1 事件數 41 → 44；§4.3、§4.4 說明補 `REFERRAL` 類別；§4.4 A 表新增 N-44 `REFERRAL_RECOMMENDED`、N-47 `ORDER_MEDIATED`、N-48 `TRUST_CIRCLE_INVITED`（自 C 表移入，刪除「APP Push」，CQ-9）；B 表新增 N-49 ADMIN 人工設定訂閱（`ACCOUNT_AUTH`、不可關閉；baseline §3.6 同日補列，觸發卡 PRD-012 仍 Draft 故放 B 表）；C 表 5 → 3；「不通知」改「加入 / 移除保母清單」並補信任圈不通知項；BR-4 補 N-49；BR-18 `REFERRAL` 顯示於偏好頁且 API 可修改，隱藏類別剩 2 個；EX-10 移除 `REFERRAL`；AC-3.1 改三類、AC-3.7 補 `REFERRAL` 可關閉斷言、AC-3.8「兩類」改「三類」；G-5 註明 PRD-010 已核准；§9.2 補 SD-NOTIFY、TS-014 兩列；新增 CQ-27（`REFERRAL` 顯示名稱）、CQ-28（BR-26 `REFERRAL` 舊值是否保留）。AC 數不變（8 / 8 / 8） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1、R2-6、C-8；PRD-010 §9.2、PRD-019 §9.2、PRD-020 §9.2；PRD-012 主流程 D.6、CQ-D1（使用者決定 2026-12-24） |
 | 2026-12-12 | 使用者核准，狀態 → Approved；BR-25 三項推導（取消導向目前角色通知中心、無該角色 profile 不提示、文案「此頁面」）一併由使用者確認 | 使用者 2026-12-12 核准 |
