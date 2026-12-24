@@ -38,6 +38,7 @@
 | 移除夥伴 | ✗ 403 | 本人為關係一方 | ✗ 403 | ✗ 401 | 無 |
 | 查看轉介候選 / 送出轉介 | ✗ 403 | 本人為該訂單 sitter，且訂單符合 BR-10 前置條件 | ✗ 403 | ✗ 401 | 無；訂閱鎖定、停權、KYC 未通過也可（BR-16） |
 | 收到轉介通知 | 該訂單 owner | — | — | — | 無 |
+| 讀取轉介明細頁 `/owner/referrals/{referralId}` | 該轉介所屬訂單的 owner；其他飼主 403 `FORBIDDEN` | ✗ 403 `ROLE_MISMATCH`（含發起保母、被推薦保母） | ✗ 403 `ROLE_MISMATCH` | ✗ 401 | 無（BR-24） |
 | 查詢「誰把我轉介給誰」 | ✗（不提供） | ✗（被推薦保母不提供任何端點，BR-14） | ✗（不提供） | ✗ | — |
 
 - token `currentRole` 不是 SITTER → 403 `ROLE_MISMATCH`（端點層，baseline §3.7 第 3 步）。
@@ -84,7 +85,7 @@
 
 ## 5. 狀態轉移
 
-信任邀請紀錄：每次送出（通過 BR-6）建立一筆，帶目標 Email（正規化後）與**受邀帳號**。受邀帳號在送出當下決定（§4.1 步驟 3.2 成立時 = B，否則為空）：有受邀帳號 = **可投遞**，沒有 = **不可投遞**。可投遞紀錄被接受後同一筆即代表夥伴關係。不可投遞的紀錄只會停在 `PENDING`，或因邀請者撤回 / 邀請者註銷而成為 `WITHDRAWN`，永遠不會被接受或拒絕（之後才註冊為保母的情形見 CQ-17）。
+信任邀請紀錄：每次送出（通過 BR-6）建立一筆，帶目標 Email（正規化後）與**受邀帳號**。受邀帳號在送出當下決定（§4.1 步驟 3.2 成立時 = B，否則為空）：有受邀帳號 = **可投遞**，沒有 = **不可投遞**。可投遞紀錄被接受後同一筆即代表夥伴關係。不可投遞的紀錄只會停在 `PENDING`，或因邀請者撤回 / 邀請者註銷而成為 `WITHDRAWN`，永遠不會被接受或拒絕；該 Email 之後註冊為保母、或該帳號新增 SITTER profile，舊紀錄仍不可投遞、不補發通知，只有邀請者再送一次時才會建立可投遞紀錄並通知（BR-25）。
 
 ```mermaid
 stateDiagram-v2
@@ -100,7 +101,7 @@ stateDiagram-v2
 
 | # | 從 | 到 | 觸發者 | 前置條件 | 不符時錯誤碼 |
 |---|----|----|-------|---------|-------------|
-| T1 | （無） | `PENDING`（可投遞，受邀帳號 = B） | 邀請者 A（SITTER） | 通過 BR-6；目標 Email 屬於未註銷且有 SITTER profile 的帳號 B；A、B 間（不分方向）無可投遞的 `PENDING` 或 `ACCEPTED` 紀錄 | 400 `VALIDATION_FAILED`；422 `TRUST_INVITE_SELF_NOT_ALLOWED`；422 `TRUST_CIRCLE_LIMIT_REACHED`（A 已有 50 位 `ACCEPTED`）；前置條件中與目標有關者不符 → 改走 T1'，仍 202 |
+| T1 | （無） | `PENDING`（可投遞，受邀帳號 = B） | 邀請者 A（SITTER） | 通過 BR-6；目標 Email 屬於未註銷且有 SITTER profile 的帳號 B；A、B 間（不分方向）無可投遞的 `PENDING` 或 `ACCEPTED` 紀錄 | 400 `VALIDATION_FAILED`；422 `TRUST_INVITE_SELF_NOT_ALLOWED`；422 `TRUST_CIRCLE_LIMIT_REACHED`（A 已有 50 位 `ACCEPTED`）；422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（A 的已送出清單已 100 筆）；前置條件中與目標有關者不符 → 改走 T1'，仍 202 |
 | T1' | （無） | `PENDING`（不可投遞） | 邀請者 A | 通過 BR-6；不符 T1 與 T6 的目標條件 | 同 T1；一律 202 |
 | T2 | `PENDING`（可投遞） | `ACCEPTED` | 受邀者 B | 紀錄仍 `PENDING`；A、B 的 `ACCEPTED` 數都 < 50 | 403 `FORBIDDEN`（非受邀者，含對不可投遞紀錄操作）；409 `TRUST_REQUEST_STATE_CONFLICT`（payload `currentStatus`）；422 `TRUST_CIRCLE_LIMIT_REACHED`（任一方已滿，紀錄維持 `PENDING`） |
 | T3 | `PENDING`（可投遞） | `DECLINED` | 受邀者 B | 紀錄仍 `PENDING` | 403 `FORBIDDEN`；409 `TRUST_REQUEST_STATE_CONFLICT` |
@@ -124,13 +125,14 @@ stateDiagram-v2
 | BR-3 | 同一對保母（不分方向）同時最多一筆可投遞的 `PENDING` 或 `ACCEPTED`；A→B 已有可投遞 `PENDING` 時 A 再送 B 的 Email → 建立不可投遞紀錄、不再通知；B 對 A 送邀請 → 視為 B 接受（T6），不另建 B→A 紀錄；兩人同時互相送出時也只成立一筆可投遞紀錄 | CQ-1、CQ-14（使用者決定 2026-12-24）；審查第 1 輪 #3 |
 | BR-4 | 待回應邀請沒有逾期；邀請者可隨時撤回（T4 / T4'） | CQ-1（使用者 2026-12-24） |
 | BR-5 | 任一方可隨時移除（T5）即解除，雙方清單同時移除對方，不通知對方。移除後雙方轉介候選不再含對方 | CQ-1（使用者 2026-12-24）；原 PRD-010 主流程 A.4 |
-| BR-6 | 送出邀請的錯誤判斷順序（baseline §3.7）：401 → 403 `ROLE_MISMATCH` → 400 `VALIDATION_FAILED`（`field=targetEmail`：空白、格式錯誤、超過 254）→ 422 `TRUST_INVITE_SELF_NOT_ALLOWED`（正規化後等於 A 帳號當下 Email，文案「不能邀請自己」）→ 422 `TRUST_CIRCLE_LIMIT_REACHED`（A 已成立 50 位，payload `limit=50`）→ 202。目標相關的判斷全部在 202 之後進行，不影響回應 | CQ-2、CQ-7（使用者 2026-12-24）；baseline §3.7 |
+| BR-6 | 送出邀請的錯誤判斷順序（baseline §3.7）：401 → 403 `ROLE_MISMATCH` → 400 `VALIDATION_FAILED`（`field=targetEmail`：空白、格式錯誤、超過 254）→ 422 `TRUST_INVITE_SELF_NOT_ALLOWED`（正規化後等於 A 帳號當下 Email，文案「不能邀請自己」）→ 422 `TRUST_CIRCLE_LIMIT_REACHED`（A 已成立 50 位，payload `limit=50`）→ 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（A 的已送出清單（`PENDING` + `DECLINED`）已有 100 筆，payload `limit=100`，文案「已送出的邀請最多 100 筆，請先撤回」；只看 A 自己的筆數，與目標無關）→ 202。目標相關的判斷全部在 202 之後進行，不影響回應 | CQ-2、CQ-7、CQ-18（使用者決定 2026-12-24）；baseline §3.7 |
 | BR-7 | 每位保母信任圈最多 50 位已成立夥伴；只計 `ACCEPTED`，待回應（含可投遞與不可投遞）與已拒絕的紀錄都不計。送出時檢查邀請者；接受（T2）時**雙方**都檢查，任一方已有 50 位 → 422 `TRUST_CIRCLE_LIMIT_REACHED`（`limit=50`），文案「信任圈最多 50 位」，紀錄維持 `PENDING`；反向邀請（T6）也檢查雙方，但對方已滿時不回錯、改建不可投遞紀錄（§5 T6） | CQ-7、CQ-12（使用者決定 2026-12-24） |
 | BR-8 | 回應 / 撤回 / 移除的錯誤判斷順序：401 → 403 `ROLE_MISMATCH` → 404 `NOT_FOUND`（紀錄不存在）→ 403 `FORBIDDEN`（不是該動作的操作方：接受 / 拒絕限受邀帳號，不可投遞紀錄沒有受邀帳號、任何人接受 / 拒絕皆 403；撤回限邀請者；移除限關係一方）→ 409 `TRUST_REQUEST_STATE_CONFLICT`（payload `currentStatus`；撤回對 `PENDING` 與 `DECLINED` 都成功）→ 422 `TRUST_CIRCLE_LIMIT_REACHED`（僅接受）。同一筆邀請的狀態變更互斥：撤回與接受等跨使用者同時送出時，只有一個成功，另一個回 409 | baseline §1.2、§3.7；審查第 1 輪 #3（跨角色競爭需處理） |
 | BR-9 | 信任圈清單與收到的邀請的顯示名稱依 DN-1（公開名稱優先、退回帳號名稱，SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`）；不顯示對方 Email。已送出清單只顯示邀請者自己輸入的 Email（BR-21），不顯示對方名稱 | 跨卡檢查 C-10；SD-NOTIFY 2026-12-16 使用者決定（範本參數依 DN-1）；CQ-14（使用者決定 2026-12-24） |
-| BR-21 | 已送出清單：列出邀請者每一筆狀態為 `PENDING`（可投遞與不可投遞）或 `DECLINED` 的紀錄，各顯示目標 Email、送出時間（UTC 儲存，Asia/Taipei 顯示），狀態一律「已送出」；回應欄位集合與值不因可投遞與否或是否被拒絕而不同。每筆都可撤回，回應一律 200。`ACCEPTED` 的紀錄移出本清單（改列信任圈清單）；`WITHDRAWN`、`REMOVED` 不列 | CQ-14（使用者決定 2026-12-24）；CQ-1（拒絕不通知邀請者） |
+| BR-21 | 已送出清單：列出邀請者每一筆狀態為 `PENDING`（可投遞與不可投遞）或 `DECLINED` 的紀錄，各顯示目標 Email、送出時間（UTC 儲存，Asia/Taipei 顯示），狀態一律「已送出」；回應欄位集合與值不因可投遞與否或是否被拒絕而不同。每筆都可撤回，回應一律 200。`ACCEPTED` 的紀錄移出本清單（改列信任圈清單）；`WITHDRAWN`、`REMOVED` 不列。本清單上限 100 筆（BR-6），撤回後釋出額度 | CQ-14、CQ-18（使用者決定 2026-12-24）；CQ-1（拒絕不通知邀請者） |
 | BR-22 | 被拒絕、撤回或移除後，邀請者可不限次數、不限間隔再邀請同一人；每一次建立的可投遞紀錄都再通知受邀者一次（BR-13）。已知取捨（使用者接受）：被邀請者沒有封鎖或停止接收的手段，可能被重複邀請騷擾；被邀請者可關閉 `REFERRAL` 類別 Email（站內通知仍寫入） | CQ-13（使用者決定 2026-12-24）；PRD-014 BR-2、BR-3 |
 | BR-23 | 帳號註銷（PRD-000）時，與 PRD-000 註銷同一交易：該帳號為一方的 `ACCEPTED` 一律改 `REMOVED`（T7）；該帳號為邀請者或受邀者的 `PENDING`（含其送出的不可投遞紀錄）一律改 `WITHDRAWN`（T8）；雙方清單同步移除，不通知任何人 | CQ-11（使用者決定 2026-12-24）；跨卡檢查 C-9 |
+| BR-25 | 受邀帳號只在送出當下決定：不可投遞紀錄之後即使該 Email 註冊為保母、或該帳號新增 SITTER profile，仍不可投遞、不出現在對方的收到的邀請、不補發通知；邀請者再送一次時才依 T1 建立可投遞紀錄並通知 | CQ-17（使用者決定 2026-12-24） |
 
 ### 6.2 轉介
 
@@ -139,7 +141,7 @@ stateDiagram-v2
 | BR-10 | 轉介與候選查詢的前置條件：訂單 `CANCELLED`、`cancelledBy=SITTER`、有 `ORDER_REJECTED` log（O3 SITTER 婉拒）、呼叫者為該訂單 sitter。飼主取自訂單 owner。O4 評估逾期、O7 付款前取消、飼主撤回的訂單不符 → 409 `ORDER_STATE_CONFLICT`（payload `currentStatus`）；非該訂單 sitter → 403 `FORBIDDEN`。前端只在婉拒成功對話框提供入口，關閉後不再提供（含歷史訂單頁） | PRD-027 BR-3、BR-13、CQ-3、CQ-5（Approved）；baseline O3；跨卡檢查 S-1 |
 | BR-11 | 轉介候選 = 呼叫者已成立夥伴中，對該訂單 owner 的 `bookability = BOOKABLE` 者；判斷與 PRD-005 §4.1 / PRD-018 BR-9 同一判斷與順序（SD-ORDER `SitterBookabilityQuery.evaluate`，viewer = 訂單 owner）：隱藏、KYC 未通過、停權、訂閱鎖定、本月額度已滿、全域黑名單（夥伴當下 PRO / ULTIMATE）、全域白名單外（夥伴當下 ULTIMATE）、夥伴即為該飼主本人（`SELF`）皆排除。不符者不列、不標原因，回應不含任何可推知排除成因的欄位 | CQ-5（使用者 2026-12-24）；PRD-005 §4.1、BR-6、BR-7；PRD-001 §3；PRD-018 BR-10；跨卡檢查 C-2、C-3、X-1 |
 | BR-12 | 單次轉介可選 1 位到全部候選；推薦語選填，去頭尾空白後 0–200 字，不套敏感詞；同一訂單只能轉介一次，第二次 → 409 `REFERRAL_ALREADY_SENT`；送出須帶 `Idempotency-Key`（baseline §3.6，同 key 同內容回放第一次結果）。送出時重新判斷每個選取對象：不是呼叫者當下的夥伴，或仍是夥伴但當下對該訂單 owner 已非 `BOOKABLE`（BR-11）→ 422 `REFERRAL_TARGET_INVALID`，整筆不建立、不通知；回應不指出是哪一位、也不區分兩種成因（避免推知黑名單） | CQ-7、CQ-15（使用者決定 2026-12-24）；BR §5.3「單一或全部信任圈保母」；baseline §3.6 |
-| BR-13 | 通知（站內一律寫入；Email 依 PRD-014 BR-3 偏好，類別 `REFERRAL` 可關閉；不做 Push）：轉介成功 → 訂單 owner **1 則**站內通知 + **1 封** Email（不論選了幾位；事件 `REFERRAL_RECOMMENDED`），內容含原保母 DN-1 顯示名稱、推薦語（空白時省略）、**全部**被推薦保母的 DN-1 顯示名稱與預約連結 `/booking/{sitterId}`（Email 內文為逐位列出的連結；站內通知點擊後的去處見 CQ-19）；建立可投遞邀請 → 受邀保母（事件 `TRUST_CIRCLE_INVITED`，SITTER，含邀請者 DN-1 顯示名稱，連結信任圈管理頁；每次建立都通知，BR-22）；不可投遞紀錄不通知任何人。接受、拒絕、撤回、移除、註銷都不通知。通知與觸發的寫入同一交易（baseline §3.6） | CQ-8、CQ-16（使用者決定 2026-12-24）；BR §5.3（給客人 Email）；PRD-014 CQ-9（不做 Push）、BR-3；baseline §3.6 |
+| BR-13 | 通知（站內一律寫入；Email 依 PRD-014 BR-3 偏好，類別 `REFERRAL` 可關閉；不做 Push）：轉介成功 → 訂單 owner **1 則**站內通知 + **1 封** Email（不論選了幾位；事件 `REFERRAL_RECOMMENDED`），內容含原保母 DN-1 顯示名稱、推薦語（空白時省略）、**全部**被推薦保母的 DN-1 顯示名稱與預約連結 `/booking/{sitterId}`（Email 內文為逐位列出的連結；站內通知連結 = 轉介明細頁 `/owner/referrals/{referralId}`，BR-24）；建立可投遞邀請 → 受邀保母（事件 `TRUST_CIRCLE_INVITED`，SITTER，含邀請者 DN-1 顯示名稱，連結信任圈管理頁；每次建立都通知，BR-22）；不可投遞紀錄不通知任何人。接受、拒絕、撤回、移除、註銷都不通知。通知與觸發的寫入同一交易（baseline §3.6） | CQ-8、CQ-16（使用者決定 2026-12-24）；BR §5.3（給客人 Email）；PRD-014 CQ-9（不做 Push）、BR-3；baseline §3.6 |
 | BR-14 | 不通知被推薦保母；轉介紀錄與通知不含飼主 Email、電話；被推薦保母沒有可查得被轉介飼主或轉介紀錄的端點 | CQ-4（使用者 2026-12-24）；審查第 1 輪 #6、#14 |
 | BR-15 | 信任圈與轉介不分方案等級：FREE / BASIC / PRO / ULTIMATE 都可邀請、接受、移除、發起轉介、被推薦 | CQ-6（使用者 2026-12-24）；baseline §2.1（方案矩陣無此列） |
 | BR-16 | 發起者訂閱鎖定、ADMIN 停權或 KYC 未通過時，仍可管理信任圈與發起轉介，不回 `SUBSCRIPTION_LOCKED` / `PLAN_REQUIRED`（轉介不屬 baseline §2.2 的新生意） | CQ-9（使用者 2026-12-24）；baseline §2.2 |
@@ -147,6 +149,7 @@ stateDiagram-v2
 | BR-18 | 轉介紀錄保存：訂單、發起保母、飼主（取自訂單）、被推薦保母清單、推薦語、建立時間（UTC，顯示 Asia/Taipei） | baseline §5；審查第 1 輪 #11 |
 | BR-19 | 飼主端只有通知與連結，沒有接受 / 拒絕轉介的動作；轉介後的預約、付款由飼主與被推薦保母依 PRD-005 另行成立訂單 | CQ-10（使用者 2026-12-24）；原 PRD-010 資料規則「轉介性質」 |
 | BR-20 | 不提供非訂單關聯的主動分享轉介（原 D 段），也不提供以飼主 Email / 帳號 id 發送轉介 | CQ-3（使用者 2026-12-24）；跨卡檢查 C-1 |
+| BR-24 | 飼主端唯讀「轉介明細」頁 `/owner/referrals/{referralId}`（testid `owner-referral-*`）：顯示原保母 DN-1 顯示名稱、推薦語（空白時不顯示）、每位被推薦保母的 DN-1 顯示名稱與 `/booking/{sitterId}` 連結（`owner-referral-sitter-{sitterId}`）。轉介站內通知的連結指向本頁。只有該轉介所屬訂單的 owner 可讀；其他飼主 → 403 `FORBIDDEN`，SITTER / ADMIN token → 403 `ROLE_MISMATCH`，不存在 → 404 `NOT_FOUND`，未登入 → 401。頁面不提供任何寫入動作（BR-19）；內容為建立時的紀錄，被推薦保母之後的 `bookability` 由點進預約頁時判斷 | CQ-19（使用者決定 2026-12-24）；baseline §1.2、§3.7 |
 
 ## 7. 例外處理
 
@@ -176,7 +179,9 @@ stateDiagram-v2
 | EX-22 | GCS | 不適用：本功能不上傳檔案 | — | — |
 | EX-23 | 夥伴、邀請者或受邀者註銷帳號 | 同 PRD-000 註銷交易：`ACCEPTED` → `REMOVED`、`PENDING` → `WITHDRAWN`（BR-23），不通知 | — | 對方清單不再顯示 |
 | EX-24 | 被拒絕 / 撤回 / 移除後重複邀請同一人 | 每次建立新的可投遞紀錄並通知（BR-22，使用者接受騷擾風險） | 202 | 「已送出邀請」 |
-| EX-25 | 送出時為不可投遞的 Email，之後該 Email 註冊或新增 SITTER profile | 見 CQ-17 | — | — |
+| EX-25 | 送出時為不可投遞的 Email，之後該 Email 註冊或新增 SITTER profile | 舊紀錄仍不可投遞、不補發通知（BR-25）；邀請者再送才建立可投遞紀錄並通知 | — | 對方看不到舊邀請 |
+| EX-26 | 已送出清單已有 100 筆再送出（不論目標） | 不建立 | 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（`limit=100`） | 「已送出的邀請最多 100 筆，請先撤回」 |
+| EX-27 | 非該訂單 owner 讀取轉介明細頁（BOLA）/ SITTER、ADMIN token / 不存在 | 拒絕 | 403 `FORBIDDEN` / 403 `ROLE_MISMATCH` / 404 `NOT_FOUND` | 「無權限查看此轉介」 |
 
 ## 8. 驗收標準（AC）
 
@@ -189,7 +194,7 @@ stateDiagram-v2
 - [ ] **AC-1.5 (撤回與併發)**：情境 1：Given A 的已送出清單有 A→B 可投遞 `PENDING`、對 `nobody@example.com` 的不可投遞 `PENDING`、A→E 已被拒絕（`DECLINED`）三筆，When A 依序按三筆的 `sitter-trust-circle-sent-{requestId}-btn-withdraw`，Then 三次皆 200、body 相同（id 除外），三筆皆轉 `WITHDRAWN` 並從已送出清單移除；B 的收到邀請清單不再有 A 的邀請；When B 接受（API），Then 409 `TRUST_REQUEST_STATE_CONFLICT`、`currentStatus=WITHDRAWN`。情境 2：Given A→C `PENDING`，When A 撤回與 C 接受同時送出，Then 恰一個 200、另一個 409 `TRUST_REQUEST_STATE_CONFLICT`，邀請最終狀態為 `WITHDRAWN` 或 `ACCEPTED` 之一，且雙方清單與該狀態一致。對應：T4、T4'、BR-4、BR-8、BR-21、EX-21
 - [ ] **AC-1.6 (互相邀請自動成立)**：情境 1：Given A→B `PENDING`，When B 以 A 的 Email 送出邀請，Then 202、A→B 變為 `ACCEPTED`、不存在 B→A 的 `PENDING`、雙方清單皆顯示對方、A 未收到新通知。情境 2：Given A、D 無任何邀請，When A 對 D 與 D 對 A 同時送出邀請，Then 兩者皆 202，最終 A–D 之間恰一筆 `PENDING` 或 `ACCEPTED`。對應：T6、BR-3
 - [ ] **AC-1.7 (越權與角色)**：Given A→B `PENDING`，When 保母 C 接受或拒絕此邀請，Then 403 `FORBIDDEN`；When A 接受自己送出的邀請，Then 403 `FORBIDDEN`；When B 撤回，Then 403 `FORBIDDEN`；Given A 對 B 再送一次（產生不可投遞紀錄 R2），When B 或 C 以 R2 的 id 接受或拒絕，Then 403 `FORBIDDEN`、R2 仍 `PENDING`；When 對不存在的 requestId 操作，Then 404 `NOT_FOUND`；When OWNER 模式 token 或 ADMIN token 呼叫送出邀請、信任圈列表，Then 403 `ROLE_MISMATCH`；When 未帶 token，Then 401。以上邀請狀態皆不變。對應：§3、BR-8、EX-2~EX-4
-- [ ] **AC-1.8 (上限只計 ACCEPTED、接受時雙方檢查)**：情境 1：Given A 已成立 50 位夥伴，When A 以任一 Email（含未註冊者）送出邀請，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、payload `limit=50`、顯示「信任圈最多 50 位」、已送出清單不增加。情境 2：Given A 已成立 49 位夥伴且有 10 筆待回應（含不可投遞）與 3 筆已被拒絕的紀錄，When A 送出新邀請，Then 202。情境 3：Given E→B `PENDING`、B 已成立 50 位夥伴，When B 接受，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、紀錄仍 `PENDING`。情境 4：Given E→B `PENDING`、E 在送出後已成立 50 位夥伴、B 為 0 位，When B 接受，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、紀錄仍 `PENDING`；When E 移除 1 位夥伴後 B 再接受，Then 200、`ACCEPTED`。對應：T1、T2、BR-7、EX-8
+- [ ] **AC-1.8 (上限只計 ACCEPTED、接受時雙方檢查)**：情境 1：Given A 已成立 50 位夥伴，When A 以任一 Email（含未註冊者）送出邀請，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、payload `limit=50`、顯示「信任圈最多 50 位」、已送出清單不增加。情境 2：Given A 已成立 49 位夥伴且有 10 筆待回應（含不可投遞）與 3 筆已被拒絕的紀錄，When A 送出新邀請，Then 202。情境 3：Given E→B `PENDING`、B 已成立 50 位夥伴，When B 接受，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、紀錄仍 `PENDING`。情境 4：Given E→B `PENDING`、E 在送出後已成立 50 位夥伴、B 為 0 位，When B 接受，Then 422 `TRUST_CIRCLE_LIMIT_REACHED`、紀錄仍 `PENDING`；When E 移除 1 位夥伴後 B 再接受，Then 200、`ACCEPTED`。情境 5：Given A 的已送出清單有 100 筆（`PENDING` 與 `DECLINED` 合計，含不可投遞）、A 有 10 位夥伴，When A 分別以保母 G 的 Email 與未註冊 Email 送出，Then 皆 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`、payload `limit=100`、body（traceId / timestamp 除外）相同、G 無新通知；When A 撤回 1 筆後再以 G 的 Email 送出，Then 202、G 收到邀請。情境 6：Given A 對 `later@example.com`（當時未註冊）送出邀請，When 該 Email 之後註冊並建立 SITTER profile（帳號 L），Then L 的收到的邀請為空、無通知；When A 再以該 Email 送出，Then 202、L 收到 1 筆邀請與 1 則 `TRUST_CIRCLE_INVITED`。對應：T1、T1'、T2、BR-6、BR-7、BR-21、BR-25、EX-8、EX-25、EX-26
 
 ### 子模組 2：信任圈清單與移除
 
@@ -203,20 +208,20 @@ stateDiagram-v2
 
 - [ ] **AC-3.1 (候選只列對該飼主 BOOKABLE 的夥伴)**：Given 保母 A 依 PRD-027 婉拒飼主 O 的訂單 X；A 的夥伴：P1（`BOOKABLE`）、P2（隱藏）、P3（PRO、全域黑名單含 O）、P4（ULTIMATE、全域白名單不含 O）、P5（KYC `PENDING_REVIEW`）、P6（訂閱鎖定）、P7（BASIC、殘留全域黑名單含 O）、P8（帳號即為 O 的 SITTER profile），When A 點 `sitter-order-decline-btn-referral` 開啟候選，Then 候選恰為 P1、P7（`sitter-referral-candidate-{P1}`、`…-{P7}`），每筆欄位只有 `sitterId` 與顯示名稱，回應不含任何排除數量或原因欄位。對應：BR-11
 - [ ] **AC-3.2 (空清單)**：Given A 的夥伴對 O 皆非 `BOOKABLE`（或 A 沒有夥伴），When 開啟候選，Then 200、空陣列、顯示 `sitter-referral-empty`「目前沒有可推薦的夥伴」、`sitter-referral-btn-submit` 停用。對應：BR-11、§4.4 步驟 3
-- [ ] **AC-3.3 (送出轉介與通知)**：Given AC-3.1 的候選，O 的 `REFERRAL` Email 偏好為開啟，P1 未讀通知數為 n，When A 勾選 P1、P7、推薦語輸入「  擅長照顧老貓  」並送出（帶 `Idempotency-Key`），Then 201；O 恰新增 **1 則**類別 `REFERRAL`、類型 `REFERRAL_RECOMMENDED` 的站內通知，Email 投遞恰 **1 封**、狀態為待寄送（`PENDING`）；站內與 Email 內容皆含 A 的顯示名稱、「擅長照顧老貓」（無頭尾空白）、P1 與 P7 兩位的顯示名稱，Email 內文含 `/booking/{P1}`、`/booking/{P7}` 兩個連結；通知與轉介紀錄不含 O 的 Email 或電話；P1、P7 未讀通知數不變；訂單 X 仍為 `CANCELLED`、`order_logs` 無新的狀態轉移紀錄。對應：BR-12、BR-13、BR-14、BR-18
+- [ ] **AC-3.3 (送出轉介與通知)**：Given AC-3.1 的候選，O 的 `REFERRAL` Email 偏好為開啟，P1 未讀通知數為 n，When A 勾選 P1、P7、推薦語輸入「  擅長照顧老貓  」並送出（帶 `Idempotency-Key`），Then 201；O 恰新增 **1 則**類別 `REFERRAL`、類型 `REFERRAL_RECOMMENDED` 的站內通知，Email 投遞恰 **1 封**、狀態為待寄送（`PENDING`）；站內與 Email 內容皆含 A 的顯示名稱、「擅長照顧老貓」（無頭尾空白）、P1 與 P7 兩位的顯示名稱，Email 內文含 `/booking/{P1}`、`/booking/{P7}` 兩個連結；When O 點擊該站內通知，Then 開啟 `/owner/referrals/{referralId}`，頁面顯示 A 的顯示名稱、「擅長照顧老貓」、`owner-referral-sitter-{P1}`、`owner-referral-sitter-{P7}` 各附預約頁連結，無任何寫入按鈕；通知與轉介紀錄不含 O 的 Email 或電話；P1、P7 未讀通知數不變；訂單 X 仍為 `CANCELLED`、`order_logs` 無新的狀態轉移紀錄。對應：BR-12、BR-13、BR-14、BR-18
 - [ ] **AC-3.4 (前置條件不符)**：When A 對以下訂單開啟候選或送出轉介：仍 `PENDING` 的訂單、O4 評估逾期取消的訂單、O7 付款前取消的訂單、飼主撤回的訂單，Then 皆 409 `ORDER_STATE_CONFLICT`（payload `currentStatus`）；When 保母 C 對 A 婉拒的訂單 X 操作，Then 403 `FORBIDDEN`；When 對不存在的訂單操作，Then 404 `NOT_FOUND`。對應：BR-10、BR-17、EX-10、EX-11
 - [ ] **AC-3.5 (一次與冪等)**：Given A 已對訂單 X 以 key K1 轉介成功，When 以 K1 與相同內容重送，Then 回放 201、O 的 `REFERRAL_RECOMMENDED` 通知則數不變；When 以 K1 不同內容送出，Then 422 `IDEMPOTENCY_KEY_REUSED`；When 以新 key K2 送出，Then 409 `REFERRAL_ALREADY_SENT`、無新通知；When 不帶 `Idempotency-Key`，Then 400 `VALIDATION_FAILED`（`field=Idempotency-Key`）。對應：BR-12、BR-17、EX-12~EX-14
 - [ ] **AC-3.6 (輸入與對象驗證)**：Given A 婉拒訂單 Y 且尚未轉介，When 未勾選任何對象送出，Then 400 `VALIDATION_FAILED`；When 推薦語去頭尾空白後 201 字，Then 400 `VALIDATION_FAILED`（`field=message`）；When 對另一張已婉拒的訂單 Y2 送出恰 200 字且含敏感詞表中詞語的推薦語，Then 201、通知內容保留原文；When 選取對象含非 A 夥伴的保母 Q（或開清單後被移除的夥伴），Then 422 `REFERRAL_TARGET_INVALID`、O 無新通知、Y 仍可再轉介；Given A 開啟候選時有 P1、P9，之後 P9 改為隱藏，When A 勾選 P1、P9 送出，Then 422 `REFERRAL_TARGET_INVALID`、body（traceId / timestamp 除外）與選取非夥伴時相同、不含 P9 的 id、轉介紀錄 0 筆、O 無新通知；重抓候選後只剩 P1。對應：BR-12、EX-15、EX-16、EX-17
-- [ ] **AC-3.7 (角色、方案與鎖定)**：When OWNER 模式 token 或 ADMIN token 呼叫候選或送出轉介，Then 403 `ROLE_MISMATCH`；Given A 為 FREE 且訂閱已鎖定、被 ADMIN 停權，When A 婉拒後轉介，Then 候選 200、送出 201。對應：§3、BR-15、BR-16、EX-2、EX-20
+- [ ] **AC-3.7 (角色、方案與鎖定)**：When OWNER 模式 token 或 ADMIN token 呼叫候選或送出轉介，Then 403 `ROLE_MISMATCH`；Given A 為 FREE 且訂閱已鎖定、被 ADMIN 停權，When A 婉拒後轉介，Then 候選 200、送出 201；Given AC-3.3 的轉介 R，When 另一位飼主 O2 讀取 `/owner/referrals/{R}`，Then 403 `FORBIDDEN`；When A 或 P1 以 SITTER token、ADMIN 讀取，Then 403 `ROLE_MISMATCH`；When 讀取不存在的 referralId，Then 404 `NOT_FOUND`；When 未登入，Then 401。對應：§3、BR-15、BR-16、BR-24、EX-2、EX-20、EX-27
 - [ ] **AC-3.8 (轉介失敗不回滾、Email 失敗不影響)**：情境 1：Given 轉介送出回 500 `INTERNAL_ERROR`（注入）或 409 `IDEMPOTENCY_IN_PROGRESS`，Then 訂單仍 `CANCELLED`、轉介紀錄 0 筆、O 無新通知、對話框顯示「轉介未送出，請稍後再試」且 `sitter-referral-btn-submit` 可再按。情境 2：Given Resend 對 O 的轉介 Email 回 5xx，When A 送出轉介，Then 201、O 的站內通知存在，該通知 Email 投遞依 baseline §3.6 重試，第 5 次失敗後投遞狀態為失敗、轉介紀錄仍存在。對應：EX-18、EX-19；PRD-027 EX-16
 
 ## 9. 影響範圍
 
 | 面向 | 內容 |
 |------|------|
-| 資料 | 信任邀請紀錄（邀請者、目標 Email（正規化後）、受邀帳號（可空 = 不可投遞，送出當下決定）、狀態 `PENDING` / `ACCEPTED` / `DECLINED` / `WITHDRAWN` / `REMOVED`、送出 / 回應 / 移除時間 UTC；同一對保母不分方向至多一筆可投遞的 `PENDING` 或 `ACCEPTED`；每次送出一筆，筆數上限見 CQ-18）；轉介紀錄（BR-18；訂單唯一）。現行 `sitter_trust_circles`（BR §6）與轉介表的改寫由 SD-TRUST 定 |
-| API | 送出邀請（`targetEmail`，202）；已送出清單；收到的邀請列表；接受 / 拒絕 / 撤回；信任圈列表；移除；PRD-000 註銷掛勾（BR-23）；轉介候選（以訂單 id）；送出轉介（`Idempotency-Key`）。移除現行 `referral-candidates?ownerId=` 與 `CreateReferralRequest.ownerId`（飼主改取自訂單，SD-GLOBAL-SPEC 第 127 行例外可刪） |
-| 畫面 | 保母「我的」>「信任圈管理」（例 `/sitter/trust-circle`，testid `sitter-trust-circle-*`）；婉拒成功對話框的轉介選單（`sitter-referral-*`，入口 `sitter-order-decline-btn-referral` 屬 PRD-027） |
+| 資料 | 信任邀請紀錄（邀請者、目標 Email（正規化後）、受邀帳號（可空 = 不可投遞，送出當下決定）、狀態 `PENDING` / `ACCEPTED` / `DECLINED` / `WITHDRAWN` / `REMOVED`、送出 / 回應 / 移除時間 UTC；同一對保母不分方向至多一筆可投遞的 `PENDING` 或 `ACCEPTED`；每次送出一筆，已送出清單上限 100 筆，BR-6）；轉介紀錄（BR-18；訂單唯一）。現行 `sitter_trust_circles`（BR §6）與轉介表的改寫由 SD-TRUST 定 |
+| API | 送出邀請（`targetEmail`，202）；已送出清單；收到的邀請列表；接受 / 拒絕 / 撤回；信任圈列表；移除；PRD-000 註銷掛勾（BR-23）；轉介候選（以訂單 id）；送出轉介（`Idempotency-Key`）；飼主讀取轉介明細（以 referralId，BR-24）。移除現行 `referral-candidates?ownerId=` 與 `CreateReferralRequest.ownerId`（飼主改取自訂單，SD-GLOBAL-SPEC 第 127 行例外可刪） |
+| 畫面 | 保母「我的」>「信任圈管理」（例 `/sitter/trust-circle`，testid `sitter-trust-circle-*`）；婉拒成功對話框的轉介選單（`sitter-referral-*`，入口 `sitter-order-decline-btn-referral` 屬 PRD-027）；飼主唯讀轉介明細頁 `/owner/referrals/{referralId}`（testid `owner-referral-*`，BR-24） |
 | 通知 | 轉介成功 → 訂單 owner → 1 則站內 + 1 封 Email，列出全部被推薦保母（`REFERRAL`，可關閉，`REFERRAL_RECOMMENDED`）；可投遞邀請建立 → 受邀保母 → 站內 + Email（`REFERRAL`，可關閉，`TRUST_CIRCLE_INVITED`，每次再邀請都通知）。不做 Push。不可投遞紀錄、接受 / 拒絕 / 撤回 / 移除 / 註銷、被推薦保母：不通知 |
 | 排程 | 無（邀請無逾期） |
 | 效能 | 候選查詢對最多 50 位夥伴各算一次 `bookability`；批次做法由 SD-TRUST 定（SD-SUPPLY RR-2：`SubscriptionQuery.current` 無批次版） |
@@ -238,7 +243,8 @@ stateDiagram-v2
 |------|------|------|
 | PRD-014（Approved） | §4.4 C 表 N-44 | 由「未核准卡的事件」移入正式事件表：`REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、擁有 SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母），刪除「APP Push」字樣（CQ-9 已決不做）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者保母、`REFERRAL`、可關閉、SD-TRUST；只對可投遞紀錄、每次再邀請都發）；§4.4「不通知」補：不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） |
 | PRD-014（Approved） | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別依 BR-18「待 PRD-010 核准後開放」改為顯示於偏好頁、API 可修改 |
-| SD-NOTIFY（Approved） | §7.1 N-44 列、過渡事件列、範本表 `TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` | 兩個事件停用；`REFERRAL_RECOMMENDED`、`TRUST_CIRCLE_INVITED` 由過渡改正式範本；`REFERRAL_RECOMMENDED` 範本參數由單一 `recommendedName` 改為被推薦保母清單（名稱 + 連結），M-4「每位一則、`link = /booking/{id}`」改為 1 則（站內連結見 CQ-19） |
+| SD-NOTIFY（Approved） | §7.1 N-44 列、過渡事件列、範本表 `TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` | 兩個事件停用；`REFERRAL_RECOMMENDED`、`TRUST_CIRCLE_INVITED` 由過渡改正式範本；`REFERRAL_RECOMMENDED` 範本參數由單一 `recommendedName` 改為被推薦保母清單（名稱 + 連結），M-4「每位一則、`link = /booking/{id}`」改為 1 則、`link = /owner/referrals/{referralId}`（BR-24） |
+| SD-FRONTEND-SPEC | 路由表 | 新增飼主路由 `/owner/referrals/:referralId`（唯讀轉介明細，PRD-010 BR-24） |
 | SD-IDENTITY（未撰寫） / PRD-000（Draft） | 帳號註銷流程 | 註銷交易需呼叫 SD-TRUST 掛勾執行 PRD-010 BR-23（與 SD-SUPPLY `purgeOnAccountDeletion`、SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點） |
 | SD-SUPPLY（Approved） | §1 第 68 行、§2.5、§8.4 `ReferralService`、RR-2、CQ-7、第 114 行「白名單（PRO 門禁）」 | 轉介候選改歸 SD-TRUST，條件改為 BR-11（`BOOKABLE`），§2.5 四條件與 CQ-7 由本卡取代；「PRO 門禁」更正為 ULTIMATE |
 | SD-TRUST（Approved） | 表頭「涵蓋 PRD」「擁有的 Table」 | 併入 PRD-010：信任邀請、轉介紀錄 |
@@ -265,10 +271,10 @@ stateDiagram-v2
 | CQ-13 | 被拒絕、撤回或移除後，同一人能否再邀請？是否再通知？（無冷卻期會成為騷擾管道） | 可以再邀請，建立新的 `PENDING` 並再通知一次；同一對保母已有 `PENDING` 時再送不新增、不再通知（BR-3） | 已決（使用者決定 2026-12-24）：不限次數再邀請、每次都通知；使用者接受騷擾風險 → BR-22、EX-24、AC-1.4、AC-2.2（「已有 `PENDING` 時再送」依 CQ-14 改為建立不可投遞紀錄、不通知，BR-3） |
 | CQ-14 | 邀請者的「已送出邀請」清單要列什麼？CQ-1 允許撤回需要清單；但 CQ-2 只在目標為保母時建立邀請，若清單只列已建立的邀請，邀請者看清單就能得知某 Email 是不是保母（與 CQ-2 防列舉矛盾） | 每次送出都以正規化 Email 記一筆「已送出」紀錄（不論目標是否為保母），清單列出全部 Email 與送出時間（Asia/Taipei），皆可撤回；只有目標為保母時另建可被接受的邀請並通知。替代方案：不提供已送出清單、不提供撤回（需改 CQ-1） | 已決（使用者決定 2026-12-24）：每次送出都記一筆；已送出清單列出每個送出的 Email、一律「已送出」、皆可撤回；非保母 Email 的紀錄停在 `PENDING`、永不可投遞 → BR-2、BR-3、BR-21、§4.1a、§5 T1 / T1' / T4'、EX-7、AC-1.1、AC-1.5。被拒絕的紀錄也顯示「已送出」（否則清單消失即揭露對方是保母且已拒絕） |
 | CQ-15 | 送出轉介時，選取的夥伴仍是夥伴但已變成對該飼主非 `BOOKABLE`（開清單後才隱藏、被鎖定等），怎麼處理？ | 整筆 422 `REFERRAL_TARGET_INVALID`、前端重抓候選（與非夥伴同處理，回應不區分原因，避免推知黑名單）。替代：略過不可用者、其餘照送 | 已決（使用者決定 2026-12-24）：整筆 422，與非夥伴相同 → BR-12、EX-16、AC-3.6 |
-| CQ-16 | 一次轉介多位夥伴時，飼主收到幾則通知 / 幾封 Email？（現況每位被推薦保母各 1 則；選「全部」最多 50 封） | 1 次轉介 = 1 則站內通知 + 1 封 Email，內文列出全部被推薦保母的顯示名稱與預約連結；站內通知連結開啟轉介明細（飼主端唯讀頁，列同一清單） | 已決（使用者決定 2026-12-24）：1 則站內 + 1 封 Email、列出全部被推薦保母 → BR-13、AC-3.3。站內通知點擊去處未決，見 CQ-19 |
-| CQ-17 | 送出時目標 Email 未註冊或不是保母（不可投遞），之後該 Email 註冊為保母、或該帳號新增 SITTER profile，既有紀錄要不要變成可投遞？（現有規則都沒涵蓋；PRD-001 BR-14 的「名單綁 Email、以帳號當下 Email 比對」只適用門禁 / 熟客名單） | 不變：受邀帳號在送出當下決定，之後註冊或新增 SITTER profile 不會讓舊紀錄變成可投遞，也不補發通知；邀請者重送即會建立可投遞紀錄並通知。理由：補投遞需要在註冊 / 建立 profile 時掃描所有邀請紀錄，且 Email 被他人重新註冊時會把邀請交給陌生人（PRD-000 冷卻期後可重新註冊） | Open |
-| CQ-18 | 「每次送出都記一筆」且可對任意 Email 送出，已送出紀錄沒有上限，可被用來大量灌資料。要不要設上限？ | 每位保母狀態為 `PENDING` 或 `DECLINED`（已送出清單中）的紀錄最多 100 筆，達上限再送 → 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（payload `limit=100`），在 BR-6 的 50 位檢查之後、202 之前判斷（與目標無關，不洩漏）；撤回可釋出額度。另依 NFR-003 全域限流 | Open |
-| CQ-19 | 轉介站內通知（1 則列出多位保母）點擊後去哪裡？PRD-014 的站內通知只有一個連結路徑 | 新增飼主端唯讀「轉介明細」頁（例 `/owner/referrals/{referralId}`，testid `owner-referral-*`），列出原保母名稱、推薦語、每位被推薦保母的顯示名稱與 `/booking/{sitterId}` 連結；只有該訂單 owner 可讀（他人 403 `FORBIDDEN`、不存在 404）。替代：不設連結（點擊只標已讀），只靠 Email 內的連結 | Open |
+| CQ-16 | 一次轉介多位夥伴時，飼主收到幾則通知 / 幾封 Email？（現況每位被推薦保母各 1 則；選「全部」最多 50 封） | 1 次轉介 = 1 則站內通知 + 1 封 Email，內文列出全部被推薦保母的顯示名稱與預約連結；站內通知連結開啟轉介明細（飼主端唯讀頁，列同一清單） | 已決（使用者決定 2026-12-24）：1 則站內 + 1 封 Email、列出全部被推薦保母 → BR-13、AC-3.3。站內通知點擊去處見 CQ-19（已決，BR-24） |
+| CQ-17 | 送出時目標 Email 未註冊或不是保母（不可投遞），之後該 Email 註冊為保母、或該帳號新增 SITTER profile，既有紀錄要不要變成可投遞？（現有規則都沒涵蓋；PRD-001 BR-14 的「名單綁 Email、以帳號當下 Email 比對」只適用門禁 / 熟客名單） | 不變：受邀帳號在送出當下決定，之後註冊或新增 SITTER profile 不會讓舊紀錄變成可投遞，也不補發通知；邀請者重送即會建立可投遞紀錄並通知。理由：補投遞需要在註冊 / 建立 profile 時掃描所有邀請紀錄，且 Email 被他人重新註冊時會把邀請交給陌生人（PRD-000 冷卻期後可重新註冊） | 已決（使用者決定 2026-12-24）→ BR-25、§5、EX-25、AC-1.8 情境 6 |
+| CQ-18 | 「每次送出都記一筆」且可對任意 Email 送出，已送出紀錄沒有上限，可被用來大量灌資料。要不要設上限？ | 每位保母狀態為 `PENDING` 或 `DECLINED`（已送出清單中）的紀錄最多 100 筆，達上限再送 → 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（payload `limit=100`），在 BR-6 的 50 位檢查之後、202 之前判斷（與目標無關，不洩漏）；撤回可釋出額度。另依 NFR-003 全域限流 | 已決（使用者決定 2026-12-24）→ BR-6、BR-21、T1、EX-26、AC-1.8 情境 5 |
+| CQ-19 | 轉介站內通知（1 則列出多位保母）點擊後去哪裡？PRD-014 的站內通知只有一個連結路徑 | 新增飼主端唯讀「轉介明細」頁（例 `/owner/referrals/{referralId}`，testid `owner-referral-*`），列出原保母名稱、推薦語、每位被推薦保母的顯示名稱與 `/booking/{sitterId}` 連結；只有該訂單 owner 可讀（他人 403 `FORBIDDEN`、不存在 404）。替代：不設連結（點擊只標已讀），只靠 Email 內的連結 | 已決（使用者決定 2026-12-24）：新增唯讀頁，只有該訂單 owner 可讀、其他人 403，通知連結指向此頁 → BR-24、BR-13、§3、EX-27、AC-3.3、AC-3.7 |
 
 ## 11. 變更紀錄
 
@@ -277,3 +283,4 @@ stateDiagram-v2
 | 2026-05-09 | 建立 | |
 | 2026-12-24 | 依重建範本全卡改寫：標題改「信任圈與婉拒後轉介」；表頭改「歸屬 SD = SD-TRUST」、相依 PRD-027 / 005 / 018 / 001 / 014 / 000；轉介改為 PRD-027 兩步驟（前置條件、入口規則），刪除「預約諮詢」；候選過濾改為對該飼主 `bookability = BOOKABLE`、不列不標原因（取代只濾黑名單）；刪除 D 段主動分享、被推薦保母通知、「飼主拒絕轉介」例外列、「休假」；邀請改以 Email 送出一律 202（防列舉）；新增信任邀請狀態機 T1~T6、權限表、錯誤碼與判斷順序、上限 50、同一訂單一次、`Idempotency-Key`、方案不分級、鎖定 / 停權仍可用；通知改為站內 + Email、類別 `REFERRAL`、不做 Push；AC 改為可觀察的 Given/When/Then。3 子模組、AC 8 + 4 + 8 = 20、BR 20；CQ-1~10 已決，新增 CQ-11~16（Open）。狀態 Needs Clarification → In Review | 審查第 1 輪 #1~#15 全部處理；使用者 2026-12-24 決定（CQ-1~10 採建議值）；跨卡檢查 2026-12-24 X-1、X-2、X-4、S-1、C-1、C-2、C-3、C-7、C-8、C-9、C-10、C-11 |
 | 2026-12-24 | CQ-11~16 已決並寫入正文。邀請模型改為「每次送出一筆紀錄」：新增可投遞 / 不可投遞（受邀帳號送出當下決定）、§4.1a 已送出清單（一律「已送出」、皆可撤回，`DECLINED` 亦同）、§5 改為 T1 / T1' / T2~T8（新增 T4' 撤回已拒絕、T7 / T8 註銷連帶），T6 對方已滿時改建不可投遞紀錄；上限只計 `ACCEPTED`、接受時雙方檢查（BR-7）；新增 BR-21 已送出清單、BR-22 不限次數再邀請且每次通知（記錄使用者接受騷擾風險）、BR-23 註銷連帶；轉介對象送出時已非 `BOOKABLE` → 整筆 422（BR-12、EX-16）；轉介通知改 1 則 + 1 封列出全部（BR-13）。EX-3 / 7 / 8 / 9 / 16 修訂，新增 EX-23~25；AC-1.1、1.4、1.5、1.7、1.8、2.2、3.3、3.6 修訂，新增 AC-2.5。AC 8 + 5 + 8 = 21、BR 23；新增 CQ-17~19（Open）。狀態維持 In Review | 使用者決定 2026-12-24（CQ-11~16） |
+| 2026-12-24 | CQ-17~19 已決並寫入正文：新增 BR-25（受邀帳號只在送出當下決定，之後註冊不補投遞）；BR-6 / BR-21 / T1 加入已送出清單 100 筆上限 422 `TRUST_INVITE_PENDING_LIMIT_REACHED`（202 之前、與目標無關）；新增 BR-24 飼主唯讀轉介明細頁 `/owner/referrals/{referralId}`（僅該訂單 owner 可讀，其他飼主 403 `FORBIDDEN`、SITTER / ADMIN 403 `ROLE_MISMATCH`），BR-13 通知連結指向此頁；§3 權限表、§9 API / 畫面、EX-25 修訂、新增 EX-26 / EX-27；AC-1.8 新增情境 5 / 6、AC-3.3、AC-3.7 補驗證。AC 數不變（8 + 5 + 8 = 21），BR 25，Open CQ = 0。狀態維持 In Review | 使用者決定 2026-12-24（CQ-17~19） |
