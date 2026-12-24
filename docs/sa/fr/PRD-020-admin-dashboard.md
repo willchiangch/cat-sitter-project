@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 建立日期 | 2026-05-09（2026-12-24 依審查第 1 輪拆卡改寫） |
 | 歸屬 SD | SD-ORDER（使用者決定 2026-12-24，CQ-11；`docs/sd/00-SD-PLAN.md` §0 已回寫） |
 | 測試情境 | TS-020 |
@@ -269,3 +269,4 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | 2026-12-24 | 核准後修訂（狀態維持 Approved）：EX-2「使用者看到」由「直接開 `/admin/*` 顯示『無權限』」改為「全站 `RequireRole` 轉址至目前角色首頁，無『無權限』頁」。維持 Approved 的理由：AC、API、錯誤碼（403 `ROLE_MISMATCH`）、狀態機皆不變，沒有 AC 斷言「無權限」頁；改的是前端路由守衛呈現，與全站既有 `RequireRole` 行為及使用者 2026-12-10 對 `/admin/kyc` 的決定對齊，屬同步實作細節 | SD-ORDER CQ-53（使用者決定 2026-12-24，SD 回寫） |
 | 2026-12-24 | 核准後修訂，狀態 Approved → In Review（畫面文案變更且有 AC 斷言）：§4.6 調解結果區塊中，已匯出 `SUBMITTED` 退款的等額自動補登那筆加註「（已匯出退款補登）」，與手動調解退款區分；AC-2.3 補斷言飼主訂單頁列出「$ 500（已匯出退款補登）」與「$ 1,000」。另：§9.2 PRD-014、PRD-018 列狀態標籤改「（In Review，2026-12-24 已回寫）」（跨卡檢查 Z1）。AC 數不變 | SD-ORDER Q-2（使用者決定 2026-12-24）；跨卡檢查 Z1 |
 | 2026-12-24 | 狀態維持 In Review：表頭「歸屬 SD」與 §9.1 的「00-SD-PLAN 仍列 SD-TRUST，待回寫」改為「已回寫」；§9 畫面補 SD-ORDER §9.1 定義的 testid：`admin-order-visit-{visitId}`、`admin-order-visit-{visitId}-care-log-link`、`admin-order-task-{taskId}`、`admin-order-logs`、`admin-order-log-{index}`。AC 不變 | SD delta 審查 Z11（`docs/reviews/_sd-cross-check.md`）；SD-ORDER Q-3、O-8（使用者決定 2026-12-24） |
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |

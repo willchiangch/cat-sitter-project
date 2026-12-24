@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review（2026-12-24 審查第 3 輪修正完成，CQ-11 / CQ-12 已決；本 SD 須在 PRD-018 重新核准後才可核准，核准只涵蓋範圍與歸屬，見 §2.6；本輪內容為 PRD-019 / 010 核准回寫：範圍、歸屬移轉與 §2.5 更正，見 §13；前次 Approved 使用者 2026-12-10） |
+| 狀態 | Approved （範圍與歸屬；PRD-019 / 010 / 029 細部設計待下一輪 /sd，核准前不得 /dev） |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-018（**In Review**：2026-12-24 回寫 BR-9 保母清單例外後退回，待使用者重新核准；前次 Approved 2026-12-07，含 AC-1.2 情境 4 核准後小修）。PRD-019（保母清單，Approved 2026-12-24）：本版只登記範圍、歸屬與待設計項（§2.6），API、DDL 與 AC 對應待下一輪 /sd 增補。`00-SD-PLAN.md` §0 另把 PRD-003、004、025 歸本 SD；核准後以修訂方式增補，本版不設計，現行程式為過渡實作 |
 | 擁有的 Table | 本版新增 / 接手：`sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`（沿用既有表）、`forbidden_keyword_audits`。過渡期暫留、待收縮遷移刪除：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible`、`sitter_tags`、`sitter_service_areas`（§5.2）。`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，本 SD 只移除讀取（§5.2）；`profiles.version` 本 SD 不使用（去留由 SD-IDENTITY 決定）。`favorite_sitters`（保母清單，PRD-019；既有表 `V20260719_03`，`uk_favorite_owner_sitter (owner_id, sitter_id)` 唯一；PRD-019 §9 寫的 `client_favorite_sitters` 為舊稱，以實際表名為準；改造 DDL 待設計，§2.6）。`service_plans`、問卷、收款帳號待對應 PRD 增補時列入 |
@@ -914,6 +914,7 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
 | 2026-12-24 | 審查第 3 輪修正（狀態 Needs Clarification → In Review）：B1 表頭 PRD-018 改 In Review、R-11 改為已回寫待重新核准；I1 F-1 定 201 / 200 與回應 body；I2 §8.4 新增 `removeFavorite` 軟刪除與 `AuthService.softDeleteByPartyId` 兩列（上線前必修），新增 F-9；I3 依賴欄補 PRD-019 新依賴、取代欄註明 SD-019 已 Superseded；I4 新增 F-8 測試支援；S1 / CQ-12 §2.6 加「不是契約、PRD-019 / 010 / 029 在下一輪 /sd 核准前不得進入 /dev」與 TS-019 先行；S2 F-4 刪除（自我併發不處理，Z5(d)）；S3 F-6 補入口（BottomNav 定義前暫放 `/demo`）；S4 §8.4 現況改為名稱已用 DN-1；S5 F-1 補舊端點部署相容；S6 `/owner/favorites` 轉址由本 SD 確認；CQ-11 已決（既有軟刪列遷移硬刪除，F-3）。本 SD 所有 CQ 皆已決 | `docs/reviews/SD-SUPPLY.review.md` 第 3 輪；`_sd-cross-check.md` Z1、Z5、Z6、Z8、Z10；使用者決定 2026-12-24 |
 | 2026-12-24 | 使用者決定（狀態維持 In Review）：CQ-10 已決（飼主註銷同交易硬刪除其 `favorite_sitters` 列），§2.6 F-7 同步 | 使用者決定 2026-12-24 |
 | 2026-12-24 | 狀態 Approved → In Review（範圍與歸屬變更）：表頭涵蓋 PRD 加 PRD-019（只登記範圍）、擁有的 Table 列入 `favorite_sitters`（實際表名，PRD 舊稱 `client_favorite_sitters`）；§2.2 保母清單改歸本 SD 正式範圍、卡片狀態改 `SitterBookabilityQuery` + DN-1，轉介候選移交 SD-TRUST（PRD-010 BR-11），ADMIN 導覽改歸 SD-ORDER；§2.3 / §2.4.2 註記 `findVisibleIds` 與 `SitterStandingQuery` 的轉介用途移交；§2.5 改為過渡紀錄並更正「白名單（PRO 門禁）」為 ULTIMATE（baseline §2.1、PRD-005 BR-7）；新增 §2.6 保母清單範圍與待設計 F-1~F-7；§8.4 `FavoriteSitterService` / `ReferralService` 列、RR-2、CQ-7（已決，由 PRD-010 取代）、R-11 更新；新增 CQ-10（飼主註銷時清單處理） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-019 §9.2、PRD-010 §9.2） |

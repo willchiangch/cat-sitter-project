@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review（2026-12-24 PRD-019 / 010 / 020 / 029 核准回寫：PRD-020 併入、E29 / E2 / E27 / E28 契約與 §9 ADMIN 畫面變更，見 §13） |
+| 狀態 | Approved |
 | 核准 | 前次核准：使用者，2026-11-22（與 SD-FULFILL 同批再核准；先前核准與退回紀錄見 §13）。2026-12-20 核准後修訂（熟客名單（保母登錄）免填 `SITTER_LISTED`，依 PRD-001 §9.3 X-4；PRD-001 / 005 / 006 與 baseline 2026-12-19 同批核准）；使用者 2026-12-20 核准。2026-12-20 R1 實作審查追加門禁 NULL 列兩處修正（M34），使用者 2026-12-20 再核准 |
 | 建立日期 | 2026-11-22 |
 | 涵蓋 PRD | PRD-005、PRD-006、PRD-007、PRD-016、PRD-023、PRD-024、PRD-026、PRD-027（全部 Approved 2026-11-22；PRD-005、PRD-006 於 2026-12-19 核准後修訂再核准（熟客名單（保母登錄））；對應表見 `00-SD-PLAN.md` §0）；PRD-020（**In Review**：2026-12-24 核准後因 §4.6 / AC-2.3「已匯出退款補登」回寫退回，待使用者重新核准；ADMIN 後台導覽、待辦清單、訂單唯讀頁、O16 作廢畫面、O15 / O17 調解與調解結果呈現，歸屬依 PRD-020 CQ-11；API 原本即屬本 SD，§1.10） |
@@ -2554,6 +2554,7 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
 | 2026-12-24 | 審查第 4 輪修正（狀態維持 In Review）：R4-B1 表頭 PRD-020 改 In Review（待重新核准，本 SD 在其後核准）；R4-1 `OrderDetailMediationIntegrationTest` 刪除自相矛盾的「`mediatedAt` = log `created_at`」；R4-2 E2 `mediation` 的 O17 時間來源改為 `OrderCancellationApplier` 寫入的 `cancelled_at`；R4-3 / Z13 內文指 baseline 的 CQ-53~57 引用加「baseline」前綴（9 處），本 SD §12 不重新編號 | `docs/reviews/SD-ORDER.review.md` 第 4 輪；`_sd-cross-check.md` Z11、Z13 |
 | 2026-12-24 | 審查第 3 輪修正（狀態維持 In Review）：O-1 §1.10 註明 TS-020 未重寫與核准後修訂處理；O-2 M35 註明 AC-3.1 以 SD-NOTIFY `V20261224_10` 已部署為前提；O-3 / Q-3（CQ-56）§9.1 ADMIN 訂單頁行程以 E27 `visits[]` 唯讀列出、已送出日誌連 F13 頁，新增 `admin-order-visit-*`；O-4 `mediatedAt` 改取 `completed_at` / `cancelled_at`（log `created_at` 另取一次 `Clock`，不等值）；O-5 舊資料退回條件改「缺鍵或為 null」、測試以 `"basis": null` 造資料；O-6 只在調解結案的終態才查 `order_logs`；O-7 `AdminVoidConcurrencyIntegrationTest` 拆兩個可重現案例；O-8 補 `admin-order-task-{taskId}`、`admin-order-logs`、`admin-order-log-{index}`；O-9 M36 前新前端另送 `adjustment.basis` 以支援後端退版；O-10 / Z4 §2.4.1 註明既有過渡判斷保留不擴充、依賴批次版提供者；O-11 / Q-2（CQ-55）補登列固定「（已匯出退款補登）」；Q-4 / Z3（CQ-57）`/admin/sitters` 過渡轉址登記於 M35；§2.3.5 / §2.4.1 新增 `OrderQueryService.hasDeclinedOrderOf`（SD-TRUST P10-0 暫時收緊用）。本 SD 所有 CQ 皆已決 | `docs/reviews/SD-ORDER.review.md` 第 3 輪；`_sd-cross-check.md` Z3、Z4、Z10；使用者決定 2026-12-24 |
 | 2026-12-24 | 使用者決定（狀態維持 In Review）：CQ-53 已決（所有 `/admin/*` 以 `RequireRole` 導回角色首頁，無「無權限」頁；§9.1 同步）；CQ-54 已決（舊資料依據退回 `adjustment_basis`，仍無顯示「（未記錄）」；§9.2 同步） | 使用者決定 2026-12-24 |

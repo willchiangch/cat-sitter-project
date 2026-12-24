@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 建立日期 | 2026-05-09（2026-12-24 依重建範本改寫） |
 | 歸屬 SD | SD-TRUST（`docs/sd/00-SD-PLAN.md` §0 已登記本卡範圍；本卡目前 In Review，細部設計待重新核准後的下一輪 /sd） |
 | 測試情境 | TS-010 |
@@ -298,3 +298,4 @@ stateDiagram-v2
 | 2026-12-24 | 轉介 Email 唯一連結文字由「查看轉介」改為既有範本常數「前往查看」（不需改範本）：BR-13、AC-3.3、CQ-16 補註、§9.2 SD-NOTIFY 列同步。狀態維持 In Review，AC 數不變 | SD-NOTIFY N-1（使用者決定 2026-12-24） |
 | 2026-12-24 | 狀態標籤同步：§9.2 兩列 PRD-014 的「（Approved）」改為「（In Review，2026-12-24 已回寫）」。狀態維持 In Review | 跨卡檢查 Z1 |
 | 2026-12-24 | 表頭「歸屬 SD」由「目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入」改為「00-SD-PLAN §0 已登記本卡範圍，細部待下一輪 /sd」。BR-12 的 409 `REFERRAL_ALREADY_SENT` 與 SD-TRUST P10-0 過渡收緊一致，無需修改。狀態維持 In Review | SD delta 審查 Z11（`docs/reviews/_sd-cross-check.md`，使用者決定 2026-12-24） |
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |

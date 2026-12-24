@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review（2026-12-24 審查第 3 輪修正完成，CQ-14~CQ-17 已決；本 SD 須在 PRD-010 重新核准後才可核准，核准只涵蓋範圍與歸屬與 P10-0 暫時收緊，見 §2.6；本輪內容為 PRD-019 / 010 / 020 / 029 核准回寫：範圍加入 PRD-010、PRD-029，移除 PRD-020，轉介改寫自 SD-SUPPLY 移入，見 §13；前次 Approved 使用者 2026-12-10） |
+| 狀態 | Approved （範圍與歸屬；PRD-019 / 010 / 029 細部設計待下一輪 /sd，核准前不得 /dev） |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-017（Approved 2026-12-07，本版完整設計）；PRD-010（信任邀請、信任圈、婉拒後轉介；**In Review**：2026-12-24 核准後因 BR-13 / AC-3.3 轉介 Email 修訂退回，待使用者重新核准）、PRD-029（保母管理清單與內部信用指標，Approved 2026-12-24）：本版只登記範圍、歸屬與待設計項（§2.6），另設計 P10-0 暫時收緊（§2.6.1），API、DDL、狀態機與 AC 對應待下一輪 /sd 增補。PRD-020 已改歸 SD-ORDER（PRD-020 CQ-11，2026-12-24），不再屬本 SD |
 | 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。2026-12-24 起另擁有（設計待下一輪，§2.6）：`trust_relationships`（既有，信任邀請 / 信任圈，PRD-010；需改造）、`referral_logs`（既有，轉介紀錄，PRD-010；需改造為每訂單一筆轉介 + 被推薦保母明細）、信用指標稽核表（新，PRD-029 BR-7，表名待定，append-only）、`profiles.trust_score` 欄位（PRD-029 BR-1；`profiles` 表本身歸 SD-IDENTITY，本 SD 只擁有此欄的寫入）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
@@ -1067,6 +1067,7 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
 | 2026-12-24 | 審查第 4 輪修正（狀態維持 In Review）：§2.6.1 P10-0 加同一訂單只轉介一次 → 409 `REFERRAL_ALREADY_SENT`（CQ-19）、檢查放 service、判斷順序含 401 / `ROLE_MISMATCH`、空 `recommendedSitterIds` 改 `VALIDATION_FAILED`、`message` strip 後存檔與通知、`recommendedSitterIds` 去重；送出時「非夥伴」與「黑名單」合併為同一 403 `NOT_IN_TRUST_CIRCLE` 與文案，並寫明候選清單的暫時殘留；測試補 4 支會變紅的既有測試改法與 OWNER → 403、無 token → 401；Q4-2 依建議預設（P10-0 隨本 SD 核准後開 /dev）；P10-2 取鎖順序改依實際 int key；P29-2 `updatable = false` 必須與 P29-5 同發布（CQ-20，理由：Legacy `save` 靜默不寫入但稽核仍記）；P29-8 provision 改原生 SQL | `docs/reviews/SD-TRUST.review.md` 第 4 輪；`_sd-cross-check.md` Z12；使用者決定 2026-12-24 |
 | 2026-12-24 | 審查第 3 輪修正（狀態 Needs Clarification → In Review）：B1 表頭與 §2.2 / §2.6 標題 PRD-010 改 In Review；B2 / CQ-14 新增 §2.6.1 P10-0 暫時收緊（只改後端：無 `orderId` → 400、候選需有已婉拒訂單否則 403、`message` ≤ 200；前端相容查證與仍會失敗的非正式入口、測試、部署安全），§8.5 新增 M28；I1 依賴欄補 PRD-010 / 029 新依賴（標待設計）並更正轉介條件歸屬；I2 / Z2 取代欄改為舊 SD-020 由本 SD P29 取代、SD-010 / 020 已 Superseded；I3 §8.5 新增 M27、P10-10，新增 CQ-18（既有軟刪列，Open，下一輪）；I4 P29-2 補 `Profile.trustScore` `updatable = false`；I5 / CQ-15 `TRUST_SCORE_BUSY`；I6 / CQ-16 `SitterAdminDirectoryQuery`；S1 P10-3 同步判斷與時間側通道；S2 新增 P10-9、P29-8 測試支援；S3 P10-8 舊路由建議並登記 FRONTEND §2.13；S4 §14 補五列；S5 P29-6 `?sitterId=` 預填由 SD-BILLING；Z5 P10-2 鎖命名空間與 UUID 排序取鎖；CQ-17 §2.6 加「PRD-019 / 010 / 029 在下一輪 /sd 核准前不得進入 /dev」與 TS-010 / TS-029 先行；P29-6 登記 `/admin/sitters` 過渡轉址 | `docs/reviews/SD-TRUST.review.md` 第 3 輪；`_sd-cross-check.md` Z1、Z2、Z5、Z6、Z7、Z8、Z10；使用者決定 2026-12-24 |
 | 2026-12-24 | 狀態 Approved → In Review（範圍與擁有表變更）：表頭涵蓋 PRD 加 PRD-010、PRD-029（只登記範圍）、移除 PRD-020（改歸 SD-ORDER），擁有的 Table 加 `trust_relationships`、`referral_logs`、信用指標稽核表（新）、`profiles.trust_score` 欄位，取代欄 SD-020 改由 SD-ORDER；§2.2 第 69–70 行改為本 SD 範圍 / SD-ORDER 導覽，`ReferralService` 後續改寫自 SD-SUPPLY 移入；新增 §2.6 範圍登記與待設計 P10-1~P10-8、P29-1~P29-7；CQ-6 正式入口改 PRD-029 `/admin/sitters`；§8.5 M2 / M8 / M12 改指 PRD-029 / 本 SD；§9.1 過渡查詢框說明改 PRD-029。PRD-017 的既有設計內容未改 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-010 §9.2、PRD-029 §9.1） |

@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 建立日期 | 2026-05-09 |
 | 歸屬 SD | SD-SUPPLY（見 `docs/sd/00-SD-PLAN.md` §0；公開檔案、敏感詞庫表歸 SD-SUPPLY） |
 | 測試情境 | TS-018 |
@@ -229,6 +229,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
 | 2026-12-24 | 核准後回寫，狀態 Approved → In Review（BR-9 新增對外回應欄位的例外，屬規格內容變更）：BR-9 補「保母清單卡片四種 `bookability` 皆回顯示名稱與頭像，自介 / 標籤 / 區域仍不回，已註銷除外」與使用者接受的取捨；BR-19「我的最愛」改「保母清單」並註明例外不揭露 `UNAVAILABLE` 成因；§9.1 X-1、X-2 標註已解除。AC 數不變 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1、R2-4；PRD-019 §9.2、PRD-020 §9.2 |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§7 錯誤碼畫面文案的定案處由「SD-FRONTEND-SPEC 錯誤碼對照表」改為「SD-SUPPLY §9.5」（SD-FRONTEND-SPEC 不維護全站錯誤碼對照表，只放共通碼） | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5(3)） |
 | 2026-12-07 | 核准後小修（狀態維持 Approved）：BR-13 正規化補移除 Cf 與 Mn、正規化後為空的詞不參與比對；§3 SITTER / ADMIN 讀他人公開檔案改為依 token 身分套判斷（同 E31） | 使用者 2026-12-07 決定（SD-SUPPLY 審查第 1 輪） |
