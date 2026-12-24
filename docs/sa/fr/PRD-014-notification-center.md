@@ -11,7 +11,7 @@
 
 > 一張 PRD = 一個可獨立驗收的功能。本卡 3 個子模組：通知產生與 Email 投遞、通知中心（檢視與已讀）、通知偏好。
 > 共用概念只引用 DOMAIN-BASELINE。各事件的**觸發條件、收件者、文案**屬觸發來源 PRD（§4.4 只彙整，不重新定義）；本卡定義的是所有事件共用的投遞、呈現與偏好規則。
-> CQ-1~23 已由使用者 2026-12-11 決定、CQ-24~26 已由使用者 2026-12-12 決定（全部採建議預設值），引用處標「CQ-n（使用者 決定日期）」。CQ-27、CQ-28 為 2026-12-24 回寫新增，Open。
+> CQ-1~23 已由使用者 2026-12-11 決定、CQ-24~26 已由使用者 2026-12-12 決定（全部採建議預設值），引用處標「CQ-n（使用者 決定日期）」。CQ-27、CQ-28 為 2026-12-24 回寫新增，已由使用者 2026-12-24 決定。
 
 ---
 
@@ -69,13 +69,13 @@
 
 ### 4.3 通知偏好
 
-1. 使用者在「我的」進入通知偏好頁，看到「訂單事務」、`REFERRAL`（顯示名稱依 CQ-27）與「帳號與安全」的 Email 開關（BR-18、CQ-13）。
+1. 使用者在「我的」進入通知偏好頁，看到「訂單事務」、「信任圈與轉介」（`REFERRAL`，下方說明「保母夥伴邀請、婉拒後的轉介推薦」）與「帳號與安全」的 Email 開關（BR-18、CQ-13、CQ-27）。
 2. `ACCOUNT_AUTH`（帳號與安全）開關停用並標示無法關閉（BR-18）；「訂單事務」開關下方說明關閉後仍會寄送的不可關閉通知（BR-4）。
 3. 切換開關即送出；成功後只影響之後產生的通知（BR-3）。
 
 ### 4.4 通知事件清單（彙整，定義屬觸發來源）
 
-> 「可關閉」= 收件者能否以偏好關閉該事件的 **Email**；站內一律寫入（BR-2）。類別：`ORDER_AFFAIR` 訂單事務、`ACCOUNT_AUTH` 帳號與安全、`REFERRAL`（信任圈與轉介，顯示名稱依 CQ-27）。「對象」= BR-12 的對象使用者：訂單類為該訂單的另一方，「平台」= 無對象（歸「平台通知」群組）。文案以觸發來源 PRD 字面為準，PRD 未給字面者由 SD-NOTIFY 擬定（BR-9）。
+> 「可關閉」= 收件者能否以偏好關閉該事件的 **Email**；站內一律寫入（BR-2）。類別：`ORDER_AFFAIR` 訂單事務、`ACCOUNT_AUTH` 帳號與安全、`REFERRAL` 信任圈與轉介（CQ-27）。「對象」= BR-12 的對象使用者：訂單類為該訂單的另一方，「平台」= 無對象（歸「平台通知」群組）。文案以觸發來源 PRD 字面為準，PRD 未給字面者由 SD-NOTIFY 擬定（BR-9）。
 
 **A. 已核准 PRD 規定的事件（44 個）**
 
@@ -142,6 +142,7 @@
 | N-46 | 照護媒體即將刪除提醒 | 舊 PRD-014 §2「服務紀錄」；現況實作 | PRD-013（Draft） | 現況以舊 `createNotification` 寫 `SERVICE_RECORD` |
 
 - N-44、N-47 原列於 C 表，PRD-010、PRD-020 於 2026-12-24 核准後移入 A 表（編號不變）；N-48 為 PRD-010 新增事件。
+- N-49 留在 B 表：觸發卡 PRD-012 仍為 Draft；PRD-012 核准後移入 A 表（編號不變）（使用者決定 2026-12-24）。
 - 不通知：開始 / 結束行程、檢核項、日誌暫存 / 上傳 / 刪除（PRD-008 BR-18、PRD-022 BR-17、PRD-028 BR-11）；公開檔案（PRD-018 §9）；KYC 提交（SD-TRUST §7.2）；ADMIN 待辦（PRD-009 BR-20、PRD-024 BR-4）；加入 / 移除保母清單（PRD-005 BR-14、PRD-019 BR-9）；信任圈的不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、帳號註銷的連帶解除，以及被推薦保母（PRD-010 BR-13、BR-14、BR-23）。
 
 ## 5. 狀態轉移
@@ -202,7 +203,7 @@ stateDiagram-v2
 | BR-15 | 底部導覽「通知」顯示目前角色未讀數：0 不顯示，1–99 顯示數字，≥ 100 顯示「99+」；未讀數 API 回實際數字。`otherRoleHasUnread = true` 時角色切換入口顯示圓點（不顯示數字） | CQ-4（使用者 2026-12-11 決定） |
 | BR-16 | 分頁：第一層分頁單位為對象群組、第二層分頁單位為通知，兩者每頁預設 20、上限 100，超過 → 400 `VALIDATION_FAILED`。「平台通知」群組只出現在第一層第 1 頁並置頂，不佔 20 筆名額。第一層群組顯示對象名稱、未讀數、最新一則標題與時間，依最新通知時間由新到舊排序。保留期限：建立滿 90 天的通知由每日清理排程刪除，不論已讀與 Email 狀態 | SD-GLOBAL-SPEC §2.8（分頁上限）；CQ-5、CQ-22（使用者 2026-12-11 決定） |
 | BR-17 | 導向只允許站內相對路徑：以 `/` 開頭、第二字元不是 `/` 或 `\`、不含控制字元與空白、與目前 origin 相同；不符 → 不導向，改導預設頁（= 目前角色的通知中心），該則仍標已讀 | NFR-003 SEC-WEB-5 [1]（「改導預設頁」，本卡定預設頁為通知中心） |
-| BR-18 | 偏好粒度 = 帳號 × 類別 × Email；不提供站內開關（BR-2）。偏好頁只顯示 `ORDER_AFFAIR`「訂單事務」、`REFERRAL`（顯示名稱依 CQ-27）與 `ACCOUNT_AUTH`「帳號與安全」；`ORDER_AFFAIR`、`REFERRAL` 的 Email 可開關；`ACCOUNT_AUTH` Email 恆為開啟、不可修改。`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD` 代碼保留但不顯示，透過 API 修改 → 400 `VALIDATION_FAILED`，待 PRD-012 / 013 核准後開放 | `ACCOUNT_AUTH` 鎖定：PRD-017 BR-19、PRD-025 CQ-7；CQ-6、CQ-13（使用者 2026-12-11 決定）；隱藏類別 400 為審查第 1 輪 S5（由 CQ-13「不顯示」推得）；`REFERRAL` 開放：PRD-010 BR-13、BR-22（2026-12-24 核准，CQ-13「核准後顯示」） |
+| BR-18 | 偏好粒度 = 帳號 × 類別 × Email；不提供站內開關（BR-2）。偏好頁只顯示 `ORDER_AFFAIR`「訂單事務」、`REFERRAL`「信任圈與轉介」（說明「保母夥伴邀請、婉拒後的轉介推薦」）與 `ACCOUNT_AUTH`「帳號與安全」；`ORDER_AFFAIR`、`REFERRAL` 的 Email 可開關；`ACCOUNT_AUTH` Email 恆為開啟、不可修改。`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD` 代碼保留但不顯示，透過 API 修改 → 400 `VALIDATION_FAILED`，待 PRD-012 / 013 核准後開放 | `ACCOUNT_AUTH` 鎖定：PRD-017 BR-19、PRD-025 CQ-7；CQ-6、CQ-13（使用者 2026-12-11 決定）；隱藏類別 400 為審查第 1 輪 S5（由 CQ-13「不顯示」推得）；`REFERRAL` 開放：PRD-010 BR-13、BR-22（2026-12-24 核准，CQ-13「核准後顯示」）；顯示名稱與說明：CQ-27（使用者決定 2026-12-24） |
 | BR-19 | ADMIN 不是任何通知的收件者；ADMIN 呼叫通知與偏好端點 → 403 `ROLE_MISMATCH`；ADMIN 只從待辦清單得知 O13 / O14 等事件 | PRD-009 BR-20、PRD-024 BR-4、baseline O13；CQ-16（使用者 2026-12-11 決定） |
 | BR-20 | SaaS 四級（FREE / BASIC / PRO / ULTIMATE）通知行為完全相同；訂閱鎖定 / 停權不影響收通知、讀通知與改偏好 | baseline §2.1（方案矩陣無通知列）、§2.2（鎖定只擋新生意）；`sass-level-program.md` 無通知條目 |
 | BR-21 | 時間以 UTC 儲存；畫面、站內內容與 Email 內的時間一律 Asia/Taipei，格式 `YYYY-MM-DD HH:mm`；金額格式依 SD-FRONTEND-SPEC §6.4.1（`$ 1,800`） | baseline §5；PRD-006 BR-11；SD-ORDER §7.2 |
@@ -210,7 +211,7 @@ stateDiagram-v2
 | BR-23 | 觸發端的冪等回放、409 重送、排程重跑、被略過的轉移不產生通知（觸發模組負責）；投遞端保證同一則通知最多寄出一次成功的 Email | baseline §3.6；SD-ORDER §7.2；PRD-005 AC-3.4 |
 | BR-24 | 已註銷帳號：`enqueue` 時收件者已註銷 → 投遞狀態直接為「不寄送（已註銷）」（D7）；C11 寄送前重驗，已註銷 → 待寄送轉為「不寄送（已註銷）」（D8），不呼叫 Resend；站內通知照寫、不影響觸發的轉移，隨保留期限刪除；註銷時不主動刪除既有通知。對象使用者已註銷時，群組名稱顯示「已註銷使用者」。註銷本身的定義依 PRD-000 | CQ-11、CQ-21（使用者 2026-12-11 決定） |
 | BR-25 | 不判定使用者從哪裡進入（Email、書籤、分享連結、手動輸入一律相同）。進入任何帶角色前綴的路由時，前端依前綴判定路由角色：`/owner/` → OWNER、`/sitter/` → SITTER；其他前綴（例 `/orders/...`）不判定、不提示。路由角色與目前角色不同，且帳號擁有該角色的 profile → 顯示對話框「此頁面屬於{飼主 / 保母}身分，是否切換？」：確認 → 切換角色（PRD-001）後導向該路由；取消 → 不切換、不導向，改導目前角色的通知中心。不自動切換。帳號沒有該角色的 profile（含 ADMIN）→ 不提示，由該路由依其權限處理；本規則**不觸發** PRD-001 的動態建立 profile（Lazy Initialization），兩者關係由 PRD-001 改寫時確認。本規則是全站路由守衛，實作歸 SD-FRONTEND-SPEC 全域規則，SD-NOTIFY 的 AC-2.5 對應實作引用它（§9.2） | CQ-25（使用者 2026-12-12 決定）；CQ-10（使用者 2026-12-11 決定）；baseline §1.1（不自動切換角色）；以下為推導：取消時的導向（不導向以免撞 403 `ROLE_MISMATCH`）、「無該角色 profile 不提示」（無 profile 時切換不可行）、文案由 CQ-10 的「此通知屬於」改為「此頁面屬於」（CQ-25 擴大到非通知頁），三者待使用者核准 PRD 時一併確認；不觸發動態建立 profile 為審查第 3 輪 R3-S2 |
-| BR-26 | 新版偏好上線時的既有資料轉換：使用者原有 `ORDER_AFFAIR` 列的 Email 值保留；`ACCOUNT_AUTH` Email 強制開啟；`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`、`REFERRAL` 的 Email 重設為開啟；舊站內欄位捨棄（不再讀寫）；沒有偏好列的使用者沿用預設值（全部開啟） | CQ-24（使用者 2026-12-12 決定） |
+| BR-26 | 新版偏好上線時的既有資料轉換：使用者原有 `ORDER_AFFAIR`、`REFERRAL` 列的 Email 值保留；`ACCOUNT_AUTH` Email 強制開啟；`SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD` 的 Email 重設為開啟；舊站內欄位捨棄（不再讀寫）；沒有偏好列的使用者、或沒有某類別偏好列者，該類別沿用預設值（開啟） | CQ-24（使用者 2026-12-12 決定）；`REFERRAL` 保留舊值：CQ-28（使用者決定 2026-12-24） |
 
 ## 7. 例外處理
 
@@ -271,14 +272,14 @@ stateDiagram-v2
 
 ### 子模組 3：通知偏好
 
-- [ ] **AC-3.1 (查詢與預設值)**：Given U 從未設定偏好，When 開啟通知偏好頁（或呼叫查詢偏好），Then 只顯示「訂單事務」、`REFERRAL`（顯示名稱依 CQ-27）與「帳號與安全」三類，不顯示 `SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`；「訂單事務」與 `REFERRAL` Email 開啟且可切換、「帳號與安全」Email 開啟且開關停用並顯示「帳號與安全通知無法關閉」；回應中 `ACCOUNT_AUTH` 標示不可修改；畫面無站內通知開關。對應：BR-18
+- [ ] **AC-3.1 (查詢與預設值)**：Given U 從未設定偏好，When 開啟通知偏好頁（或呼叫查詢偏好），Then 只顯示「訂單事務」、「信任圈與轉介」（`REFERRAL`，下方說明「保母夥伴邀請、婉拒後的轉介推薦」）與「帳號與安全」三類，不顯示 `SUBSCRIPTION_MAINTENANCE`、`SERVICE_RECORD`；「訂單事務」與「信任圈與轉介」Email 開啟且可切換、「帳號與安全」Email 開啟且開關停用並顯示「帳號與安全通知無法關閉」；回應中 `ACCOUNT_AUTH` 標示不可修改；畫面無站內通知開關。對應：BR-18
 - [ ] **AC-3.2 (關閉與重新開啟訂單事務 Email)**：When U 關閉「訂單事務」Email，Then 200、重新載入仍為關閉；之後 O 對 U（保母身分）送出預約，U 站內 1 則、Email 不寄送（偏好）；When U 重新開啟後再收到新預約，Then 該則 Email 為待寄送。對應：BR-3、BR-18
 - [ ] **AC-3.3 (不可關閉的拒絕)**：When 送出 `ACCOUNT_AUTH` Email = 關閉，Then 400 `VALIDATION_FAILED`、資料庫偏好不變；When 對任一類別送出站內 = 關閉，Then 400 `VALIDATION_FAILED`；Given U 曾嘗試上述操作，When ADMIN 核准 U 的 KYC，Then U 的 KYC 通知 Email 為待寄送。對應：BR-2、BR-18、EX-9
 - [ ] **AC-3.4 (不可關閉事件說明)**：Given U 開啟偏好頁，Then「訂單事務」開關下方顯示「關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email」；Given U 已關閉「訂單事務」Email，When U 為付款方的憑證被駁回，Then 該則 Email 為待寄送。對應：BR-4
 - [ ] **AC-3.5 (偏好生效時點)**：Given U 有 1 則待寄送的「新預約申請」，When U 之後關閉「訂單事務」Email 並執行 C11，Then 該則仍寄出（已寄送）；之後新產生的可關閉通知為不寄送（偏好）。對應：BR-3
 - [ ] **AC-3.6 (帳號層級)**：When U 在 SITTER 模式關閉「訂單事務」Email，Then 切到 OWNER 模式偏好頁仍顯示關閉；U 以 OWNER 身分收到的保母報價通知（N-02）Email 為不寄送（偏好）。對應：BR-18
 - [ ] **AC-3.7 (輸入驗證與身分)**：When 送出未知類別 `FOO`、不顯示的類別 `SUBSCRIPTION_MAINTENANCE`，或缺少類別 / Email 欄位，Then 400 `VALIDATION_FAILED`、偏好不變；When 以與目前相同的值重送，Then 200、資料不變；When 送出 `REFERRAL` Email = 關閉，Then 200，之後 U（保母身分）收到信任邀請（N-48）時站內 1 則、Email 不寄送（偏好）；When 未帶 token 呼叫偏好、通知列表、未讀數、標記已讀、全部已讀，Then 皆 401 `UNAUTHENTICATED`；When ADMIN 查詢或修改偏好，Then 403 `ROLE_MISMATCH`。對應：BR-18、BR-19、EX-1、EX-4、EX-8、EX-10
-- [ ] **AC-3.8 (既有偏好資料轉換)**：Given 上線前使用者 P 的舊偏好為「`ORDER_AFFAIR` 站內開 / Email 關、`SUBSCRIPTION_MAINTENANCE` Email 關、`REFERRAL` 站內關 / Email 關」，使用者 Q 沒有任何偏好列，When 執行新版偏好資料轉換後 P、Q 開啟偏好頁，Then P 的「訂單事務」Email 仍為關閉、「帳號與安全」為開啟且鎖定，Q 三類皆開啟；P 收到新預約（N-01）時站內 1 則、Email 不寄送（偏好）；P 的 `SUBSCRIPTION_MAINTENANCE`、`REFERRAL` Email 值為開啟；任何類別的舊站內值都不影響站內通知寫入。對應：BR-2、BR-26
+- [ ] **AC-3.8 (既有偏好資料轉換)**：Given 上線前使用者 P 的舊偏好為「`ORDER_AFFAIR` 站內開 / Email 關、`SUBSCRIPTION_MAINTENANCE` Email 關、`REFERRAL` 站內關 / Email 關」，使用者 Q 沒有任何偏好列，When 執行新版偏好資料轉換後 P、Q 開啟偏好頁，Then P 的「訂單事務」與「信任圈與轉介」Email 仍為關閉、「帳號與安全」為開啟且鎖定，Q 三類皆開啟；P 收到新預約（N-01）時站內 1 則、Email 不寄送（偏好）；P（保母身分）收到信任邀請（N-48）時站內 1 則、Email 不寄送（偏好）；P 的 `SUBSCRIPTION_MAINTENANCE` Email 值為開啟；任何類別的舊站內值都不影響站內通知寫入。對應：BR-2、BR-26
 
 ## 9. 影響範圍
 
@@ -303,7 +304,7 @@ stateDiagram-v2
 | G-7 | Email 內文 = 以段落標籤直接拼接 `content` 字串（`NotificationEmailDispatcher`），未轉義、無連結；主旨未處理控制字元 | 轉義使用者輸入、主旨純文字、附 `app.frontend-base-url` 連結 | BR-7；NFR-003 SEC-WEB-6 [3] |
 | G-8 | C11 以一般 `SELECT ... LIMIT` 取候選，沒有搶單；兩個 C11 重疊時同一則會被處理兩次（只靠 Resend 端 `Idempotency-Key` 擋重寄，嘗試次數會錯） | 搶單，同一則只由一個執行者處理 | baseline §3.6「排程搶單」；BR-5 |
 | G-9 | 所有 4xx（含 429 / 408）直接 `FAILED`；無 `Retry-After` 處理、無批次節流 | 429 / 408 視為暫時錯誤，依 `Retry-After`；批次節流 | BR-5 |
-| G-10 | 偏好預設 `SUBSCRIPTION_MAINTENANCE` Email 關閉；偏好頁列 5 類別並可修改；既有偏好列含站內開關值 | 預設全開；只顯示 2 類、隱藏類別 API 400；上線時既有偏好依 BR-26 轉換：保留「訂單事務」原 Email 值、`ACCOUNT_AUTH` 強制開啟、隱藏 3 類重設為開啟、站內欄位捨棄 | BR-3、BR-18、BR-26 |
+| G-10 | 偏好預設 `SUBSCRIPTION_MAINTENANCE` Email 關閉；偏好頁列 5 類別並可修改；既有偏好列含站內開關值 | 預設全開；只顯示 2 類、隱藏類別 API 400；上線時既有偏好依 BR-26 轉換：保留「訂單事務」與 `REFERRAL` 原 Email 值、`ACCOUNT_AUTH` 強制開啟、隱藏 2 類重設為開啟、站內欄位捨棄 | BR-3、BR-18、BR-26 |
 | G-11 | ADMIN 可呼叫 `/api/notifications`（`isAuthenticated()`），回空列表 | 403 `ROLE_MISMATCH` | BR-19 |
 | G-12 | 列表回應為舊包裝格式、`linkUrl` null 回空字串、`type` 可為 null | 依 SD-GLOBAL-SPEC §2.6 格式；`type` 非空 | SD-GLOBAL-SPEC §4.4 待辦 (1)–(3) |
 | G-13 | 無註銷收件者處理；投遞狀態無「不寄送（已註銷）」 | BR-24、D7、D8 | BR-24 |
@@ -383,13 +384,14 @@ stateDiagram-v2
 | CQ-24 | 新版偏好上線時，現有使用者已存的偏好怎麼處理？（G-10 原寫「全部重設為預設」，無出處）（審查第 2 輪 R2-I4） | 保留使用者對「訂單事務」原有的 Email 設定（沿用舊 `ORDER_AFFAIR` 列的 Email 值）；`ACCOUNT_AUTH` 強制開啟；隱藏的 3 類重設為開啟；舊的站內欄位捨棄。理由：使用者明確關掉的 Email 不應被系統悄悄打開 | 已決（使用者 2026-12-12 決定）：採建議預設值 → BR-26、G-10、AC-3.8 |
 | CQ-25 | BR-25 的角色切換提示，要怎麼判定「從 Email 開啟」？（審查第 2 輪 R2-I1） | 不判定來源：任何帶角色前綴（`/owner/`、`/sitter/`）的路由，進入時若跟目前角色不同，一律顯示切換提示（確認 → 切換後導向；取消 → 目前角色的通知中心）；書籤和分享連結一樣處理。理由：Email 連結不需要額外標記，實作就是單一路由守衛，最容易測試 | 已決（使用者 2026-12-12 決定）：採建議預設值 → BR-25、§4.2-6、EX-22、AC-2.5 |
 | CQ-26 | baseline §3.7 新增的一句（第 3 步 `ROLE_MISMATCH` 是端點層；需讀取資源才能判斷的角色檢查放在第 5 步擁有者判定之後，他人資源先回 `FORBIDDEN`）是 agent 依 CQ-19 推導的修訂，要保留嗎？（審查第 3 輪 R3-I2） | 保留，baseline 狀態維持 Approved，§8 出處補「使用者 2026-12-12 確認」。理由：不洩漏他人資源的角色屬性，也跟第 5 步「當事人但非此動作的操作方」的位置一致；目前只有 PRD-014 一個資源層角色檢查，不影響其他已核准的卡 | 已決（使用者 2026-12-12 決定）：採建議預設值 → baseline §3.7、§8；BR-11 |
-| CQ-27 | `REFERRAL` 開放後在偏好頁的顯示名稱（CQ-13 只定「訂單事務」「帳號與安全」兩個名稱；PRD-010 未給名稱）。涵蓋飼主收到的轉介（N-44）與保母收到的信任邀請（N-48） | 「信任圈與轉介」，開關下方說明「保母夥伴邀請、婉拒後的轉介推薦」；畫面 testid 沿用偏好頁既有命名規則，由 SD-NOTIFY 定 | Open |
-| CQ-28 | BR-26 既有偏好轉換把 `REFERRAL` Email 重設為開啟，是因為當時它是隱藏類別；現在 `REFERRAL` 顯示於偏好頁，使用者在舊偏好頁（G-10，5 類可改）明確關掉的值要不要保留？ | 保留舊 `REFERRAL` 列的 Email 值（比照 CQ-24 對 `ORDER_AFFAIR` 的理由：使用者明確關掉的 Email 不應被悄悄打開）；BR-26、AC-3.8 隨之改為「P 的 `REFERRAL` Email 仍為關閉」。替代：維持 BR-26 現行（重設為開啟），理由是舊 `REFERRAL` 偏好管的是已停發的舊事件（`REFERRAL_RECEIVED` 等） | Open（BR-26、AC-3.8 暫維持現行文字） |
+| CQ-27 | `REFERRAL` 開放後在偏好頁的顯示名稱（CQ-13 只定「訂單事務」「帳號與安全」兩個名稱；PRD-010 未給名稱）。涵蓋飼主收到的轉介（N-44）與保母收到的信任邀請（N-48） | 「信任圈與轉介」，開關下方說明「保母夥伴邀請、婉拒後的轉介推薦」；畫面 testid 沿用偏好頁既有命名規則，由 SD-NOTIFY 定 | 已決（使用者決定 2026-12-24）：顯示名稱「信任圈與轉介」、說明「保母夥伴邀請、婉拒後的轉介推薦」→ §4.3、§4.4、BR-18、AC-3.1 |
+| CQ-28 | BR-26 既有偏好轉換把 `REFERRAL` Email 重設為開啟，是因為當時它是隱藏類別；現在 `REFERRAL` 顯示於偏好頁，使用者在舊偏好頁（G-10，5 類可改）明確關掉的值要不要保留？ | 保留舊 `REFERRAL` 列的 Email 值（比照 CQ-24 對 `ORDER_AFFAIR` 的理由：使用者明確關掉的 Email 不應被悄悄打開）；BR-26、AC-3.8 隨之改為「P 的 `REFERRAL` Email 仍為關閉」。替代：維持 BR-26 現行（重設為開啟），理由是舊 `REFERRAL` 偏好管的是已停發的舊事件（`REFERRAL_RECEIVED` 等） | 已決（使用者決定 2026-12-24）：保留舊 `REFERRAL` Email 值，上線不重設為開啟 → BR-26、AC-3.8、G-10 |
 
 ## 11. 變更紀錄
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-24 | 使用者決定寫入（狀態維持 In Review）：(1) N-49 維持 B 表，§4.4 加註 PRD-012 核准後移入 A 表；(2) CQ-27 已決：`REFERRAL` 顯示名稱「信任圈與轉介」、說明「保母夥伴邀請、婉拒後的轉介推薦」，§4.3、§4.4 說明、BR-18、AC-3.1 改為字面；(3) CQ-28 已決：上線轉換保留舊 `REFERRAL` Email 值、不重設為開啟，BR-26、AC-3.8（P 的「信任圈與轉介」仍關閉、N-48 Email 不寄送）、G-10 同步。AC 數不變（8 / 8 / 8） | 使用者決定 2026-12-24（CQ-27、CQ-28、N-49 位置） |
 | 2026-12-24 | 核准後回寫，狀態 Approved → In Review（新增事件、開放 `REFERRAL` 類別、改 BR-4 / BR-18 / EX-10 / AC-3.1 / AC-3.7 屬規格內容變更）。表頭相依 PRD：PRD-010、PRD-020 移入已核准觸發來源，補 PRD-019；§1 事件數 41 → 44；§4.3、§4.4 說明補 `REFERRAL` 類別；§4.4 A 表新增 N-44 `REFERRAL_RECOMMENDED`、N-47 `ORDER_MEDIATED`、N-48 `TRUST_CIRCLE_INVITED`（自 C 表移入，刪除「APP Push」，CQ-9）；B 表新增 N-49 ADMIN 人工設定訂閱（`ACCOUNT_AUTH`、不可關閉；baseline §3.6 同日補列，觸發卡 PRD-012 仍 Draft 故放 B 表）；C 表 5 → 3；「不通知」改「加入 / 移除保母清單」並補信任圈不通知項；BR-4 補 N-49；BR-18 `REFERRAL` 顯示於偏好頁且 API 可修改，隱藏類別剩 2 個；EX-10 移除 `REFERRAL`；AC-3.1 改三類、AC-3.7 補 `REFERRAL` 可關閉斷言、AC-3.8「兩類」改「三類」；G-5 註明 PRD-010 已核准；§9.2 補 SD-NOTIFY、TS-014 兩列；新增 CQ-27（`REFERRAL` 顯示名稱）、CQ-28（BR-26 `REFERRAL` 舊值是否保留）。AC 數不變（8 / 8 / 8） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1、R2-6、C-8；PRD-010 §9.2、PRD-019 §9.2、PRD-020 §9.2；PRD-012 主流程 D.6、CQ-D1（使用者決定 2026-12-24） |
 | 2026-12-12 | 使用者核准，狀態 → Approved；BR-25 三項推導（取消導向目前角色通知中心、無該角色 profile 不提示、文案「此頁面」）一併由使用者確認 | 使用者 2026-12-12 核准 |
 | 2026-12-12 | 依審查第 3 輪修訂，狀態 → In Review。CQ-26 進 §10 並已決（保留 baseline §3.7 判斷順序一句）。R3-I1：§9.2 補三列（SD-FRONTEND-SPEC 全域路由守衛、PRD-001 切換提示與動態建立 profile、現有 E2E 盤點），BR-25 註明實作歸 SD-FRONTEND-SPEC。R3-S1：BR-25 出處補「文案改『此頁面』屬推導」。R3-S2：BR-25 註明不觸發 PRD-001 動態建立 profile。AC 數不變（8 / 8 / 8） | 審查第 3 輪（`docs/reviews/PRD-014-notification-center.review.md`）；使用者 2026-12-12 決定（CQ-26） |
