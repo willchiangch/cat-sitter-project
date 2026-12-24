@@ -247,8 +247,8 @@ stateDiagram-v2
 
 | 文件 | 位置 | 內容 |
 |------|------|------|
-| PRD-014（Approved） | §4.4 C 表 N-44 | 由「未核准卡的事件」移入正式事件表：`REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、擁有 SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母），刪除「APP Push」字樣（CQ-9 已決不做）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者保母、`REFERRAL`、可關閉、SD-TRUST；只對可投遞紀錄、每次再邀請都發）；§4.4「不通知」補：不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） |
-| PRD-014（Approved） | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別依 BR-18「待 PRD-010 核准後開放」改為顯示於偏好頁、API 可修改 |
+| PRD-014（In Review，2026-12-24 已回寫） | §4.4 C 表 N-44 | 由「未核准卡的事件」移入正式事件表：`REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、擁有 SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母），刪除「APP Push」字樣（CQ-9 已決不做）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者保母、`REFERRAL`、可關閉、SD-TRUST；只對可投遞紀錄、每次再邀請都發）；§4.4「不通知」補：不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） |
+| PRD-014（In Review，2026-12-24 已回寫） | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別依 BR-18「待 PRD-010 核准後開放」改為顯示於偏好頁、API 可修改 |
 | SD-NOTIFY（Approved） | §7.1 N-44 列、過渡事件列、範本表 `TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` | 兩個事件停用；`REFERRAL_RECOMMENDED`、`TRUST_CIRCLE_INVITED` 由過渡改正式範本；`REFERRAL_RECOMMENDED` 範本參數由單一 `recommendedName` 改為被推薦保母名稱清單（純文字，不含個別連結；Email 只附「前往查看」連結，沿用既有範本常數，不需改範本，BR-13），M-4「每位一則、`link = /booking/{id}`」改為 1 則、`link = /owner/referrals/{referralId}`（BR-24） |
 | SD-FRONTEND-SPEC | 路由表 | 新增飼主路由 `/owner/referrals/:referralId`（唯讀轉介明細，PRD-010 BR-24） |
 | SD-IDENTITY（未撰寫） / PRD-000（Draft） | 帳號註銷流程 | 註銷交易需呼叫 SD-TRUST 掛勾執行 PRD-010 BR-23：邀請者側 `WITHDRAWN`、受邀者側清空受邀帳號維持 `PENDING`（T8、T9）、`ACCEPTED` → `REMOVED`（與 SD-SUPPLY `purgeOnAccountDeletion`、SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點） |
@@ -296,3 +296,4 @@ stateDiagram-v2
 | 2026-12-24 | 狀態 In Review → Approved | 使用者 2026-12-24「核准 PRD-019、PRD-010、PRD-020、PRD-029」 |
 | 2026-12-24 | 核准後修訂，狀態 Approved → In Review（BR-13 通知內容與 AC-3.3 斷言改變，屬規格內容變更）：轉介 Email 內被推薦保母名稱改為純文字、不附 `/booking/{sitterId}`，只有 1 個「查看轉介」連結 → `/owner/referrals/{referralId}`，預約連結只在明細頁（BR-24 不變）；AC-3.3 改斷言 Email 恰 1 個連結且不含 `/booking/*`；§1 背景、CQ-16 補註、§9.2 SD-NOTIFY 範本參數同步。AC 數不變 | SD-NOTIFY N-1（使用者決定 2026-12-24，SD 回寫） |
 | 2026-12-24 | 轉介 Email 唯一連結文字由「查看轉介」改為既有範本常數「前往查看」（不需改範本）：BR-13、AC-3.3、CQ-16 補註、§9.2 SD-NOTIFY 列同步。狀態維持 In Review，AC 數不變 | SD-NOTIFY N-1（使用者決定 2026-12-24） |
+| 2026-12-24 | 狀態標籤同步：§9.2 兩列 PRD-014 的「（Approved）」改為「（In Review，2026-12-24 已回寫）」。狀態維持 In Review | 跨卡檢查 Z1 |

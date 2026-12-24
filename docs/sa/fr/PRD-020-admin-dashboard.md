@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
+| 狀態 | In Review |
 | 建立日期 | 2026-05-09（2026-12-24 依審查第 1 輪拆卡改寫） |
 | 歸屬 SD | SD-ORDER（使用者決定 2026-12-24，CQ-11；`docs/sd/00-SD-PLAN.md` §0 仍列 SD-TRUST，待回寫，見 §9.2） |
 | 測試情境 | TS-020 |
@@ -104,7 +104,7 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 1. 訂單經 O15 / O17 結束後，飼主訂單頁（`/owner/orders/:orderId`）、保母訂單頁（`/sitter/orders/:orderId`）與 ADMIN 訂單唯讀頁都顯示「平台調解結果」區塊，內容：
    - 結果：「已結案」（O15）或「已取消」（O17）；
    - 調解時間（Asia/Taipei `YYYY-MM-DD HH:mm`）；
-   - 本次調解建立的每筆 `ADMIN_ADJUSTMENT` 退款金額（`$ 1,800` 格式；沒有則顯示「無調解退款」）；
+   - 本次調解建立的每筆 `ADMIN_ADJUSTMENT` 退款金額（`$ 1,800` 格式；沒有則顯示「無調解退款」）；已匯出 `SUBMITTED` 退款的等額自動補登那一筆，金額後加註「（已匯出退款補登）」，例 `$ 500（已匯出退款補登）`，與 ADMIN 手動填寫的調解退款區分（使用者決定 2026-12-24，SD-ORDER Q-2）；
    - 調解依據全文。
 2. O15 的訂單其餘畫面沿用 PRD-009 §4.4 `COMPLETED` 列；O17 的訂單在取消結果處顯示「平台調解後取消」，並顯示同一個調解結果區塊（PRD-009 CQ-14）。
 
@@ -191,7 +191,7 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 
 - [ ] **AC-2.1 (O15 登記調解退款)**：Given `DISPUTED` 訂單（O13 進入）：CHARGE INITIAL 1500 `VERIFIED`、已收淨額 1500、`total_amount` 1500；行程 V1 `DONE`、V2 `PENDING`；1 筆 OPEN `SERVICE_DISPUTE` 待辦，When ADMIN 填調解退款 500、依據「雙方同意退還第二天費用」並按 `admin-mediation-btn-submit`，Then 跳出 `admin-mediation-confirm-dialog`，顯示「依目前行程，送出後訂單將結案」與「調解退款 $ 500」，此時尚未呼叫 E29；按 `admin-mediation-confirm-dialog-btn-cancel` 則關閉、訂單仍 `DISPUTED`；When 再次送出並按 `admin-mediation-confirm-dialog-btn-confirm`，Then 200 `status=COMPLETED`；同一交易：V2 `CANCELLED`；新增 payment `direction=REFUND`、`method=ADMIN_ADJUSTMENT`、`amount=500`、`VERIFIED`；已收淨額 1000；`total_amount` 仍 1500；待辦 `RESOLVED`（`ADMIN_MEDIATED`）；`order_logs` 新增 1 筆 `ORDER_MEDIATED`（payload 含 `outcome=COMPLETED`、`adjustmentAmount=500`、依據全文、`cancelledVisitIds=[V2]`）。對應：T2、T6、T7、T8、BR-7、BR-8、BR-9、BR-11
 - [ ] **AC-2.2 (O17 無已提供服務)**：Given `DISPUTED` 訂單（O14 於 `CONFIRMED` 時申報）：行程 V1、V2 皆 `PENDING`、無 `DONE` / `CLOSED_BY_SYSTEM`；CHARGE 2000 `VERIFIED`；變更 `AWAITING_REFUND`、退款 payment `UNPAID` 800，When ADMIN 填依據「服務未開始，雙方同意取消並全額退款」、調解退款 2000 送出，Then 確認框顯示「依目前行程，送出後訂單將取消」；按確認後 200 `status=CANCELLED`；`cancelledBy=ADMIN`、取消原因碼 `ADMIN_MEDIATED`；V1、V2 `CANCELLED`；變更 `REJECTED`、退款 payment `VOID`；新增 `ADMIN_ADJUSTMENT` 2000 `VERIFIED`；已收淨額 0。Given 另一筆同條件訂單，When 未填調解退款只填依據，Then 同樣 `CANCELLED`，無 `ADMIN_ADJUSTMENT`、已收淨額 2000。對應：T3、T6、T7、BR-7、BR-8
-- [ ] **AC-2.3 (SUBMITTED 退款標示與上限連動)**：Given `DISPUTED` 訂單：已收淨額 1500、`AWAITING_REFUND` 變更、退款 payment R1 `SUBMITTED` 500、有 `DONE` 行程，When ADMIN 開啟調解區塊，Then 顯示 `admin-mediation-refund-{R1}-exported` 與 `admin-mediation-refund-{R1}-not-exported`，未選擇前 `admin-mediation-btn-submit` 停用；When 以 API 送出未含 R1 的 `refundDecisions`，Then 400 `VALIDATION_FAILED`（payload `paymentIds=[R1]`），訂單、變更、payment、待辦皆不變；When 選「已匯出」、調解退款 1001，Then 422 `INVALID_ADJUSTMENT_AMOUNT`（`maxAmount=1000`），全部不變；When 選「已匯出」、調解退款 1000，Then 200 `COMPLETED`：R1 `VOID`、新增 `ADMIN_ADJUSTMENT` 500（補登）與 1000（手動）、已收淨額 0、變更 `REJECTED`。其餘 `SUBMITTED` 補款與 `UNPAID` 退款的結果依 PRD-024 AC-2.3、AC-2.4。對應：T4、T5、T6、BR-8、BR-10、EX-10、EX-12
+- [ ] **AC-2.3 (SUBMITTED 退款標示與上限連動)**：Given `DISPUTED` 訂單：已收淨額 1500、`AWAITING_REFUND` 變更、退款 payment R1 `SUBMITTED` 500、有 `DONE` 行程，When ADMIN 開啟調解區塊，Then 顯示 `admin-mediation-refund-{R1}-exported` 與 `admin-mediation-refund-{R1}-not-exported`，未選擇前 `admin-mediation-btn-submit` 停用；When 以 API 送出未含 R1 的 `refundDecisions`，Then 400 `VALIDATION_FAILED`（payload `paymentIds=[R1]`），訂單、變更、payment、待辦皆不變；When 選「已匯出」、調解退款 1001，Then 422 `INVALID_ADJUSTMENT_AMOUNT`（`maxAmount=1000`），全部不變；When 選「已匯出」、調解退款 1000，Then 200 `COMPLETED`：R1 `VOID`、新增 `ADMIN_ADJUSTMENT` 500（補登）與 1000（手動）、已收淨額 0、變更 `REJECTED`；飼主訂單頁的「平台調解結果」區塊列出「$ 500（已匯出退款補登）」與「$ 1,000」（後者無加註）。其餘 `SUBMITTED` 補款與 `UNPAID` 退款的結果依 PRD-024 AC-2.3、AC-2.4。對應：T4、T5、T6、BR-8、BR-10、EX-10、EX-12、§4.6
 - [ ] **AC-2.4 (有進行中行程不可調解)**：Given `DISPUTED` 訂單有行程 V1 `IN_PROGRESS`，When ADMIN 送出調解，Then 409 `VISITS_NOT_FINISHED`（payload `visitIds=[V1]`）、畫面「仍有進行中的行程，請待行程結束後再調解」；訂單仍 `DISPUTED`，行程、變更、payment、待辦皆不變，`order_logs` 不新增。對應：BR-7、EX-9
 - [ ] **AC-2.5 (欄位驗證)**：Given AC-2.1 的訂單，When 依據留空、只輸入空白（含全形空白）或 501 字，Then 前端 `admin-mediation-btn-submit` 停用；以 API 送出則 400 `VALIDATION_FAILED`；When 調解退款 0 或 1,000,000，Then 400 `VALIDATION_FAILED`；When 依據恰 500 字、調解退款 1，Then 200。每個 400 情境資料皆不變。對應：BR-8、BR-9、EX-11
 - [ ] **AC-2.6 (兩位 ADMIN 同時調解)**：Given AC-2.1 的訂單同時被 ADMIN-1 與 ADMIN-2 開啟，When ADMIN-1 先送出成功（`COMPLETED`），ADMIN-2 再以舊畫面送出（調解退款 300），Then ADMIN-2 得 409 `ORDER_STATE_CONFLICT`（`currentStatus=COMPLETED`）、畫面「此訂單已不在爭議處理中，請重新整理」；訂單只有 1 筆 `ORDER_MEDIATED` log 與 ADMIN-1 登記的 `ADMIN_ADJUSTMENT`。對應：T2、EX-8
@@ -229,12 +229,12 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | SD-ORDER（Approved） | §7.2 `ORDER_MEDIATED` 列、§9.1 `/admin/tasks` 與 `/admin/orders/:orderId` 列、§9.3 | 範本文案與類別依 BR-13；`/admin/tasks` 加「待處理 / 已處理」分頁、兩種空狀態文案，並設為 ADMIN 登入後預設頁；調解確認框與預估結果提示；補 §9 畫面列的 testid；移除「其餘 PRD-020 改寫時定義」 | BR-3、BR-7、BR-13、§9（CQ-12~14） |
 | SD-ORDER（Approved） | §0 涵蓋 PRD、§1 AC 對應實作表 | 涵蓋 PRD 加 PRD-020（畫面與操作流程），PRD-020 全部 AC 列入 AC 對應表 | CQ-11 |
 | SD-NOTIFY（Approved） | 範本種子 | `ORDER_MEDIATED` 範本（`ORDER_AFFAIR`、可關閉、文案 BR-13） | BR-13 |
-| PRD-014（Approved） | §4.4 N-47、表頭相依 PRD | N-47 由「未核准卡的事件」移入事件清單：收件 OWNER、SITTER，對象 訂單另一方，類別 `ORDER_AFFAIR`，可關閉，來源 SD-ORDER | BR-13（CQ-10） |
+| PRD-014（In Review，2026-12-24 已回寫） | §4.4 N-47、表頭相依 PRD | N-47 由「未核准卡的事件」移入事件清單：收件 OWNER、SITTER，對象 訂單另一方，類別 `ORDER_AFFAIR`，可關閉，來源 SD-ORDER | BR-13（CQ-10） |
 | SD-FRONTEND-SPEC | 第 273 行 | 改為「ADMIN 後台在 PWA 內以 `/admin/*` 路由提供，桌機優先」，刪除「延後至 Phase 6 獨立實作」；登入後依角色導向的規則補「ADMIN → `/admin/tasks`」 | BR-1、BR-3（CQ-9、CQ-14） |
 | 00-SD-PLAN | §0 SD-ORDER 列、SD-TRUST 列、第 19 行說明 | PRD-020 從 SD-TRUST 列移到 SD-ORDER 列（第 19 行「PRD-020 重寫後只負責畫面…呼叫 SD-ORDER 的端點」改為「PRD-020 歸 SD-ORDER」）；SD-TRUST 列的「PRD-010、020 仍 Draft」與「信用分數待 PRD-010 / 020 併入」改為 PRD-010、PRD-029；PRD-012 的人工開通歸 SD-BILLING | CQ-1、CQ-11 |
 | PRD-015（Draft） | 備註 | 承接舊 PRD-020 備註「金流手續費揭露」（線上支付開啟時告知手續費率、平台零抽成） | 審查第 1 輪 #17 |
 | PRD-017（Approved） | §9.1 X-3 | 註記已由 PRD-020 2026-12-24 改寫解除（停權不動訂閱定案、無撤銷認證、敏感詞只留入口） | CQ-2 |
-| PRD-018（Approved） | §9.1 X-2 | 同上（入口已改為引用 BR-15、不做強制隱藏） | — |
+| PRD-018（In Review，2026-12-24 已回寫） | §9.1 X-2 | 同上（入口已改為引用 BR-15、不做強制隱藏） | — |
 | PRD-009、TS-009、TS-024、TS-JOURNEY-04 | 「依賴未重寫的 PRD-020」標記 | 本卡核准後解除，調解結果區塊 testid 依 §9 | PRD-024 §4.5 |
 | TS-020 | 全文 | 依本卡 AC 重寫 | — |
 
@@ -267,3 +267,4 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | 2026-12-24 | 依審查第 2 輪 3 項建議修正：#1 EX-3 涵蓋對範圍外訂單呼叫 E16 / E29 → 403 `FORBIDDEN`，AC-1.5 補 E29 對範圍外訂單 403；#2 EX-10 刪除「鎖後出現新 `SUBMITTED` 退款」括號（`DISPUTED` 凍結下不會發生）；#3 AC-1.7 補兩位 ADMIN 同時作廢（後到者 403 或 409，只有 1 筆作廢紀錄與通知）。AC 數不變，狀態維持 In Review | 審查第 2 輪（`docs/reviews/PRD-020-admin-dashboard.review.md`）；使用者決定 2026-12-24 |
 | 2026-12-24 | 狀態 In Review → Approved | 使用者 2026-12-24「核准 PRD-019、PRD-010、PRD-020、PRD-029」 |
 | 2026-12-24 | 核准後修訂（狀態維持 Approved）：EX-2「使用者看到」由「直接開 `/admin/*` 顯示『無權限』」改為「全站 `RequireRole` 轉址至目前角色首頁，無『無權限』頁」。維持 Approved 的理由：AC、API、錯誤碼（403 `ROLE_MISMATCH`）、狀態機皆不變，沒有 AC 斷言「無權限」頁；改的是前端路由守衛呈現，與全站既有 `RequireRole` 行為及使用者 2026-12-10 對 `/admin/kyc` 的決定對齊，屬同步實作細節 | SD-ORDER CQ-53（使用者決定 2026-12-24，SD 回寫） |
+| 2026-12-24 | 核准後修訂，狀態 Approved → In Review（畫面文案變更且有 AC 斷言）：§4.6 調解結果區塊中，已匯出 `SUBMITTED` 退款的等額自動補登那筆加註「（已匯出退款補登）」，與手動調解退款區分；AC-2.3 補斷言飼主訂單頁列出「$ 500（已匯出退款補登）」與「$ 1,000」。另：§9.2 PRD-014、PRD-018 列狀態標籤改「（In Review，2026-12-24 已回寫）」（跨卡檢查 Z1）。AC 數不變 | SD-ORDER Q-2（使用者決定 2026-12-24）；跨卡檢查 Z1 |

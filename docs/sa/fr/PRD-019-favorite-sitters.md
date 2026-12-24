@@ -166,10 +166,10 @@
 
 | 文件 | 位置 | 內容 |
 |------|------|------|
-| PRD-014（Approved） | §4.4 不通知清單 | 「加入我的最愛（PRD-005 BR-14）」補為「加入 / 移除保母清單（PRD-005 BR-14、PRD-019 BR-9）」 |
+| PRD-014（In Review，2026-12-24 已回寫） | §4.4 不通知清單 | 「加入我的最愛（PRD-005 BR-14）」補為「加入 / 移除保母清單（PRD-005 BR-14、PRD-019 BR-9）」 |
 | SD-SUPPLY（Approved） | 表頭「擁有的 Table」、§1 第 67 行、§8.4 `FavoriteSitterService` | 列入保母清單表；過渡改寫改為 `bookability` + DN-1；卡片欄位依 BR-7 |
 | SD-ORDER（Approved） | §2.4.2 `SitterBookabilityQuery` | 是否提供批次版（清單 50 筆）由 SD-SUPPLY 撰寫時提出 |
-| PRD-018（Approved） | BR-9（亦連動 BR-19） | 補註：「`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容」不適用於 PRD-019 保母清單卡片的顯示名稱與頭像（PRD-019 BR-7，使用者 2026-12-24 決定，接受取得 sitterId 者可讀到隱藏保母名稱與頭像）；已註銷保母仍不回（PRD-019 BR-10）。屬規格內容變更，依 doc-conventions 須退回 In Review |
+| PRD-018（In Review，2026-12-24 已回寫） | BR-9（亦連動 BR-19） | 補註：「`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容」不適用於 PRD-019 保母清單卡片的顯示名稱與頭像（PRD-019 BR-7，使用者 2026-12-24 決定，接受取得 sitterId 者可讀到隱藏保母名稱與頭像）；已註銷保母仍不回（PRD-019 BR-10）。屬規格內容變更，依 doc-conventions 須退回 In Review |
 | PRD-005（Approved） | §4.1 預約頁元素 | 預約頁新增 ♥ 元素 `public-booking-btn-favorite`（本卡定義行為）；屬同步實作細節，不改規格 |
 | SD-FRONTEND-SPEC | 路由表 | 飼主「保母」分頁路由 |
 
@@ -197,3 +197,4 @@
 | 2026-12-24 | 依重建範本全卡改寫：表頭改「歸屬 SD = SD-SUPPLY」、相依 PRD-018 / 005 / 001 / 014 / 000；卡片狀態改為該飼主的 `bookability`（四值，`UNAVAILABLE` 三成因相同），刪除「服務中 / 休息中 / 隱藏中」；加入管道改為 ♥ / 代碼 / 送單自動加入，刪除 Email 搜尋與 `COMPLETED` 頁按鈕；補權限表、錯誤碼與判斷順序、50 位上限與冪等、自己、註銷卡片、排序 / 空狀態、名詞邊界；AC 改為可觀察的 Given/When/Then。2 子模組、AC 7 + 6 = 13、BR 15；CQ-1~7 已決，新增 CQ-8~11（Open）。狀態 Needs Clarification → In Review | 審查第 1 輪 #1~#13 全部處理；使用者 2026-12-24 決定（CQ-1~7 採建議值）；跨卡檢查 2026-12-24 C-1、C-2、C-3、C-8、C-10、C-11、S-6、X-3、X-4 |
 | 2026-12-24 | CQ-8~11 已決並寫入正文：BR-7 明定保母清單為 PRD-018 BR-9 的例外（四種狀態顯示名稱與頭像，記錄使用者接受的取捨）；BR-10 已註銷保母不回名稱與頭像（唯一例外）；BR-15 移除不在清單 → 204；新增 BR-16 SITTER 模式不顯示 ♥；EX-3、EX-12、EX-13 與 AC-1.6、AC-1.7、AC-2.2、AC-2.5 同步；§9.2 增列 PRD-018 BR-9 回寫。AC 數不變（7 + 6 = 13），BR 16，Open CQ = 0。狀態維持 In Review | 使用者決定 2026-12-24（CQ-8~11） |
 | 2026-12-24 | 狀態 In Review → Approved | 使用者 2026-12-24「核准 PRD-019、PRD-010、PRD-020、PRD-029」 |
+| 2026-12-24 | 狀態標籤同步（狀態維持 Approved）：§9.2 PRD-014、PRD-018 列的「（Approved）」改為「（In Review，2026-12-24 已回寫）」。純文字同步，內容不變 | 跨卡檢查 Z1 |
