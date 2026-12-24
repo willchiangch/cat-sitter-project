@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review（2026-12-24 PRD-019 / 010 核准回寫：範圍、歸屬移轉與 §2.5 更正，見 §13；前次 Approved 使用者 2026-12-10） |
+| 狀態 | Needs Clarification（2026-12-24 審查第 3 輪：PRD-018 目前 In Review、CQ-11 / CQ-12 待回答，見 `docs/reviews/SD-SUPPLY.review.md`；本輪內容為 PRD-019 / 010 核准回寫：範圍、歸屬移轉與 §2.5 更正，見 §13；前次 Approved 使用者 2026-12-10） |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-018（Approved 2026-12-07，含 AC-1.2 情境 4 核准後小修）。PRD-019（保母清單，Approved 2026-12-24）：本版只登記範圍、歸屬與待設計項（§2.6），API、DDL 與 AC 對應待下一輪 /sd 增補。`00-SD-PLAN.md` §0 另把 PRD-003、004、025 歸本 SD；核准後以修訂方式增補，本版不設計，現行程式為過渡實作 |
 | 擁有的 Table | 本版新增 / 接手：`sitter_public_profiles`、`sitter_profile_tags`、`sitter_profile_service_areas`、`forbidden_keywords`（沿用既有表）、`forbidden_keyword_audits`。過渡期暫留、待收縮遷移刪除：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible`、`sitter_tags`、`sitter_service_areas`（§5.2）。`profiles.is_open` 由 SD-TRUST 收縮遷移刪除，本 SD 只移除讀取（§5.2）；`profiles.version` 本 SD 不使用（去留由 SD-IDENTITY 決定）。`favorite_sitters`（保母清單，PRD-019；既有表 `V20260719_03`，`uk_favorite_owner_sitter (owner_id, sitter_id)` 唯一；PRD-019 §9 寫的 `client_favorite_sitters` 為舊稱，以實際表名為準；改造 DDL 待設計，§2.6）。`service_plans`、問卷、收款帳號待對應 PRD 增補時列入 |
@@ -901,6 +901,8 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | CQ-8 | 敏感詞正規化是否也移除組合用字元（Mn） | 移除；PRD-018 BR-13 已核准後小修（R-12 已完成） | 已決（使用者 2026-12-07） |
 | CQ-9 | 頭像前端重編碼輸出格式 | 一律 JPEG 品質 0.9、長邊 1024 px、透明區白底；SD-FRONTEND-SPEC §2.7 修訂（R-5） | 已決（使用者 2026-12-07） |
 | CQ-10 | （2026-12-24，PRD-019）飼主帳號註銷時，其保母清單項目怎麼處理？PRD-019 只定保母註銷（BR-10） | 與註銷同一交易硬刪除該飼主的全部 `favorite_sitters` 列；掛在 SD-IDENTITY 註銷流程呼叫本 SD 的同一掛勾點（CQ-6） | 已決（使用者決定 2026-12-24）→ §2.6 F-7 |
+| CQ-11 | （2026-12-24 審查第 3 輪 Q-1）`favorite_sitters` 既有 `is_deleted = true` 列（飼主移除、保母註銷時 `softDeleteByPartyId` 連帶）改硬刪除語意時如何處理？兩種來源事後無法區分 | 遷移時一律硬刪除 `is_deleted = true` 的列；未上線，只影響測試資料 | Open |
+| CQ-12 | （2026-12-24 審查第 3 輪 Q-B）本輪核准的意義；舊 SD-019（仍 Approved、內容與 PRD-019 相反）如何處理 | 只核准範圍與歸屬，§2.6 不是契約、PRD-019 在下一輪 /sd 核准前不得進入 /dev；舊 SD-019 表頭加註「需求已由 PRD-019 取代，只作現況參考」，Superseded 由使用者決定 | Open |
 
 ## 13. 變更紀錄
 

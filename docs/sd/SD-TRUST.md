@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review（2026-12-24 PRD-019 / 010 / 020 / 029 核准回寫：範圍加入 PRD-010、PRD-029，移除 PRD-020，轉介改寫自 SD-SUPPLY 移入，見 §13；前次 Approved 使用者 2026-12-10） |
+| 狀態 | Needs Clarification（2026-12-24 審查第 3 輪：PRD-010 目前 In Review、已部署轉介 `ownerId` 通道待決、CQ-14~CQ-17 待回答，見 `docs/reviews/SD-TRUST.review.md`；本輪內容為 PRD-019 / 010 / 020 / 029 核准回寫：範圍加入 PRD-010、PRD-029，移除 PRD-020，轉介改寫自 SD-SUPPLY 移入，見 §13；前次 Approved 使用者 2026-12-10） |
 | 建立日期 | 2026-12-07 |
 | 涵蓋 PRD | PRD-017（Approved 2026-12-07，本版完整設計）；PRD-010（信任邀請、信任圈、婉拒後轉介，Approved 2026-12-24）、PRD-029（保母管理清單與內部信用指標，Approved 2026-12-24）：本版只登記範圍、歸屬與待設計項（§2.6），API、DDL、狀態機與 AC 對應待下一輪 /sd 增補。PRD-020 已改歸 SD-ORDER（PRD-020 CQ-11，2026-12-24），不再屬本 SD |
 | 擁有的 Table | `kyc_standings`（新，保母認證狀態，每位保母至多一列）、`kyc_records`（既有，改造）、`kyc_audit_logs`（新，KYC 稽核，append-only）。2026-12-24 起另擁有（設計待下一輪，§2.6）：`trust_relationships`（既有，信任邀請 / 信任圈，PRD-010；需改造）、`referral_logs`（既有，轉介紀錄，PRD-010；需改造為每訂單一筆轉介 + 被推薦保母明細）、信用指標稽核表（新，PRD-029 BR-7，表名待定，append-only）、`profiles.trust_score` 欄位（PRD-029 BR-1；`profiles` 表本身歸 SD-IDENTITY，本 SD 只擁有此欄的寫入）。其他 SD 只能經本 SD 的 Service（§2.3）讀取 |
@@ -1021,6 +1021,10 @@ Response 200：`{ "sitterId", "kycStatus": "VERIFIED" }`（不回原因）。錯
 | CQ-10 | SD-IDENTITY 未撰寫：`SitterAccountQuery.isActiveSitter`、`AccountQuery.findSummaries`、`UserDisplayQuery.sitterDisplayNames`（DN-1 完整退回）、帳號註銷 hook 與 KT3 的提供方 | 本次發布過渡實作（`TransitionalSitterAccountQuery` 與 SD-SUPPLY 共用；`TransitionalUserDisplayQuery` 由 SD-SUPPLY 改寫；`AuthService.deactivateAccount` 呼叫 `onAccountClosed`；KT3）；SD-IDENTITY 撰寫時列入其依賴並接手，且寫明「所有註銷路徑都必須同交易呼叫 hook」（§2.3.2） | Open（待 SD-IDENTITY 撰寫） |
 | CQ-11 | 停權與送單 / 飼主清單的跨模組競爭 | 接受，不跨模組加鎖（該訂單仍會在報價時被 403 擋下） | 已決（使用者 2026-12-07 採預設） |
 | CQ-13 | 已註銷保母在 ADMIN 端的行為（PRD-017 未寫） | 視為不存在：K4–K8 回 404、K3 不列；證件於下一次 KC1 刪除（技術決策 20）。兩邊同源（§2.3.2 不變式、§5.1.1 規則 (d)）；KT1 不適用（§6.4） | 已決（使用者 2026-12-07 採預設：已註銷保母在 ADMIN 端視同不存在） |
+| CQ-14 | （2026-12-24 審查第 3 輪 Q-1）已部署的轉介 `ownerId` 通道（`orderId = null` 時任意保母可對任意飼主送出附任意文字的通知與 Email；`referral-candidates?ownerId=` 可探測夥伴黑名單）現在先收緊，還是等 P10-4？ | 現在先收緊（P10-0，只改後端）：無 `orderId` → 400 `VALIDATION_FAILED`；候選查詢要求呼叫者有一張自己婉拒、owner = `ownerId` 的訂單，否則 403 `FORBIDDEN`；`message` 限 200 字 | Open |
+| CQ-15 | （審查第 3 輪 Q-2）PRD-029 調整指標鎖等待逾時（409 + `Retry-After: 1`）的錯誤碼；PRD-029 EX-8 不用 `ORDER_BUSY`，但 KYC / SUPPLY 已在非訂單鎖用 `ORDER_BUSY` | 新增模組碼 `TRUST_SCORE_BUSY`（409、`Retry-After: 1`，前端同 key 自動重試一次），§9.2 登記；KYC 既有 `ORDER_BUSY` 不改 | Open |
+| CQ-16 | （審查第 3 輪 Q-3）保母管理清單分頁查詢（跨 `users`、`profiles.trust_score`、`kyc_standings`）由誰負責 SQL | SD-IDENTITY 提供 `SitterAdminDirectoryQuery.search(emailFragment, page, size)`：單一 SQL join `users` + `profiles`，依 `trust_score ASC, email ASC` 分頁、排除已註銷；本 SD 以 `SitterStandingQuery.getAll` 補 KYC / 停權；`trust_score` 寫入仍只歸本 SD | Open |
+| CQ-17 | （審查第 3 輪 Q-B）本輪核准的意義；舊 SD-010 / SD-020（仍 Approved、內容與 PRD-010 / 029 相反）如何處理 | 只核准範圍與歸屬，§2.6 不是契約、PRD-010 / 029 在下一輪 /sd 核准前不得進入 /dev；舊 SD-010 / SD-020 表頭加註「需求已由 PRD-010 / PRD-029 取代，只作現況參考」，Superseded 由使用者決定 | Open |
 
 - 其他已定案（使用者 2026-12-07）：鎖 / 版本衝突用 `ORDER_BUSY`（決策 6）；expand / contract 兩次發布（決策 9）；`sitter-setup` 仍接受 `PENDING_REVIEW` / `REJECTED`（決策 13）；獨立輕量橫幅 API K9（決策 8）。
 

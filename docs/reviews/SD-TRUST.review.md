@@ -125,3 +125,52 @@
 | # | 問題 | 建議預設值 |
 |---|------|-----------|
 | CQ-13 | 已註銷的保母在 ADMIN 端要怎麼處理（PRD-017 沒寫） | 視同不存在：待審清單不列，查詢 / 核准 / 退件 / 停權 / 解除都回「找不到」；證件於下一次每日排程刪除。理由見本輪結論 |
+
+---
+
+## 第 3 輪（2026-12-24，PRD-010 / 029 併入、PRD-020 移出回寫）
+
+> 受審：`docs/sd/SD-TRUST.md`（In Review，HEAD fd763ce；`git diff cf0b38f..HEAD`）。同期對照 SD-SUPPLY、SD-ORDER、SD-NOTIFY（皆 In Review）、SD-ERD、00-SD-PLAN、SD-GLOBAL-SPEC §3.4（2026-12-24 移除 `ownerId` 例外）、SD-FRONTEND-SPEC §2.13 / §5。
+> 基準：PRD-017（Approved，23 條 AC）、PRD-010（**目前 In Review**：2026-12-24 核准後，同日因 BR-13 Email 單一連結退回，見 PRD-010 第 297–298 行；23 條 AC）、PRD-029（Approved 2026-12-24，15 條 AC）、PRD-020（Approved，已改歸 SD-ORDER）。
+> 唯讀查證：`TrustCircleController`（`GET /referral-candidates?ownerId=`、`POST /referrals`、`GET /search?query=`、`POST /requests/{targetId}`）；`ReferralService.java:96-160`（`orderId == null` 時改用 `request.getOwnerId()`，沒有訂單前置條件；`message` 沒有長度限制，`CreateReferralRequest.java:19`）；`AuthService.java:413`（`trustRelationshipRepository.softDeleteByPartyId`）；`Profile.java:36-52`（`trust_score` 由 JPA 映射，實體有 `@Version`）；`AuthService` / `PaymentService` / `LegacyTrustScoreService` 會存 `Profile`；`E2eJourneyDataCleanupService.java:103-109`；`frontend/src/routes.tsx:207、270、273`（`/sitter/referral/:ownerId`、`/admin/trust-scores`、`/admin/subscription`，沒有 `/admin/sitters`）；`SitterOrderDetail.tsx:578`；舊 `SD-010-trust-circle-referral.md`（**Approved**，第 37–38、57、64 行設計主動分享 `ownerId`）、`SD-020-admin-dashboard.md`（Approved Partial，只涵蓋主流程 E 信用指標）；`docs/test-scenario`：TS-010 是 2026-07 的舊版，**TS-029 不存在**。
+> 已定案、不列為問題：KYC 的鎖 / 版本衝突用 `ORDER_BUSY`（使用者 2026-12-07）；PRD-010 BR-22 重複邀請騷擾的取捨；PRD-029 CQ-1~7。
+
+### 結論
+
+**Needs Clarification**：阻擋 2、重要 6、建議 5；待使用者回答 4（其中 1 項與 SD-SUPPLY 共用）。
+
+- **本輪性質**：範圍、擁有表、歸屬登記。PRD-017 的既有設計沒有變動（diff 只動表頭、§2.2、§2.6、§8.5 M2 / M8 / M12、§9.1、CQ-6），PRD-017 的 AC **23 / 23** 維持。PRD-010 **0 / 23**、PRD-029 **0 / 15**，刻意延後到 §2.6。§2.6 開頭已寫明「不是契約」，延後的做法可以接受。
+- **歸屬一致的部分**：`trust_relationships`、`referral_logs`、信用指標稽核表、`profiles.trust_score` 的寫入權，和 SD-ERD §2.3 / §2.4、00-SD-PLAN 第 12 行一致。轉介改寫由 SD-SUPPLY 移入（SD-SUPPLY §2.2 / §2.5 / §8.4 已同步）。PRD-020 移到 SD-ORDER，導覽入口只連到本 SD 的頁面。CQ-6 的入口改成 `/admin/sitters`，與 PRD-029 BR-10、PRD-017 §4.4 一致（PRD-017 已回寫）。
+- **P10 / P29 涵蓋**：PRD-010 BR-1~BR-26、PRD-029 BR-1~BR-15 都有對應的待設計項目。PRD-029 EX-8「鎖逾時碼名」沒有列入（I5）。
+- **要求現在就決定的事**：已部署的程式違反剛收緊的 GLOBAL §3.4，而且是可以被濫用的通道（B2）。這不屬於「下一輪再設計」可以等的範圍，至少要現在決定處理方式。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| B1 | 阻擋（流程） | SD-TRUST.md:3 狀態說明、:7「涵蓋 PRD」、:125 §2.6 標題；00-SD-PLAN.md:12；SD-NOTIFY.md:7 | 三處都寫「PRD-010 … Approved 2026-12-24」，但 PRD-010 目前是 **In Review**（第 297 行：BR-13 / AC-3.3 改了，退回）。依硬性規則 2，本 SD 不能以未核准的 PRD 作為依據。另外 PRD-010 表頭「歸屬 SD」還寫著「目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入」，已經過時（PRD 端的問題，交主流程處理） | 三處都改成「PRD-010（2026-12-24 核准後修訂中，In Review）」。使用者重新核准 PRD-010 之後再核准本 SD；或本輪先只核准 PRD-029 的範圍，PRD-010 的範圍在 PRD 重新核准後補上 |
+| B2 | 阻擋（需決定） | SD-TRUST.md:136 P10-4；SD-GLOBAL-SPEC.md:127；`ReferralService.java:113-120`；`TrustCircleController` `GET /referral-candidates?ownerId=` | 已部署的程式：(a) `POST /api/sitter/trust-circle/referrals` 在 `orderId = null` 時，接受客戶端傳入任意 `ownerId`，不檢查訂單前置條件，就對該飼主 `enqueue` `REFERRAL_RECOMMENDED`（站內通知 + Email），`message` 沒有長度上限。任何 SITTER 都能利用平台的寄信網域，對拿得到 UUID 的飼主發送任意文字（訂單詳情 `counterpart.userId` 會回傳飼主 id）。(b) `referral-candidates?ownerId=` 對任意飼主回傳「哪些夥伴被過濾掉」，等於可以探測夥伴的黑名單，違反 PRD-001 §3 不揭露原則。GLOBAL §3.4 已把這兩項改列為「違規」，但沒有時程和暫時措施；舊 SD-010（Approved）還把這兩項當成正式設計。目前「有記錄、沒有遷移路徑」，問題就在這裡 | 二選一（待回答 Q-1）：(1) **建議**：新增 P10-0「暫時收緊」，只改後端、前端不動：`createReferral` 在 `orderId == null` 時回 400 `VALIDATION_FAILED`（`field=orderId`）；候選查詢保留 `ownerId`，但要求呼叫者有一張被自己婉拒、owner 等於該 `ownerId` 的訂單，否則 403 `FORBIDDEN`；`message` 先限制 200 字（PRD-010 BR-12）。現行前端婉拒後的入口本來就會帶 `orderId`（`SitterOrderDetail.tsx:578`），不受影響。(2) 接受風險到 P10-4 上線，但寫成「正式上線前的阻擋條件」，並記錄在 README 或 HANDOFF 的上線檢查清單 |
+| I1 | 重要 | SD-TRUST.md:9「依賴的 SD」 | 還寫著「SD-SUPPLY：…轉介候選條件 §2.5…等過渡改寫歸 SD-SUPPLY」，和本輪 §2.2 第 67 行「2026-12-24 起歸本 SD」互相矛盾。也沒有列出新的依賴：SD-ORDER `SitterBookabilityQuery`（含 `evaluateAll`）與 `isDeclinedBySitter`；SD-IDENTITY 的「依正規化 Email 查保母帳號」（P10-3）、Email 部分比對搜尋（P29-1）、信任圈的註銷掛勾（P10-7）；SD-NOTIFY N-1 / N-2 | 改寫依賴欄，新增的依賴標註「待設計」 |
+| I2 | 重要 | SD-TRUST.md:11「取代」；00-SD-PLAN.md:9、12 | 「SD-020 改由 SD-ORDER 取代」有誤：舊 SD-020 只涵蓋 PRD-020 **主流程 E（信用指標）**（`SD-020-admin-dashboard.md:6-8`），這部分已拆成 PRD-029，歸本 SD。00-SD-PLAN 也把 SD-020 列在 SD-ORDER 的取代欄 | 取代欄改為「SD-020（信用指標，主流程 E）由本 SD P29 取代，待 PRD-029 設計完成」；00-SD-PLAN 第 9 行刪除 SD-020，或註明「僅 PRD-020 的其他流程（SD-020 未涵蓋）」，第 12 行加上 SD-020 |
+| I3 | 重要 | SD-TRUST.md:139 P10-7；§8.5（沒有對應列） | `AuthService.java:413` 現在用 `trustRelationshipRepository.softDeleteByPartyId` 把註銷者的全部關係軟刪除，和 PRD-010 BR-23 的 T7（改 `REMOVED`）/ T8（改 `WITHDRAWN`）/ T9（清空受邀帳號、維持 `PENDING`）不同。軟刪除列還會繼續占用 `(requester_id, target_id)` 全表唯一鍵 | §8.5 新增 M 列：`AuthService.deactivateAccount` 的 `trustRelationshipRepository.softDeleteByPartyId` → 改呼叫本 SD 的註銷掛勾（P10-7）。P10-1 補上「既有 `is_deleted = true` 列在遷移時的處理方式」（建議與 SD-SUPPLY Q-1 相同：硬刪除） |
+| I4 | 重要 | SD-TRUST.md:147 P29-2 | `profiles` 屬於 SD-IDENTITY，`Profile` 實體以 JPA 映射 `trust_score`，並帶 `@Version`。如果 P29-2 用 `FOR UPDATE` 加原生 `UPDATE trust_score` 但不遞增 `version`，其他模組在調整之前載入的 `Profile`（`AuthService`、`PaymentService`）之後再 `save`，Hibernate 預設會更新全部欄位，舊的 `trust_score` 就會蓋掉新值，而且 `@Version` 檢查會通過。這是跨模組的遺失更新 | P29-2 的已知約束補上：`Profile.trustScore` 改為 `@Column(insertable = true, updatable = false)`（只由本 SD 以原生 SQL 寫入），或調整時同時遞增 `version`。另加一個 ArchUnit / IT 驗證「其他模組存 `Profile` 不會改到 `trust_score`」 |
+| I5 | 重要 | SD-TRUST.md:147 P29-2；PRD-029 EX-8；本 SD 決策 6 | PRD-029 EX-8 要求鎖等待逾時回 409 + `Retry-After: 1`，「碼名由 SD-TRUST 定；`ORDER_BUSY` 只用於訂單鎖」。但本 SD 的 KYC（決策 6）和 SD-SUPPLY 都已經用 `ORDER_BUSY` 處理非訂單的鎖 / 版本衝突（使用者 2026-12-07 決定）。P29-2 沒有列碼名，而且這個前提和既有設計不一致 | P29-2 補上碼名的待決項（待回答 Q-2）；決定後在 baseline §3.7 或本 SD §9.2 登記文案 |
+| I6 | 重要 | SD-TRUST.md:146 P29-1 | 清單要「依 `trust_score`（profiles）排序、同分依 Email（users）字母序、Email 部分比對、分頁」，三個欄位分別在 SD-IDENTITY 的兩張表和本 SD 的欄位。P29-1 只寫「需 SD-IDENTITY 提供搜尋介面（含排序所需欄位）」，沒說是誰的 SQL 負責 join 和分頁。如果分兩次查詢再合併，就沒辦法正確分頁 | 待回答 Q-3；P29-1 寫明查詢歸屬 |
+| S1 | 建議 | SD-TRUST.md:135 P10-3 | 「目標相關判斷在 202 之後」：Cloud Run 不能有常駐背景執行緒，而且 PRD-010 BR-13 要求通知與寫入在同一交易，所以判斷必須在同一個請求、同一個交易內同步完成。這表示「Email 已註冊」與「未註冊」的回應時間會不同（可投遞的那條路多了 `enqueue`），是時間側通道（推測，影響很小） | P10-3 註明「同步、同一交易；回應時間差異接受，或兩條路徑都做相同數量的查詢」 |
+| S2 | 建議 | §2.6 | 可測試性沒有登記：TS-010 是舊版，TS-029 不存在，依流程下一輪 /sd 之前要先 /ts；`E2eJourneyDataCleanupService.java:103-109` 由 SD-ORDER §10.4 直接刪除 `referral_logs`、`trust_relationships`；PRD-010 AC 需要 provision「已婉拒的訂單 + 已成立的夥伴 + 黑名單 / 白名單對象」，PRD-029 AC-1.7 需要「把 `trust_score` 設成負值」的測試入口（新約束上線後無法直接寫入） | §2.6 新增 P10-9 / P29-8「測試支援」：`TrustTestSupport.seedPartners`、`cleanup`、遷移前負值資料由 Testcontainers 遷移測試處理（不提供正式站端點） |
+| S3 | 建議 | SD-TRUST.md:140 P10-8；SD-FRONTEND-SPEC §2.13 | 舊路由 `/sitter/referral/:ownerId`（`routes.tsx:207`，路徑帶飼主 id）的去留只寫在 P10-8，FRONTEND-SPEC §2.13 的路由表沒有登記 | 決定後同步到 §2.13；建議改為 `/sitter/orders/:orderId/referral`，舊路由轉址到 `/sitter/orders` |
+| S4 | 建議 | §14 | 本輪新增的對外修訂沒有登記：SD-ORDER `evaluateAll`、SD-IDENTITY 三個介面、SD-NOTIFY N-1 / N-2、PRD-001 引言改 PRD-029（PRD-029 §9.1）、程式註解「PRD-020 主流程 E」 | §14 加上這幾列，並標註「下一輪處理」 |
+| S5 | 建議 | SD-TRUST.md:151 P29-6 | `/admin/subscription` 現在不讀 `?sitterId=`（`AdminSubscriptionPage.tsx:26` 以空字串初始化），頁面屬於 SD-BILLING，而 PRD-012 仍是 Draft。PRD-029 AC-1.4 只斷言 URL，可以接受；但點過去之後 ADMIN 要自己再輸入 | P29-6 註明「`?sitterId=` 預填由 SD-BILLING 實作；之前 ADMIN 需手動輸入」 |
+
+### 跨 SD 衝突（第 3 輪）
+
+見 `docs/reviews/_sd-cross-check.md`「PRD-019 / 010 / 020 / 029 回寫（2026-12-24）」Z1–Z9。
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| Q-1 | 已部署的轉介 `ownerId` 通道（任何保母都能對任意飼主發送附任意文字的通知與 Email、探測夥伴黑名單）要現在先收緊，還是等 P10-4？ | 現在先收緊（P10-0，只改後端）：沒有 `orderId` → 400；候選查詢要求呼叫者有一張被自己婉拒、owner 等於該 `ownerId` 的訂單，否則 403；`message` 限制 200 字。改動約數十行，前端不用改 |
+| Q-2 | PRD-029 調整信用指標時，鎖等待逾時（409 + `Retry-After: 1`）用什麼錯誤碼？PRD 說不用 `ORDER_BUSY`，但 KYC / SUPPLY 都已經在非訂單鎖用 `ORDER_BUSY` | 新增模組碼 `TRUST_SCORE_BUSY`（409，`Retry-After: 1`，前端以同一把 key 自動重試一次），在本 SD §9.2 登記；KYC / SUPPLY 既有的 `ORDER_BUSY` 不改 |
+| Q-3 | 保母管理清單的分頁查詢（跨 `users`、`profiles.trust_score`、`kyc_standings`）由誰負責 SQL？ | SD-IDENTITY 提供 `SitterAdminDirectoryQuery.search(emailFragment, page, size)`：單一 SQL join `users` + `profiles`，回傳 `sitterId`、`email`、`fullName`、`trustScore`，依 `trust_score ASC, email ASC` 排序並分頁、排除已註銷帳號；本 SD 再以 `SitterStandingQuery.getAll`（≤ 100）補上 KYC / 停權。`trust_score` 由 SD-IDENTITY 唯讀，寫入仍只歸本 SD |
+| Q-B（與 SD-SUPPLY 共用） | 本輪核准的意義，以及舊 SD-010 / SD-020（仍是 Approved，內容與新 PRD 相反）怎麼處理？ | 只核准範圍與歸屬，PRD-010 / 029 在下一輪 /sd 核准前不得進入 /dev；舊 SD-010 / SD-020 表頭加註「需求已由 PRD-010 / PRD-029（2026-12-24）取代，只作現況參考」，狀態改 Superseded 由使用者決定 |
