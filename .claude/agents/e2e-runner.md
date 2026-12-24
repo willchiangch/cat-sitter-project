@@ -33,7 +33,6 @@ npx playwright test $SCOPE --retries=0 --workers=2
 - 跑完**一定**要清資料（不論成敗）：
   ```bash
   curl -sf -X POST -H "X-Internal-Secret: $INTERNAL_CRON_SECRET" "$BASE_URL/api/internal/cron/test-data/cleanup-e2e-journeys"
-  curl -sf -X POST -H "X-Internal-Secret: $INTERNAL_CRON_SECRET" "$BASE_URL/api/internal/cron/test-data/cleanup-seed-orders"
   ```
 - 把 `frontend/report/` 與 `frontend/test-results/` 複製到 `$RUN_DIR/`。
 - 絕不把 secret 寫進任何檔案或輸出。
