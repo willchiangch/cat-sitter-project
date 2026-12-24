@@ -192,12 +192,13 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 |------|------|------|---------|
 | `/admin/tasks` | ADMIN | ADMIN 登入後預設頁；「待處理 / 已處理」兩分頁 | SD-ORDER §9.1（PRD-020） |
 | `/admin/orders/:orderId` | ADMIN | 訂單唯讀、O16 作廢、O15 / O17 調解 | SD-ORDER §9.1（PRD-020） |
-| `/admin/sitters` | ADMIN | 保母管理清單與內部信用指標（新） | SD-TRUST §2.6 P29-6（PRD-029，待設計） |
-| `/admin/trust-scores` | ADMIN | 舊路由，`Navigate` `replace` 至 `/admin/sitters`（PRD-029 §4.1）；`/admin/sitters` 上線同一次部署生效 | SD-TRUST §2.6 P29-6 |
+| `/admin/sitters` | ADMIN | 保母管理清單與內部信用指標（新）。**過渡**（使用者決定 2026-12-24，SD-ORDER CQ-57、跨 SD Z3）：P29-6 上線前，SD-ORDER M35 前端上線時先登記 `/admin/sitters` → `Navigate replace` 至 `/admin/trust-scores`（避免 `admin-nav-sitters` 落空白頁，`routes.tsx` 無 catch-all）；P29-6 上線時反轉為下一列 | SD-TRUST §2.6 P29-6（PRD-029，待設計）；SD-ORDER §8.4.2 M35 |
+| `/admin/trust-scores` | ADMIN | P29-6 上線前為現行頁面（`/admin/sitters` 過渡轉址的目標）；P29-6 上線同一次部署改為 `Navigate` `replace` 至 `/admin/sitters`（PRD-029 §4.1） | SD-TRUST §2.6 P29-6 |
 | `/admin/subscription`（支援 `?sitterId=`） | ADMIN | 訂閱人工開通；無參數時以 Email 搜尋選保母 | SD-BILLING（PRD-012 主流程 D.1，PRD-012 仍 Draft，待核准後設計） |
-| `/owner/sitters` | OWNER | 飼主「保母」分頁（保母清單，新） | SD-SUPPLY §2.6 F-6（PRD-019，待設計） |
-| `/owner/favorites` | OWNER | 舊路由，`Navigate` `replace` 至 `/owner/sitters`（建議；PRD-019 §9 未明定舊路由去留，SD-SUPPLY 設計時確認） | SD-SUPPLY §2.6 F-6 |
-| `/owner/referrals/:referralId` | OWNER | 唯讀轉介明細（新；轉介站內通知連結目標，SD-NOTIFY §13.10 N-1 需 `matchRoutes` 找得到，§2.5） | SD-TRUST §2.6 P10-5（PRD-010 BR-24，待設計） |
+| `/owner/sitters` | OWNER | 飼主「保母」分頁（保母清單，新）。入口：PRD-019 §4.4 為底部導覽「保母」`nav-bottom-sitters`，但 §3 `BottomNav` 其餘 4 項仍待定 → 定義前暫放 `/demo` 的 `btn-go-owner-sitters`（比照 `btn-go-preferences`，跨 SD Z8） | SD-SUPPLY §2.6 F-6（PRD-019，待設計） |
+| `/owner/favorites` | OWNER | 舊路由；建議 `Navigate` `replace` 至 `/owner/sitters`，**去留以 SD-SUPPLY 下一輪決定為準**（本列只登記） | SD-SUPPLY §2.6 F-6 |
+| `/owner/referrals/:referralId` | OWNER | 唯讀轉介明細（新；轉介站內通知連結目標，SD-NOTIFY §13.10 N-1 需 `matchRoutes` 找得到，§2.5；必須與 N-1 同一次發布或更早出現在 `routes.tsx`，跨 SD Z8） | SD-TRUST §2.6 P10-5（PRD-010 BR-24，待設計） |
+| `/sitter/referral/:ownerId`（現行，`routes.tsx:207`） | SITTER | 婉拒後轉介頁，路徑帶飼主 id；建議 P10-4 改為 `/sitter/orders/:orderId/referral`、舊路由轉址 `/sitter/orders`（待 SD-TRUST 下一輪確認）。P10-0 後不帶 `?orderId=` 進入（例：`/demo` 入口）會得到候選 403、送出 400 | SD-TRUST §2.6 P10-8、§2.6.1 |
 
 ## 3. 目錄與元件架構
 
@@ -372,6 +373,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 審查回寫：§2.13 `/admin/sitters` 過渡轉址至 `/admin/trust-scores`（P29-6 上線時反轉，SD-ORDER CQ-57）、`/admin/trust-scores` 列改寫；`/owner/sitters` 入口暫放 `/demo`（`btn-go-owner-sitters`）；`/owner/favorites` 去留以 SD-SUPPLY 為準；`/owner/referrals/:referralId` 須與 SD-NOTIFY N-1 同批；新增 `/sitter/referral/:ownerId` 列（P10-0 影響、P10-4 建議新路由） | 使用者決定 2026-12-24；`_sd-cross-check.md` Z3、Z8 |
 | 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更；同日決定非 ADMIN 直接開 `/admin/*` 一律 `RequireRole` 導回角色首頁（SD-ORDER CQ-53），§2.13 同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
 | 2026-12-18 | §4 敏感標頭遮蔽限縮格式：只遮 call log 標頭行（`- Name: value`）與 JSON 標頭鍵，不再遮一般文字的 `Name:` / `Name=`；`check-e2e-redact.mjs` 補業務文字反例。測試工具實作細節，狀態維持 Approved | `.e2e-runs/20261217-round2/acceptance.md` O5 |
 | 2026-12-17 | §4 證據規範補「錯誤訊息與證據的敏感標頭遮蔽」（`e2e/support/redact.ts`、`check-e2e-redact.mjs`）。測試工具實作細節，狀態維持 Approved | e2e-cycle 20261217 安全警示：NF-21 call log 洩漏 `X-Internal-Secret` |
