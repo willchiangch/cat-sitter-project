@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | Approved |
+| 狀態 | In Review |
 | 建立日期 | 2026-05-09 |
 | 歸屬 SD | SD-SUPPLY（見 `docs/sd/00-SD-PLAN.md` §0；公開檔案、敏感詞庫表歸 SD-SUPPLY） |
 | 測試情境 | TS-018 |
@@ -107,7 +107,7 @@
 | BR-6 | 頭像：後端以 magic bytes 判定，白名單 JPEG、PNG，不採信客戶端 `Content-Type` 與檔名；物件 `Content-Type` 與物件鍵副檔名由伺服器依判定格式設定；≤ 2,097,152 bytes；不符 → 422 `AVATAR_FILE_TYPE_UNSUPPORTED` / `AVATAR_FILE_TOO_LARGE`，不留 GCS 物件、頭像不變；multipart 單檔 > 20 MB 或請求 > 21 MB → 400 `VALIDATION_FAILED`；物件寫入公開 bucket（唯一的公開檔案類型）；GCS 失敗 → 503 `STORAGE_UNAVAILABLE`、頭像不變 | NFR-003 SEC-FILE-1、SEC-FILE-3、SEC-FILE-4.4、CQ-17；原 PRD-018（JPG / PNG ≤ 2 MB）；使用者 2026-12-06（採審查第 1 輪 #10 建議值） |
 | BR-7 | 保母訂閱逾期鎖定或被 ADMIN 停權（PRD-017 `SUSPENDED`）時，編輯檔案、上傳頭像、切換公開 / 隱藏（含切到隱藏）一律 403 `SUBSCRIPTION_LOCKED`（判斷順序第 13 步），資料不變；讀取自己的檔案照常。KYC `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED` 不影響編輯 | baseline §2.2（字面：公開檔案設定一律 403）；NFR-003 SEC-AZ-5.3；使用者 2026-12-06 決定 1、10 |
 | BR-8 | 新保母的公開 / 隱藏預設為隱藏；顯示名稱尚未儲存過（為空）時切到公開 → 422 `PROFILE_INCOMPLETE`（payload `field=displayName`），保母須先儲存檔案再自行切換 | 使用者 2026-12-06 決定 10（採審查第 1 輪 CQ-8 建議值：首次儲存檔案後由保母自行切換公開） |
-| BR-9 | 公開檔案頁即預約頁頁首；公開檔案讀取與 SD-ORDER E31 共用 PRD-005 §4.1 的判斷與順序（`SELF` → `NOT_VERIFIED` → `UNAVAILABLE` → `PAUSED` → `BOOKABLE`），同一檢視者、同一時刻兩者的 `bookability` 必須相同。`SELF` / `PAUSED` / `BOOKABLE` 回完整檔案；`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容（顯示名稱、頭像、自介、標籤、區域皆不回）；`UNAVAILABLE` 三種成因回應完全相同。不存在 / 已註銷 → 404 `NOT_FOUND`，先於 `SELF`。回應不含 `isOpen`、`gated`，不再以「保母休息中」代替顯示名稱 | PRD-005 §4.1、BR-7、BR-11、EX-5、EX-15（Approved）；使用者 2026-12-06 決定 2、3；PRD-000 AC-8（註銷 404） |
+| BR-9 | 公開檔案頁即預約頁頁首；公開檔案讀取與 SD-ORDER E31 共用 PRD-005 §4.1 的判斷與順序（`SELF` → `NOT_VERIFIED` → `UNAVAILABLE` → `PAUSED` → `BOOKABLE`），同一檢視者、同一時刻兩者的 `bookability` 必須相同。`SELF` / `PAUSED` / `BOOKABLE` 回完整檔案；`NOT_VERIFIED` / `UNAVAILABLE` 不回任何檔案內容（顯示名稱、頭像、自介、標籤、區域皆不回）；`UNAVAILABLE` 三種成因回應完全相同。不存在 / 已註銷 → 404 `NOT_FOUND`，先於 `SELF`。回應不含 `isOpen`、`gated`，不再以「保母休息中」代替顯示名稱。**例外（只限保母清單）**：PRD-019 保母清單卡片對四種 `bookability`（含 `NOT_VERIFIED`、`UNAVAILABLE`）都回顯示名稱（DN-1）與頭像；自介、標籤、服務區域仍不回；已註銷保母不回名稱與頭像（PRD-019 BR-7、BR-10）。已知取捨（使用者接受）：取得隱藏保母 `sitterId` 的飼主可從保母清單讀到其顯示名稱與頭像；本例外不改變公開檔案讀取與 E31 的回應 | PRD-005 §4.1、BR-7、BR-11、EX-5、EX-15（Approved）；使用者 2026-12-06 決定 2、3；PRD-000 AC-8（註銷 404）；例外：PRD-019 BR-7、BR-10、CQ-3、CQ-8（使用者 2026-12-24 決定，PRD-019 2026-12-24 核准） |
 | BR-10 | 隱藏、全域黑名單（保母當下 PRO / ULTIMATE 才生效）、全域白名單外（保母當下 ULTIMATE 才生效，匿名也算不在名單內）一律對外呈現 `UNAVAILABLE`，文案「保母目前不開放預約」，不揭露是否被封鎖；等級以當下訂閱即時查詢 | PRD-005 BR-6、BR-7、EX-5；baseline §2.1、§2.2；使用者 2026-12-06 決定 1 |
 | BR-11 | 隱藏只擋新預約，不影響保母既有訂單的報價、核款、行程、日誌與變更；停權與解除停權不改寫公開 / 隱藏設定 | baseline CQ-19（只擋新生意的範圍）；使用者 2026-12-06 決定 1；PRD-017 BR-4 |
 | BR-12 | 預約頁的保母自介過長時以 Text Clamp 收合，「顯示更多」/「隱藏內容」切換；收合 5 行、切換鈕 testid 為 `{testid}-toggle`（SD-FRONTEND-SPEC §2.10，2026-12-10 補，X-7 已解決） | frontend-spec 全域規範 5、§共用視圖 3 |
@@ -117,7 +117,7 @@
 | BR-16 | 稽核：敏感詞新增、刪除各寫一筆（操作者、時間 UTC、動作碼、詞 id、詞），與異動同交易（`MANDATORY`），append-only；主交易回滾 → 稽核 0 列。檔案編輯、頭像更換、公開 / 隱藏切換是否屬 SEC-AUDIT-2「個資修改」而需稽核，見 CQ-16（未決前 SD 不得自行決定） | NFR-003 SEC-AUDIT-1、SEC-AUDIT-2（設定異動）；審查第 2 輪 #8 |
 | BR-17 | 頭像屬公開資料：保母轉隱藏或被判 `UNAVAILABLE` 後，已知頭像網址仍可匿名讀取，接受；隱藏不刪除、不改名頭像物件 | NFR-003 CQ-17；使用者 2026-12-06（採審查第 1 輪 #19 建議值） |
 | BR-18 | 移除「開放預約」開關（`isOpen`）：保母是否接受新預約只由本卡公開 / 隱藏決定；公開檔案回應不帶 `isOpen`，預約按鈕狀態只看 `bookability` | 使用者 2026-12-06 決定 2 |
-| BR-19 | 對外（含 PRD-019 我的最愛）可見的保母狀態只有對該檢視者的 `bookability` 結果；`UNAVAILABLE` 一律顯示「不開放預約」，不區分隱藏或封鎖 | PRD-005 EX-5；使用者 2026-12-06（採審查第 1 輪 #20 建議值） |
+| BR-19 | 對外（含 PRD-019 保母清單）可見的保母狀態只有對該檢視者的 `bookability` 結果；`UNAVAILABLE` 一律顯示「不開放預約」，不區分隱藏或封鎖。保母清單卡片顯示名稱與頭像的例外見 BR-9，該例外不揭露 `UNAVAILABLE` 成因（三種成因的卡片欄位與文案相同，PRD-019 BR-5） | PRD-005 EX-5；使用者 2026-12-06（採審查第 1 輪 #20 建議值）；PRD-019 BR-5、BR-8（2026-12-24 核准） |
 | BR-20 | 更換頭像：新頭像物件上傳且頭像參照更新的交易提交後，刪除舊頭像物件；刪除失敗不影響回應（200），交 baseline §3.6 孤兒清除排程。不提供「移除頭像」（回到預設頭像），只能以新圖更換；鎖定 / 停權時更換同樣 403（BR-7） | 使用者 2026-12-06 決定（CQ-13）；baseline §3.6 外部 I/O、孤兒清除 |
 
 ## 7. 例外處理
@@ -195,8 +195,8 @@
 
 | # | 文件 | 衝突 / 待辦 | 依本卡應改為 |
 |---|------|-----------|-------------|
-| X-1 | PRD-019（Draft）BR、AC-3 | 我的最愛顯示「休息中 / 隱藏中」灰色標示，會揭露隱藏與黑名單的差異 | 依 BR-19：只顯示對該飼主的 `bookability`，`UNAVAILABLE` 一律「不開放預約」 |
-| X-2 | PRD-020（Draft）D、C.4 | 敏感詞 CRUD（含編輯）重複定義；「強制隱藏（PRD-018）」 | 只留後台入口並引用本卡 BR-15（無編輯）；ADMIN 強制隱藏本次不做，若要做須為與保母設定分開的 ADMIN 旗標，另立需求 |
+| X-1 | PRD-019（Draft）BR、AC-3 | 我的最愛顯示「休息中 / 隱藏中」灰色標示，會揭露隱藏與黑名單的差異 | 依 BR-19：只顯示對該飼主的 `bookability`，`UNAVAILABLE` 一律「不開放預約」。**已解除（2026-12-24）**：PRD-019 改寫後 BR-5 / BR-8 改用 `bookability` 四值，刪除「休息中 / 隱藏中」，2026-12-24 核准；卡片名稱與頭像例外回寫於 BR-9 |
+| X-2 | PRD-020（Draft）D、C.4 | 敏感詞 CRUD（含編輯）重複定義；「強制隱藏（PRD-018）」 | 只留後台入口並引用本卡 BR-15（無編輯）；ADMIN 強制隱藏本次不做，若要做須為與保母設定分開的 ADMIN 旗標，另立需求。**已解除（2026-12-24）**：PRD-020 改寫後 §4.1 只留敏感詞入口、BR-18 不做強制隱藏，2026-12-24 核准 |
 | X-3 | PRD-001（Draft）「接單資格卡控」、「全域封鎖」 | 只寫 `VERIFIED` 才顯示、黑名單不依等級；等級名 Premium | 引用 PRD-005 / 本卡 BR-9、BR-10；等級名改 ULTIMATE |
 | X-4 | PRD-017 | 停權後公開檔案轉 Hidden（舊稿） | 已於 PRD-017 2026-12-06 改寫：停權不改寫公開設定（PRD-017 BR-4） |
 | X-5 | TS-JOURNEY-05 測試 1 步驟 2、測試 2 步驟 1–3 與前置依賴備註；TS-JOURNEY-01 步驟 6、Then 敘述與備註「雙重卡控獨立驗證」；TS-001 | 斷言 `gated=true` / `gated=false`、`displayName="保母休息中"`、`isOpen`；以 `PUT /api/sitter/kyc/open` 開啟接單當前置 | 未認證 → `NOT_VERIFIED` 不回內容；停權 → `PAUSED` 回完整檔案；已認證且公開 → `BOOKABLE` 回完整檔案；刪除 `PUT /api/sitter/kyc/open` 步驟與 `isOpen` 斷言，前置改為設定公開（同 PRD-017 §9.1 X-5、X-5a、X-5b） |
@@ -229,6 +229,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-24 | 核准後回寫，狀態 Approved → In Review（BR-9 新增對外回應欄位的例外，屬規格內容變更）：BR-9 補「保母清單卡片四種 `bookability` 皆回顯示名稱與頭像，自介 / 標籤 / 區域仍不回，已註銷除外」與使用者接受的取捨；BR-19「我的最愛」改「保母清單」並註明例外不揭露 `UNAVAILABLE` 成因；§9.1 X-1、X-2 標註已解除。AC 數不變 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1、R2-4；PRD-019 §9.2、PRD-020 §9.2 |
 | 2026-12-10 | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10：§7 錯誤碼畫面文案的定案處由「SD-FRONTEND-SPEC 錯誤碼對照表」改為「SD-SUPPLY §9.5」（SD-FRONTEND-SPEC 不維護全站錯誤碼對照表，只放共通碼） | 使用者同意之核准後修訂（狀態維持 Approved），依 SD-TRUST / SD-SUPPLY 核准 2026-12-10（SD-SUPPLY R-5(3)） |
 | 2026-12-07 | 核准後小修（狀態維持 Approved）：BR-13 正規化補移除 Cf 與 Mn、正規化後為空的詞不參與比對；§3 SITTER / ADMIN 讀他人公開檔案改為依 token 身分套判斷（同 E31） | 使用者 2026-12-07 決定（SD-SUPPLY 審查第 1 輪） |
 | 2026-12-07 | 核准後小修（狀態維持 Approved）：AC-1.2 情境 4 補 CQ-15 決定所需的「emoji 與 C++ / C 標籤不被合併」斷言 | 使用者 2026-12-07 決定 CQ-15 時已同意補此斷言 |

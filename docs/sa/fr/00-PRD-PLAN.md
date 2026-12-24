@@ -81,7 +81,7 @@
     - 2026-12-24 併入 PRD-020 原「人工開通 / 展期」：主流程 D（ADMIN 設定等級與到期日、原因必填、`ADMIN_SUBSCRIPTION_SET` 稽核；不做折扣碼）。其餘段落仍為舊版 Draft。
 17. **`PRD-013-media-retention.md`**: 工作日誌媒體生命週期管理
     - **依訂單成交時方案快照保留檔案**、升級追溯延長、降級保護。
-18. **`PRD-014-notification-center.md`**: 通知中心、Email 投遞與通知偏好（2026-12-11 全面重寫，歸屬 SD-NOTIFY，2026-12-12 Approved）
+18. **`PRD-014-notification-center.md`**: 通知中心、Email 投遞與通知偏好（2026-12-11 全面重寫，歸屬 SD-NOTIFY，2026-12-12 Approved；2026-12-24 回寫 PRD-010 / 019 / 020 / 012 D.6 事件與 `REFERRAL` 類別，退回 In Review）
     - 通知 outbox 與 Email 排程投遞、依對象彙整的兩層通知中心、類別 × Email 偏好與不可關閉類別、已核准 PRD 的通知事件清單。
 19. **`PRD-015-payment-integration.md`**: 線上支付與金流整合
     - **TWD 貨幣整數儲存 (INT)**、D+3 撥款、**退款手續費平台吸收**、銀行帳戶綁定。

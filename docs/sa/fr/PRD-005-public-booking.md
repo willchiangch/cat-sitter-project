@@ -58,6 +58,7 @@
    4. 保母本月接單數已達當下等級上限，或保母訂閱逾期、被 ADMIN 停權（baseline §2.2、CQ-14）→ 顯示方案但「送出預約」停用，顯示「保母目前暫停接受新預約」（CQ-1）。
 2. 系統列出保母 `is_active` 的方案（BR §4.1），依門禁過濾（§6 BR-6、BR-7）：被過濾的方案不出現在清單。每個方案卡為 `public-booking-plan-card-{planId}`。
 3. 匿名訪客可完成步驟 4.2 的日期、方案選擇與前端試算；按「送出預約」（`public-booking-btn-submit`）時導向登入（PRD-000），登入後回到預約頁，已選內容保留，並顯示毛孩選擇（4.2 步驟 2）與問卷步驟（4.3，若需要）。
+4. 預約頁另有加入保母清單按鈕 ♥（`public-booking-btn-favorite`）：顯示條件、加入行為與匿名導向登入皆由 PRD-019 §4.1、BR-16 定義，本卡只提供頁面位置；♥ 不影響本節可預約判斷與送單（PRD-019 BR-14）。
 
 ### 4.2 日期群組、方案、毛孩與試算
 
@@ -224,7 +225,7 @@
 | 面向 | 內容 |
 |------|------|
 | 資料 | `orders`：新增時寫 `status`、`base_amount`、`questionnaire_status`、`questionnaire_exempt_reason`、`review_expires_at`（新欄位，現況未實作）、owner / sitter；`order_items`：每群組一列（方案、日期清單、每日次數、送單時單價，報價後以 PRD-006 快照為準）；群組 × 毛孩綁定（新關聯，例 `order_item_pets`）；`order_answers`：題目 id、送單當下題目文字快照、題型快照、答案；`order_logs`：`ORDER_CREATED`；`idempotency_keys`。行程（`visits`，歸 SD-FULFILL）以 `PENDING` 建立，日期以 Asia/Taipei 日期儲存；我的最愛（歸 SD-SUPPLY）冪等新增關聯；通知（`notifications`，歸 SD-NOTIFY）。讀取：KYC 與停權狀態（SD-TRUST）、公開狀態 / 方案 / 問卷題目（SD-SUPPLY）、毛孩（SD-CARE）、門禁名單與熟客名單（保母登錄）查詢（SD-IDENTITY，PRD-001 BR-28）、訂閱等級與鎖定（SD-BILLING）、當月 `CONFIRMED` 計數、熟客判斷與同一飼主對此保母的 `PENDING` 訂單數（BR-26，SD-ORDER） |
-| 畫面 | 保母對外預約網頁（匿名 / OWNER，隱藏底部導覽，BR §5.5）：可預約狀態提示、方案清單、日期群組編輯（含毛孩勾選，預設全選）、方案選擇視窗、寵物種類提示、問卷步驟（需填時）、試算區、送出前確認區（評估期限）、送出；送出後導向飼主訂單詳情。testid：`public-booking-unavailable-message`、`public-booking-plan-card-{planId}`、`public-booking-group-{index}`、`public-booking-group-{index}-pet-checkbox-{petId}`、`public-booking-no-pet-message`、`public-booking-pet-type-warning`、`public-booking-estimate-amount`、`public-booking-amount-limit-message`、`public-booking-question-{questionId}`、`public-booking-review-expires-at`、`public-booking-urgent-hint`、`public-booking-btn-submit`（命名依 SD-FRONTEND-SPEC §4，`public` 表示匿名與 OWNER 共用頁面） |
+| 畫面 | 保母對外預約網頁（匿名 / OWNER，隱藏底部導覽，BR §5.5）：可預約狀態提示、方案清單、日期群組編輯（含毛孩勾選，預設全選）、方案選擇視窗、寵物種類提示、問卷步驟（需填時）、試算區、送出前確認區（評估期限）、送出；送出後導向飼主訂單詳情。testid：`public-booking-unavailable-message`、`public-booking-plan-card-{planId}`、`public-booking-group-{index}`、`public-booking-group-{index}-pet-checkbox-{petId}`、`public-booking-no-pet-message`、`public-booking-pet-type-warning`、`public-booking-estimate-amount`、`public-booking-amount-limit-message`、`public-booking-question-{questionId}`、`public-booking-review-expires-at`、`public-booking-urgent-hint`、`public-booking-btn-submit`、`public-booking-btn-favorite`（行為屬 PRD-019）（命名依 SD-FRONTEND-SPEC §4，`public` 表示匿名與 OWNER 共用頁面） |
 | 通知 | 送出預約 → SITTER → 站內「新預約申請」；Email 依 PRD-014 偏好（不屬 baseline CQ-73 不可關閉類別） |
 | 排程 | 無（`review_expires_at` 到期的 O4 由 PRD-027 處理） |
 | 卡外依賴 | SD-ORDER（Approved）須補 BR-26：E1 判斷步驟、錯誤碼表新增 422 `PENDING_ORDER_LIMIT_REACHED`、AC 對應表 AC-2.7 情境 2–6、計數查詢索引（NFR-003 §15 U-13）；本卡不改 SD。PRD-017 須把「ADMIN 停權」定義為 baseline §2.2 的停權（送單 403 `SUBSCRIPTION_LOCKED`），KYC 未通過只含 `UNVERIFIED` / `PENDING_REVIEW` / `REJECTED`（CQ-14）；本卡不改 PRD-017。熟客名單（保母登錄，2026-12-19 修訂）：SD-ORDER 須在 O1 / 預約頁呼叫 SD-IDENTITY 熟客名單查詢介面、免填原因列舉加 `SITTER_LISTED`、預約頁與訂單回應照實回 `SITTER_LISTED`、AC 對應表改依本卡 AC-3.5 / AC-3.7 重新分配後的內容（PRD-001 §9.3 X-4，本卡核准後修訂）；與 PRD-001 BR-30 同一次發布 |
@@ -254,6 +255,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-24 | 核准後回寫（狀態維持 Approved）：§4.1 新增步驟 4、§9 畫面 testid 補 `public-booking-btn-favorite`，行為引用 PRD-019 §4.1、BR-16，本卡只登記頁面位置。屬同步實作細節：本卡 BR、AC、API 與可預約判斷皆不變 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-019 §9.2 |
 | 2026-12-19 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，使用者核准，與 PRD-001 同批） | 使用者 2026-12-19「核准 PRD-001、baseline、PRD-005、PRD-006」 |
 | 2026-12-19 | 依審查第 2 輪修訂（狀態維持 In Review，待與 PRD-001 同批核准）。P5-1：AC-3.7 情境 1 的 Given 改為「加入名單時 Email 尚未註冊，之後以不同大小寫註冊」，同時驗正規化與先加入、後註冊（US-6）。P5-2：AC-3.7 情境 5 拆開驗收層級，E2E 只驗「只有 `CANCELLED` 訂單且在名單上 → `SITTER_LISTED`」（名單以 PRD-001 API 新增），舊 `NO_QUESTIONNAIRE` 遷移交 PRD-001 BR-29 的 SD-IDENTITY 遷移整合測試。P5-3：AC-3.1、AC-3.5 情境 3 的 Given 補「不在熟客名單（保母登錄）」。P5-4：AC-3.7 開頭註明各情境資料獨立；情境 2、3 寫明「主狀態 `COMPLETED`」與 `questionnaire_status = COMPLETED`，情境 3 的 Given 補「L 與 S 沒有主狀態 `COMPLETED` 的訂單」。P5-5 未改（審查判定可接受，白名單通用行為已由 AC-1.5 驗）。AC 數不變（8 / 8 / 8 = 24） | `docs/reviews/PRD-005-public-booking.review.md` 第 2 輪 |
 | 2026-12-19 | 核准後修訂：熟客名單（保母登錄），依 PRD-001 CQ-21~28 / 使用者 2026-12-19 決定，待與 PRD-001 同批核准。狀態 Approved → In Review。表頭相依 PRD（PRD-001 熟客名單）、引用基準（CQ-59 修訂、§6 熟客名單）；§3 揭露範圍（名單上的飼主本人可得知 `SITTER_LISTED`，PRD-001 CQ-25）；US-9；§4.3 步驟 1 新增熟客名單判斷、步驟 3 改寫（`NO_QUESTIONNAIRE` 由 PRD-001 BR-29 遷移、名單不解除門禁）；§4.4 步驟 4.1 免填原因加 `SITTER_LISTED` 與優先序；BR-13（三種免填與優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`、送單當下判定）；BR-20 改寫；子模組 3 AC 重新分配（PRD-001 審查第 3 輪 R3-S6）：原 AC-3.7 情境 1~3（熟客 / 無題目）併入 AC-3.5 成為情境 2~4，AC-3.5 改名「新客戶填寫問卷；熟客與無題目免填」；AC-3.7 改為「熟客名單（保母登錄）免填」5 個情境（承接原 PRD-001 AC-3.4 / 3.5，原情境 4「舊 `NO_QUESTIONNAIRE` 規則仍要填問卷」改寫為遷移後免填 `SITTER_LISTED`）；AC-3.6 Given 改引用 AC-3.5 情境 1；§9 讀取、卡外依賴（SD-ORDER X-4）、現況差異；CQ-2 加註。AC 數不變（8 / 8 / 8 = 24） | 使用者 2026-12-19 決定（推翻 baseline CQ-59）；PRD-001 審查第 2 輪 R2-B1、R2-I1、R2-I2，第 3 輪 R3-I1、R3-S6 |

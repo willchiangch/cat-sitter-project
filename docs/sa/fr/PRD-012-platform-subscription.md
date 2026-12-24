@@ -39,8 +39,10 @@
 | **媒體保留天數 (PRD-013)** | 7 天 | 30 天 | 90 天 | **永久保留** |
 | **特定檔期控制 (PRD-003)** | 僅常態開放 | 僅常態開放 | **支援自訂可預訂日期** | **支援自訂可預訂日期** |
 | **預約門禁白名單 (PRD-001)**| 僅全域開放 | 僅全域開放 | 僅支援黑名單 | **支援專屬白名單** |
-| **信任圈與轉介 (PRD-010)** | 僅接收 | 支援 | 支援 | 支援 |
+| **信任圈與轉介 (PRD-010)** | 支援 | 支援 | 支援 | 支援 |
 | **行事曆同步 (PRD-011)** | ❌ | ❌ | **支援** | **支援** |
+
+> 信任圈與轉介不分方案等級：四級都可邀請、接受、移除、發起轉介、被推薦（PRD-010 BR-15，使用者決定 2026-12-24，PRD-010 CQ-6；baseline §2.1 方案矩陣無此列）。本列只為對照保留，整卡改寫時可刪除。
 | **線上支付功能 (PRD-015)** | ❌ | **支援** | **支援** | **支援** |
 
 ### 主流程
@@ -169,8 +171,8 @@
 
 | 文件 | 位置 | 回寫內容 | 觸發 |
 |------|------|---------|------|
-| baseline（Approved） | §3.6「通知」不可關閉類別清單 | 加入「ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`）」 | D.6（CQ-D1；跨卡檢查第 2 輪 R2-6、D-2） |
-| PRD-014（Approved） | §4.4 事件表 | 新增一列：ADMIN 人工設定訂閱（D.6）；收件 SITTER；對象 平台；類別 `ACCOUNT_AUTH`；不可關閉；來源 SD-BILLING；表頭相依 PRD 的 PRD-012 一併註記 | D.6 |
+| baseline（Approved） | §3.6「通知」不可關閉類別清單 | 加入「ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`）」 | D.6（CQ-D1；跨卡檢查第 2 輪 R2-6、D-2）。已回寫 2026-12-24（baseline 退回 In Review） |
+| PRD-014（Approved） | §4.4 事件表 | 新增一列：ADMIN 人工設定訂閱（D.6）；收件 SITTER；對象 平台；類別 `ACCOUNT_AUTH`；不可關閉；來源 SD-BILLING；表頭相依 PRD 的 PRD-012 一併註記 | D.6。已回寫 2026-12-24：PRD-014 N-49（B 表，本卡核准後移入 A 表；PRD-014 退回 In Review） |
 | SD-NOTIFY（Approved） | 範本表 / 種子 | 新增範本：「平台已將你的方案調整為 {等級}，有效至 {到期日}」與 FREE 版「平台已將你的方案調整為免費方案」，`ACCOUNT_AUTH`、`mandatory` | D.6 |
 | 00-SD-PLAN | §0 SD-BILLING 列 | 註明 PRD-012 主流程 D（ADMIN 人工開通）歸 SD-BILLING | D |
 | SD-FRONTEND-SPEC | 路由表 | `/admin/subscription` 支援 `?sitterId=`；無參數時顯示 Email 搜尋 | D.1 |
@@ -192,3 +194,4 @@
 | 2026-12-24 | 新增主流程「D. ADMIN 人工開通 / 展期」（入口、輸入、生效、稽核、不做項目）、例外處理 D 列、AC-7~AC-11（5 條）、待釐清 CQ-D1~D3；「現行實作」與備註「推廣優惠排除」改指向主流程 D。本卡其餘段落未改寫，狀態維持 Draft（整卡依新範本改寫時再送審） | 使用者決定 2026-12-24（PRD-020 CQ-1 拆卡、CQ-7 規則、CQ-8 不做折扣碼）；PRD-020 審查第 1 輪 #9 |
 | 2026-12-24 | CQ-D1~D3 定案並寫入主流程 D：D.5 絕對值設定、訂閱列鎖、不要求 `Idempotency-Key`、每次一筆稽核；D.6 通知保母（站內 + Email，`ACCOUNT_AUTH`）；D.2 / D.7 到期日改 `YYYY-MM-DD` 與既有資料轉換；例外 D 改寫；AC-7 補通知與日期格式，新增 AC-12（併發與重送），D 段 AC 共 6 條。狀態維持 Draft | 使用者決定 2026-12-24 |
 | 2026-12-24 | 依跨卡檢查第 2 輪 D 段修正：D-1 主流程 D.1 改寫（`/admin/subscription?sitterId={id}`；無參數時以 Email 搜尋選保母，沿用 PRD-029 清單搜尋；不存在 / 已註銷 → 404「找不到此保母」；目前方案顯示與讀取 API），新增 AC-13；D-2 新增「需回寫的文件」（baseline §3.6、PRD-014 事件列、SD-NOTIFY 範本、00-SD-PLAN、SD-FRONTEND-SPEC）；D-3 補 testid（`admin-sub-select-tier`、`admin-sub-input-expires-on`、`admin-sub-input-reason`、`admin-sub-current`、搜尋欄），AC-7 改用 testid；D-4 AC-10 改以 E31 `bookability` 斷言；D-5 在 D 段引言註明舊 C.1 與 D.3 的矛盾以 D.3 為準，整卡改寫時刪除並獨立子模組。D 段 AC 共 7 條。狀態維持 Draft | 跨卡檢查第 2 輪（`docs/reviews/_prd-cross-check.md` §3 D-1~D-5、R2-5、R2-6）；使用者決定 2026-12-24 |
+| 2026-12-24 | 方案表「信任圈與轉介」列刪除分級：FREE 由「僅接收」改「支援」，表下加註四級皆可（PRD-010 BR-15）。「需回寫的文件」（D-2）前一輪已補齊，本次確認存在、未再改；其中 baseline §3.6 與 PRD-014 §4.4 兩列已於同日回寫（PRD-014 列為 N-49；因本卡仍 Draft，放 PRD-014 §4.4 B 表「baseline 規定、所屬 PRD 未核准」，本卡核准後移入 A 表）。狀態維持 Draft | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2；PRD-010 BR-15、CQ-6 |

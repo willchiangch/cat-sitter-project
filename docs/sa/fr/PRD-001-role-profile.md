@@ -7,13 +7,13 @@
 | 建立日期 | 2026-05-09（2026-12-19 依審查第 1~3 輪改寫） |
 | 歸屬 SD | SD-IDENTITY（`docs/sd/00-SD-PLAN.md` §0；`gatekeeper_rules` 與熟客名單（保母登錄）歸 SD-IDENTITY，使用者 2026-12-19 決定。舊版 SD-001 僅作參考） |
 | 測試情境 | TS-001 |
-| 相依 PRD | PRD-000（註冊時依所選角色建立 profile、Email 正規化、登入）；PRD-005（門禁名單在預約頁的生效規則 BR-6、BR-7、§4.1、AC-1.3~1.5；送單時的問卷免填判斷 §4.3、BR-13，熟客名單（保母登錄）的免填效果由 PRD-005 §4.3、BR-13、BR-20、AC-3.7 定義，該修訂（§9.3 X-2）In Review、與本卡同批核准）；PRD-014（角色前綴路由守衛 BR-25、角色切換入口圓點 BR-15 / `otherRoleHasUnread`）；PRD-017（保母 profile 初始認證狀態、認證不擋切換 BR-15）；PRD-018（新保母 profile 預設隱藏 AC-1.7、對外不揭露封鎖 BR-10）；PRD-012（訂閱等級與 ADMIN 開通）；PRD-003（方案存在、下架、刪除）；PRD-006（評估頁免填顯示 BR-2、AC-1.3，§9.3 X-3 修訂 In Review、與本卡同批核准）；PRD-010（轉介的黑名單過濾，§9.1） |
+| 相依 PRD | PRD-000（註冊時依所選角色建立 profile、Email 正規化、登入）；PRD-005（門禁名單在預約頁的生效規則 BR-6、BR-7、§4.1、AC-1.3~1.5；送單時的問卷免填判斷 §4.3、BR-13，熟客名單（保母登錄）的免填效果由 PRD-005 §4.3、BR-13、BR-20、AC-3.7 定義，該修訂（§9.3 X-2）In Review、與本卡同批核准）；PRD-014（角色前綴路由守衛 BR-25、角色切換入口圓點 BR-15 / `otherRoleHasUnread`）；PRD-017（保母 profile 初始認證狀態、認證不擋切換 BR-15）；PRD-018（新保母 profile 預設隱藏 AC-1.7、對外不揭露封鎖 BR-10）；PRD-012（訂閱等級與 ADMIN 開通）；PRD-003（方案存在、下架、刪除）；PRD-006（評估頁免填顯示 BR-2、AC-1.3，§9.3 X-3 修訂 In Review、與本卡同批核准）；PRD-010（轉介候選改以 `bookability` 過濾、不另需本卡介面，PRD-010 BR-11，2026-12-24 核准，§9.1） |
 | 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1 角色（一帳號雙 profile、同時一個角色、ADMIN 不能切換取得、`ROLE_MISMATCH`、OWNER 用詞）、§1.2 資源歸屬（他人 403、不存在 404）、§2.1 方案矩陣（黑名單 PRO+、白名單 ULTIMATE）、§2.2 方案規則（即時查詢、訂閱逾期 / 停權）、§3.5 事前問卷（CQ-59 依 §9.3 X-1 修訂，In Review、與本卡同批核准）、§3.7 錯誤碼與判斷順序、§6 熟客（定義不擴大，CQ-26）與熟客名單（保母登錄）；`docs/sa/nfr/03-SECURITY.md`（NFR-003）SEC-AUTH-3、SEC-AUTH-4、SEC-AZ-1~5、SEC-INPUT-3、SEC-INPUT-5、CQ-4、CQ-46；`docs/sd/SD-FRONTEND-SPEC.md` §2.3（雙主題）、§2.12（角色前綴路由守衛）、§4（testid）；`docs/sd/SD-NOTIFY.md` NA4（`otherRoleAvailable`）；`docs/sd/SD-GLOBAL-SPEC.md` §2.7（去空白）、§2.9（log 遮蔽） |
 
 > 本卡範圍：(1) 同一帳號在 OWNER / SITTER 間切換，以及切到尚無 profile 的角色時建立 profile；(2) 保母設定預約門禁名單（黑名單 / 白名單）；(3) 保母維護「熟客名單（保母登錄）」，下稱「登錄名單」。
 > 名詞：baseline §6 的「熟客」仍是「與該保母有過 `COMPLETED` 訂單的飼主」（CQ-26，不擴大）；「登錄名單」是保母以 Email 主動登錄的名單，兩者不同。
 > 名單在預約頁與送單時的**效果**（門禁過濾、問卷免填）由 PRD-005 定義；本卡只負責名單的設定、保留、列表，以及提供給 SD-ORDER 的查詢介面。
-> 不在本卡：飼主地址（無需求出處，不做，CQ-10）；飼主資料（顯示名稱）編輯歸 PRD-000；內部信用指標歸 PRD-020；KYC 狀態、停權與可預約判斷歸 PRD-017 / PRD-018 / PRD-005；線上訂閱歸 PRD-012 / SD-BILLING。
+> 不在本卡：飼主地址（無需求出處，不做，CQ-10）；飼主資料（顯示名稱）編輯歸 PRD-000；內部信用指標歸 PRD-029（2026-12-24 自 PRD-020 拆出）；KYC 狀態、停權與可預約判斷歸 PRD-017 / PRD-018 / PRD-005；線上訂閱歸 PRD-012 / SD-BILLING。
 
 ---
 
@@ -241,8 +241,8 @@
 
 | 面向 | 內容 |
 |------|------|
-| 資料 | profile（帳號 × 角色，最多各一筆；table 歸屬見 §9.1）；門禁規則（保母、類型 `BLACK` / `WHITE`、範圍 `GLOBAL` / `PLAN`、方案、正規化 Email、建立時間），由「目標帳號 id」改為「Email」（既有資料遷移依 BR-31）；登錄名單（保母、正規化 Email、建立時間，新實體）；refresh token 的角色（既有）。門禁規則與登錄名單歸 SD-IDENTITY（BR-28）。舊 `NO_QUESTIONNAIRE` 規則遷移成登錄名單（BR-29）。不再定義信用指標欄位（歸 PRD-020） |
-| 介面 | SD-IDENTITY 對外提供：門禁評估（SD-ORDER 既有依賴 `GatekeeperQuery.evaluate`）、登錄名單查詢（新增，BR-24、BR-28）、轉介黑名單過濾（SD-SUPPLY 現依賴 `gatekeeperService.isBlocked`，改以 Email 比對後須保留等價介面，並依 PRD-005 BR-6 判斷等級，§9.1）、`AccountRoleQuery.profileRoles`（取代 `TransitionalAccountRoleQuery`，BR-5） |
+| 資料 | profile（帳號 × 角色，最多各一筆；table 歸屬見 §9.1）；門禁規則（保母、類型 `BLACK` / `WHITE`、範圍 `GLOBAL` / `PLAN`、方案、正規化 Email、建立時間），由「目標帳號 id」改為「Email」（既有資料遷移依 BR-31）；登錄名單（保母、正規化 Email、建立時間，新實體）；refresh token 的角色（既有）。門禁規則與登錄名單歸 SD-IDENTITY（BR-28）。舊 `NO_QUESTIONNAIRE` 規則遷移成登錄名單（BR-29）。不再定義信用指標欄位（歸 PRD-029） |
+| 介面 | SD-IDENTITY 對外提供：門禁評估（SD-ORDER 既有依賴 `GatekeeperQuery.evaluate`）、登錄名單查詢（新增，BR-24、BR-28）、`AccountRoleQuery.profileRoles`（取代 `TransitionalAccountRoleQuery`，BR-5）。轉介候選過濾不需本卡另提供介面：PRD-010 BR-11（2026-12-24 核准）改以 SD-ORDER `SitterBookabilityQuery.evaluate` 的 `bookability = BOOKABLE` 過濾，門禁效果經門禁評估間接套用；現行 `gatekeeperService.isBlocked` 可於 SD-TRUST / SD-IDENTITY 改寫時退役（PRD-010 G-1） |
 | 畫面 | 角色切換入口 `btn-role-toggle`（OWNER / SITTER，全站 `AppHeader` 右上角）；建立確認框 `role-create-prompt*`；切換錯誤 `role-switch-error`；`/sitter/gatekeeper`（SITTER，`sitter-gatekeeper-title`「預約名單」）含門禁區塊與登錄名單區塊 `sitter-gatekeeper-regular` |
 | 通知 | 無。理由：通知被加入者等於揭露封鎖（PRD-018 BR-10）；切換與建立 profile 是本人操作 |
 | 排程 | 無 |
@@ -255,14 +255,14 @@
 |----|------|------|------|
 | PRD-003（Draft） | 第 44 行、AC-4「方案綁定白名單」 | CQ-8 決定方案白名單只在本卡設定；AC-2.3 情境 3 依賴方案刪除操作 | PRD-003 重寫時改為只顯示「此方案有門禁」標記並連到 `/sitter/gatekeeper`；定義方案刪除（軟刪或硬刪），刪除時該方案規則一併刪除（BR-20） |
 | SD-SUPPLY（Approved） | 方案刪除 | 方案歸 SD-SUPPLY、規則歸 SD-IDENTITY，「刪除方案一併刪規則」跨模組 | SD-SUPPLY 刪除方案時呼叫 SD-IDENTITY 清除該方案規則；或由 SD-IDENTITY 列表 / 評估時略過不存在的方案並由清理作業刪除。由 SD-IDENTITY / SD-SUPPLY 擇一 |
-| SD-SUPPLY（Approved） | 第 114 行轉介過濾依賴 `gatekeeperService.isBlocked`（依帳號、不看等級）；同行把白名單寫成「PRO 門禁」 | 門禁改以 Email 比對後，SD-IDENTITY 若不保留等價介面，轉介過濾會失效；等級判斷與 baseline §2.1（白名單 ULTIMATE）不一致 | SD-SUPPLY 改寫時改用 SD-IDENTITY 提供的轉介黑名單過濾介面（§9「介面」），黑名單依 PRD-005 BR-6 只在 PRO / ULTIMATE 生效；「白名單（PRO 門禁）」更正為 ULTIMATE。可與 PRD-010 重寫一起處理 |
+| SD-SUPPLY（Approved） | 第 114 行轉介過濾依賴 `gatekeeperService.isBlocked`（依帳號、不看等級）；同行把白名單寫成「PRO 門禁」 | 門禁改以 Email 比對後，SD-IDENTITY 若不保留等價介面，轉介過濾會失效；等級判斷與 baseline §2.1（白名單 ULTIMATE）不一致 | ~~SD-SUPPLY 改寫時改用 SD-IDENTITY 提供的轉介黑名單過濾介面~~。**2026-12-24 改寫**：PRD-010 核准後轉介候選歸 SD-TRUST，條件改為 `bookability = BOOKABLE`（PRD-010 BR-11），不再需要轉介專用介面；SD-SUPPLY 仍須把「白名單（PRO 門禁）」更正為 ULTIMATE、移除轉介過濾段落（PRD-010 §9.2） |
 | `profiles` 歸屬（00-SD-PLAN §0） | SD-IDENTITY「擁有的 Table」 | BR-2 / BR-4 建立 `profiles` 資料列，SD-NOTIFY 也假設 SD-IDENTITY 提供 profile 查詢，但 `profiles` 未列入 SD-IDENTITY；`profiles.bank_account_info` 為 SD-SUPPLY 使用（NFR-003 SEC-DATA-1） | 待辦：`profiles` 的歸屬（或拆表）由 SD-IDENTITY / SD-SUPPLY 撰寫時決定並更新 00-SD-PLAN |
 | SD-NOTIFY（Approved） | NA4 `otherRoleAvailable`；`TransitionalAccountRoleQuery` | 資料來源應為 SD-IDENTITY `AccountRoleQuery.profileRoles` | SD-IDENTITY 實作 `AccountRoleQuery` 並取代過渡實作 |
 | SD-FRONTEND-SPEC | §4 testid 例外表；§3 第 214 行 | `role-create-prompt*`、`gatekeeper-contact-admin` 不帶角色前綴（`btn-role-toggle` 已登記於 §4 全域元件，不需再登記）；入口位置仍寫「暫在 `/demo`」 | §4 例外表登記 `role-create-prompt*`、`gatekeeper-contact-admin` 兩者；§3 改為入口在 `AppHeader` 右上角（BR-3） |
-| PRD-010（Draft） | 第 42 行「黑名單前置過濾」；BR §5「信任圈是私人白名單」 | 轉介過濾須跟 PRD-005 BR-6 一樣只在 PRO+ 生效（現況 `isBlocked` 不看等級）；被轉介保母設全域白名單時飼主會看到 `UNAVAILABLE`；「白名單」撞名 | 重寫時引用 PRD-005 BR-6 / BR-7；信任圈不再稱「白名單」；比對改用 Email（BR-14） |
+| PRD-010（Draft） | 第 42 行「黑名單前置過濾」；BR §5「信任圈是私人白名單」 | 轉介過濾須跟 PRD-005 BR-6 一樣只在 PRO+ 生效（現況 `isBlocked` 不看等級）；被轉介保母設全域白名單時飼主會看到 `UNAVAILABLE`；「白名單」撞名 | 重寫時引用 PRD-005 BR-6 / BR-7；信任圈不再稱「白名單」；比對改用 Email（BR-14）。**已解除（2026-12-24）**：PRD-010 改寫後 BR-11 以 `bookability` 過濾（黑名單 PRO+、白名單 ULTIMATE 經 PRD-005 §4.1 套用）、§1 不用「白名單」一詞，2026-12-24 核准 |
 | PRD-012（Draft） | 方案表；第 68 行「降級強制下架」 | 與 PRD-005 BR-6 / 本卡 BR-17 衝突（名單保留、方案照常可見） | 重寫時刪除強制下架，引用 PRD-005 BR-6 |
 | PRD-019（Draft） | 相依「PRD-001 角色檔案」 | 保母基本資料屬 PRD-018，不屬本卡 | 改為相依 PRD-018 |
-| PRD-020（Draft） | §E 內部信用指標 | 本卡不再定義信用指標（I5） | 信用指標欄位名、初始值與出處由 PRD-020 定義 |
+| PRD-020（Draft） | §E 內部信用指標 | 本卡不再定義信用指標（I5） | 信用指標欄位名、初始值與出處由 PRD-020 定義。**已解除（2026-12-24）**：信用指標自 PRD-020 拆出為 PRD-029（2026-12-24 核准），由 PRD-029 定義 |
 | PRD-000（Draft） | 第 74、110 行；註冊 Email 規則 | 切到 ADMIN → 403 已由本卡 BR-1 承接；Email 冷卻期後重新註冊沿用名單身分（BR-14）；註冊 Email 沒有長度上限 | PRD-000 補「註冊 Email 上限 254 字元」（與本卡 CQ-15 一致）；若日後新增「更換 Email」，註明會使該帳號脫離所有保母的門禁與登錄名單 |
 | PRD-014（Approved） | BR-25、§9.2 第 335 行 | 本卡已確認：守衛不建立 profile、確認後導向原路由（BR-6）；入口 testid `btn-role-toggle` | 不需改；§9.2 該列可於下次修訂時標「已由 PRD-001 承接」 |
 | TS-001 / TS-005（待辦） | 白名單「先加入未註冊 Email、對方註冊後生效」 | US-4 的核心路徑：本卡 AC-2.2 只驗未註冊 Email 回 201，PRD-005 AC-1.5 用已註冊帳號；若實作在新增時把 Email 解析成帳號 id，現有 AC 都會通過但 US-4 不成立（熟客名單這一半已由 PRD-005 AC-3.7 情境 1 驗，審查第 4 輪 R4-S4） | TS-001 / TS-005 撰寫時，或 PRD-005 下次修訂時，補一個情境：ULTIMATE 保母全域白名單加入未註冊的 `w@example.com`，該 Email 註冊後開啟預約頁看得到方案、送單 201 |
@@ -277,7 +277,7 @@
 | G-3 | 門禁規則存 `target_user_id`；查無 Email 回 404「查無此 Email 帳號」（可列舉帳號） | 存正規化 Email、不查帳號、一律 201（BR-14）；既有 `BLACK` / `WHITE` 資料遷移依 BR-31 |
 | G-4 | 互斥衝突回 400，撞唯一索引回 409；重複新增撞索引 | 409 `GATEKEEPER_RULE_CONFLICT`；重複 200（BR-16） |
 | G-5 | `rule_type` 仍有 `NO_QUESTIONNAIRE`；`GatekeeperSettings.tsx:531` 仍顯示該選項（ULTIMATE 可選，無任何效果） | 移除選項；API 拒絕（BR-12）；舊資料遷移成登錄名單後刪除（BR-29，邊界依 CQ-28） |
-| G-6 | `profiles.trust_score`（SD-001 決策 5） | 不屬本卡，交 PRD-020 / SD-TRUST |
+| G-6 | `profiles.trust_score`（SD-001 決策 5） | 不屬本卡，交 PRD-029 / SD-TRUST（2026-12-24 由 PRD-020 改） |
 | G-7 | 無規則上限；列表無 `effective` | 上限 100（BR-15）；`effective`（BR-17） |
 | G-8 | testid `input-target-email`、`btn-scope-global`、`btn-scope-plan`、`select-plan`、`select-rule-type`、`gatekeeper-rule-row` 不符 SD-FRONTEND-SPEC §4 命名 | 改為 `sitter-gatekeeper-*`（§4.4）；`gatekeeper-contact-admin` 沿用並登記例外（§9.1）。既有 E2E 需同步 |
 | G-9 | 無登錄名單 | 新增（§4.5、§6.3），依 BR-30 發布 |
@@ -338,6 +338,7 @@
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-24 | 核准後回寫（狀態維持 Approved）：表頭相依 PRD-010 說明、引言「內部信用指標歸 PRD-029」；§9「資料」信用指標改歸 PRD-029；§9「介面」刪除「轉介黑名單過濾」一項，改註明轉介以 `bookability` 過濾、`isBlocked` 可退役；§9.1 SD-SUPPLY 第 114 行列、PRD-010 列、PRD-020 列標註已解除 / 改寫；§9.2 G-6 改交 PRD-029。維持 Approved 的理由：本卡 BR、AC、使用者可見行為與門禁規則皆不變；刪除的介面原本只服務 PRD-010 轉介，其需求已由 Approved 的 PRD-010 BR-11 取代，屬跨卡同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-010 §9.2、PRD-029 §9.1 |
 | 2026-12-19 | 狀態改為 Approved（使用者核准，與 baseline X-1、PRD-005 X-2、PRD-006 X-3 同批）。核准後依 §9.3 順序修訂 SD-ORDER / SD-ERD（X-4 / X-5）與 TS-005 / TS-006（X-6 / X-7） | 使用者 2026-12-19「核准 PRD-001、baseline、PRD-005、PRD-006」 |
 | 2026-12-19 | 依審查第 4 輪修訂（狀態維持 Draft）。R4-S1：BR-29、BR-31 寫明驗收由 SD-IDENTITY 遷移整合測試承擔、不列 AC，並列出必測案例。R4-S2：BR-29 補資料保留（門禁改存 Email 早於 BR-30 時，殘留 `NO_QUESTIONNAIRE` 資料列保留目標帳號 id 至 BR-29 執行，或兩者同一次發布，由 SD-IDENTITY 擇一）。R4-S3：BR-29 寫明 `GLOBAL` / `PLAN` 範圍的舊規則都遷移，方案範圍擴大為全方案免填。R4-S4：§9.1 新增 TS-001 / TS-005 待辦列（白名單「先加入、後註冊」情境）。R4-S5：§6.2 表前註明 BR-31 位置與編號沿用。AC 數不變（7 / 8 / 5 = 20）；Open CQ = 0 | 審查第 4 輪（`docs/reviews/PRD-001-role-profile.review.md`） |
 | 2026-12-19 | CQ-29 已決（採建議預設值）：BR-31 (4) 遷移後同範圍同 Email 黑白並存 → 保留黑名單、略過白名單並計入略過筆數；Open CQ = 0。狀態維持 Draft | 使用者 2026-12-19 決定 |
