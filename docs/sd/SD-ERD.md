@@ -13,6 +13,8 @@ erDiagram
     SITTER ||--o{ REGULAR_LIST_ENTRY : "registers"
     USER |o..o{ REGULAR_LIST_ENTRY : "target_email match (no FK)"
     SITTER ||--o{ TRUST_CIRCLE : "trusts"
+    SITTER ||--o{ REFERRAL_LOG : "refers"
+    ORDER |o--o{ REFERRAL_LOG : "declined_order"
     SITTER ||--o| KYC_STANDING : "kyc_status"
     SITTER ||--o{ KYC_RECORD : "submits"
     KYC_STANDING |o--o| KYC_RECORD : "latest_record"
@@ -107,7 +109,7 @@ erDiagram
 
 ### 2.3 SITTER & PROFILE (含審核與彈性資料)
 - **SITTER**（`profiles` `type='SITTER'`；表歸 SD-IDENTITY）
-  - **`internal_trust_score`**: INT (內部信用分，預設 100)
+  - **`internal_trust_score`**（實際欄名 `trust_score`）: INT (內部信用分，預設 100；寫入歸 SD-TRUST，PRD-029，見 §2.4「信用指標」)
   - `bank_account_info`: JSONB (加密存儲)
   - **已移除 / 遷出**（2026-12-10，SD-TRUST / SD-SUPPLY 核准）：`kyc_status`（舊值含 `PENDING`）遷入 `kyc_standings.kyc_status`（§2.7），`profiles.kyc_status` 與 `profiles.is_open`（接單開關，PRD-017 BR-22 / PRD-018 BR-18 移除）由 SD-TRUST 收縮遷移 `V20261212_40`（原 `V20261207_30`，2026-12-12 依 SD-NOTIFY CQ-4 改號）刪除；舊 JSONB `tags` / `service_areas` 敘述作廢，改為 `sitter_profile_tags` / `sitter_profile_service_areas`（§2.8）。
   - **過渡欄位（待 SD-SUPPLY 收縮遷移 `V20261212_30`（原 `V20261207_21`，2026-12-12 依 SD-NOTIFY CQ-4 改號）刪除）**：`profiles.display_name`、`profiles.bio`、`profiles.avatar_url`、`profiles.is_visible` 與舊表 `sitter_tags`、`sitter_service_areas`；擴張遷移 `V20261207_20` 起新程式只讀寫 §2.8 新表。`profiles.version` 去留由 SD-IDENTITY 決定。
@@ -128,8 +130,10 @@ erDiagram
   - 不屬「熟客」：熟客仍是與該保母有過 `COMPLETED` 訂單的飼主（baseline §6），兩者無關聯
   - 讀取：SD-ORDER 只經 `RegularListQuery.isListed(sitterId, ownerUserId)`（SD-ORDER §2.4.2）判斷送單免填，不直接讀表
   - 資料來源：保母自行新增；以及舊 `gatekeeper_rules.rule_type = 'NO_QUESTIONNAIRE'` 列經 PRD-001 BR-29 遷移（與熟客名單 API 同一次發布，BR-30）
-- **TRUST_CIRCLE**: `sitter_a_id`, `sitter_b_id`, `status` (PENDING, ACCEPTED).
-- **FAVORITE_SITTER**: `owner_id`, `sitter_id` (複合 PK).
+- **TRUST_CIRCLE**（`trust_relationships`，既有 `V20260719_05`；**2026-12-24 起歸 SD-TRUST**，PRD-010）：現況 `requester_id` / `target_id`（皆 FK users、NOT NULL）、`status`（`PENDING` / `ACCEPTED`）、`(requester_id, target_id)` 唯一、基底欄 `version` / `is_deleted` 等（舊文件的 `sitter_a_id` / `sitter_b_id` 為錯誤名稱）。PRD-010 目標（DDL 待 SD-TRUST 下一輪，SD-TRUST §2.6 P10-1）：正規化 `target_email`、受邀帳號可空（不可投遞）、五狀態 `PENDING` / `ACCEPTED` / `DECLINED` / `WITHDRAWN` / `REMOVED`、同一對保母不分方向至多一筆可投遞的 `PENDING` / `ACCEPTED`
+- **REFERRAL_LOG**（`referral_logs`，既有 `V20260719_05`；**2026-12-24 起歸 SD-TRUST**，PRD-010）：現況 `referring_sitter_id`、`order_id`（FK orders，可空）、`owner_id`、`recommended_sitter_id`、`message`，每位被推薦保母一列。PRD-010 目標（DDL 待 SD-TRUST 下一輪，SD-TRUST §2.6 P10-4）：每訂單一筆轉介（BR-12）+ 被推薦保母明細，飼主取自訂單；SD-ORDER CQ-3 清空交易資料時一併清空
+- **FAVORITE_SITTER**（`favorite_sitters`，既有 `V20260719_03`；**2026-12-24 起歸 SD-SUPPLY**，PRD-019 保母清單；PRD 舊稱 `client_favorite_sitters`）：現況 `id` PK、`owner_id` / `sitter_id`（FK users）、`uk_favorite_owner_sitter (owner_id, sitter_id)` 唯一、基底欄含 `is_deleted`（舊文件「複合 PK」有誤）。PRD-019 目標（DDL 待 SD-SUPPLY 下一輪，SD-SUPPLY §2.6 F-3）：每位飼主上限 50、移除為刪除語意；飼主註銷時同交易硬刪除其列（SD-SUPPLY CQ-10，使用者決定 2026-12-24）
+- **信用指標**（PRD-029，**歸 SD-TRUST**）：`profiles.trust_score`（§2.3 `internal_trust_score` 即此欄，實際欄名 `trust_score`，INT 預設 100；目標加下限 0 約束）與新的信用指標稽核表（append-only，表名待 SD-TRUST 下一輪，SD-TRUST §2.6 P29-3）
 - **PET_EDIT_LOG**: `pet_id`, `editor_id`, `diff_summary` (JSONB).
 
 ### 2.5 照護記事與媒體庫 (PRD-021, SD-021)
@@ -200,6 +204,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 歸屬同步（本文件無狀態欄，為各 SD 的彙整）：§2.4 `TRUST_CIRCLE`（`trust_relationships`）、新增 `REFERRAL_LOG`（`referral_logs`）歸 SD-TRUST（PRD-010），`FAVORITE_SITTER`（`favorite_sitters`）歸 SD-SUPPLY（PRD-019），更正現況欄位名稱（`sitter_a_id` / `sitter_b_id`、「複合 PK」為錯誤），並登記 PRD 目標與待設計出處；新增「信用指標」項，§2.3 `trust_score` 註明歸 SD-TRUST（PRD-029）；§1 關聯圖加 `REFERRAL_LOG`。無新表、無遷移 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；使用者決定 2026-12-24 |
 | 2026-12-20 | 核准後修訂（本文件無狀態欄，為各 SD 的彙整、隨各 SD 核准，不單獨核准；本次修改已隨 SD-ORDER 核准（使用者 2026-12-20），規則為使用者 2026-12-20 決定）：§1 關聯圖加 `REGULAR_LIST_ENTRY` 與兩條以 Email 比對（無 FK）的關係；§2.2 `questionnaire_exempt_reason` 加 `SITTER_LISTED` 與優先序；§2.4 `GATEKEEPER_RULE` 改以正規化 Email `target_email` 識別、`rule_type` 更正為 `BLACK` / `WHITE`（原誤寫 `target_client_id`、`WHITELIST` / `BLACKLIST`），`NO_QUESTIONNAIRE` 由 BR-29 遷移；新增熟客名單（保母登錄）實體草案（歸 SD-IDENTITY，最終欄位由 SD-IDENTITY 定） | PRD-001 §9.3 X-5（BR-14、BR-28、BR-29、BR-31）；PRD-001 / PRD-005 / PRD-006 與 baseline 2026-12-19 同批核准 |
 | 2026-12-15 | §2.9 移除 Draft 註記（SD-NOTIFY 已於 2026-12-12 核准） | SD-NOTIFY §13.9 |
 | 2026-12-12 | §2.3 SD-TRUST / SD-SUPPLY contract 版號改為 `V20261212_40` / `V20261212_30`（依 SD-NOTIFY CQ-4，使用者 2026-12-12 決定）；依 SD-NOTIFY（Draft）同步：§1 關聯圖加 `NOTIFICATION`、`NOTIFICATION_TEMPLATE`、`NOTIFICATION_PREFERENCE`；新增 §2.9（`notifications` 新欄 `subject_user_id`、搶單租約、`SKIPPED_ACCOUNT_CLOSED`；新表 `notification_templates`；偏好只剩 Email）。SD-NOTIFY 核准前為草案 | SD-NOTIFY 撰寫（PRD-014 Approved 2026-12-12） |

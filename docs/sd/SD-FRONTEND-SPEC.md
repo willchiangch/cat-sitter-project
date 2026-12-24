@@ -183,7 +183,7 @@ AppShell 內容區只有 390 − 48 = 342px，`<main>` 自己 `overflow:auto`。
 |------|------|
 | 登入後預設頁 | 登入成功（含 WebAuthn）後，有合法 `redirect`（§2.5 `getSafeRedirectTarget`）時導向該目標；否則依 §2.1 解出的角色：**ADMIN → `/admin/tasks`**（PRD-020 §4.1、BR-3、CQ-14）；OWNER / SITTER 維持現況 `/` → `/demo`（底部導覽其餘項目定義後再改，§3 `BottomNav`） |
 | `/` 對已登入 ADMIN | `Navigate` `replace` 至 `/admin/tasks`（不經 `/demo`） |
-| `/admin/*` 導覽 | ADMIN 角色才渲染（SD-ORDER §9.1 `admin-nav-*`）；ADMIN 不渲染 `BottomNav`（§3 既有規則）。非 ADMIN 直接開 `/admin/*` 的行為待使用者決定（SD-ORDER §12 CQ-53，建議沿用 `RequireRole` 導回） |
+| `/admin/*` 導覽 | ADMIN 角色才渲染（SD-ORDER §9.1 `admin-nav-*`）；ADMIN 不渲染 `BottomNav`（§3 既有規則）。OWNER / SITTER 直接開任一 `/admin/*` 一律由 `RequireRole` 導回該角色首頁（現況 `/demo`），無「無權限」頁（SD-ORDER §12 CQ-53，使用者決定 2026-12-24） |
 | §2.12 角色前綴守衛 | 新增的 `/owner/sitters`、`/owner/referrals/:referralId` 屬 `/owner/*`，自動套用守衛（雙角色帳號以 SITTER 開啟時先出現切換提示）；`/admin/*` 不判定（目前角色 ADMIN 放行） |
 
 新增 / 變更路由（頁面規格以「規格出處」SD 為準；標「待設計」者該 SD 尚未完成細部設計，路由與轉址先在此登記）：
@@ -372,7 +372,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
-| 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄，請使用者確認） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
+| 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更；同日決定非 ADMIN 直接開 `/admin/*` 一律 `RequireRole` 導回角色首頁（SD-ORDER CQ-53），§2.13 同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
 | 2026-12-18 | §4 敏感標頭遮蔽限縮格式：只遮 call log 標頭行（`- Name: value`）與 JSON 標頭鍵，不再遮一般文字的 `Name:` / `Name=`；`check-e2e-redact.mjs` 補業務文字反例。測試工具實作細節，狀態維持 Approved | `.e2e-runs/20261217-round2/acceptance.md` O5 |
 | 2026-12-17 | §4 證據規範補「錯誤訊息與證據的敏感標頭遮蔽」（`e2e/support/redact.ts`、`check-e2e-redact.mjs`）。測試工具實作細節，狀態維持 Approved | e2e-cycle 20261217 安全警示：NF-21 call log 洩漏 `X-Internal-Secret` |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.2 F-1 ~ F-5：§2.5 新增「API 回應決定的導頁須再以 `matchRoutes` 比對已知路由」與 `routes.tsx` 抽常數 `appRouteElements` + `createRoutesFromElements`（F-5）；新增 §2.12 角色前綴路由守衛（`RoleRouteGuard` + `roleRouteGuardLogic`，掛在 `RequireAuth` > `App` 下、所有 `RequireRole` 之外，只判定 `/owner/*`、`/sitter/*`；NA4 `retry: false`）（F-2）；§3 目錄新增 `components/auth`、`components/notifications`、通知與偏好頁、`routes.tsx`，註明 `AppHeader` 鈴鐺移除（F-4）；§3 BottomNav 由待辦改為現況表：依 SD-NOTIFY CQ-6 只放「通知」一項，其餘 4 項待定，偏好 / 帳號設定 / 角色切換入口暫放 `/demo`（F-1）；§4 登記不加角色前綴的 testid 例外（F-3） | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |

@@ -130,7 +130,7 @@
 | F-4 | 50 位上限的併發：手動加入與送單自動加入同時發生時不得超過 50（跨請求序列化，例：以 `owner_id` 為鍵的 `pg_advisory_xact_lock`，命名空間登記於 `AdvisoryLockKeys`） | PRD-019 BR-1、BR-3；GLOBAL §2.3 |
 | F-5 | 已註銷保母判定與顯示：列表以 SD-IDENTITY `SitterAccountQuery`（批次版待提）判定，該筆不回名稱與頭像網址 | PRD-019 BR-10 |
 | F-6 | 前端：`/owner/sitters` 路由、狀態（載入 / 空 / 錯誤）、`owner-sitters-*` testid、預約頁 ♥（`SELF` 與 SITTER 模式不顯示、匿名導登入）；刪除 `FavoriteSitters.tsx` 的 `favorite-search-*` | PRD-019 BR-8、BR-12、BR-13、BR-16、§9 |
-| F-7 | 註銷連帶：保母註銷不刪清單項（BR-10）；飼主註銷時的處理見 §12 CQ-10（建議硬刪除），隨 SD-IDENTITY 註銷流程一併設計 | PRD-019 BR-10；本 SD CQ-6 同一掛勾點 |
+| F-7 | 註銷連帶：保母註銷不刪清單項（BR-10）；飼主註銷時與註銷同一交易硬刪除其全部 `favorite_sitters` 列（§12 CQ-10 已決），介面隨 SD-IDENTITY 註銷流程一併設計 | PRD-019 BR-10；本 SD CQ-6 同一掛勾點 |
 
 ## 3. 狀態機
 
@@ -900,12 +900,13 @@ Response 200：`{ "audits": [ { "action", "operatorUserId", "keywordId", "keywor
 | CQ-7 | 轉介候選 `available` 條件（PRD-010 Draft）：停權 / 鎖定 / 隱藏者應「標註不可用」或「從清單隱藏」？信任圈人數上限？ | 本版：列出但 `available=false`（§2.5 四條件）；不設上限。PRD-010 核准後由其 SD 取代 | 已決（PRD-010 2026-12-24 Approved 取代：BR-11 不符者不列、不標原因；BR-7 上限 50；歸 SD-TRUST，§2.5） |
 | CQ-8 | 敏感詞正規化是否也移除組合用字元（Mn） | 移除；PRD-018 BR-13 已核准後小修（R-12 已完成） | 已決（使用者 2026-12-07） |
 | CQ-9 | 頭像前端重編碼輸出格式 | 一律 JPEG 品質 0.9、長邊 1024 px、透明區白底；SD-FRONTEND-SPEC §2.7 修訂（R-5） | 已決（使用者 2026-12-07） |
-| CQ-10 | （2026-12-24，PRD-019）飼主帳號註銷時，其保母清單項目怎麼處理？PRD-019 只定保母註銷（BR-10） | 與註銷同交易硬刪除該飼主的全部清單項（清單只對本人可見、註銷後無人能讀）；掛在 SD-IDENTITY 註銷流程呼叫本 SD 的同一掛勾點（CQ-6） | Open（建議採預設值；§2.6 F-7） |
+| CQ-10 | （2026-12-24，PRD-019）飼主帳號註銷時，其保母清單項目怎麼處理？PRD-019 只定保母註銷（BR-10） | 與註銷同一交易硬刪除該飼主的全部 `favorite_sitters` 列；掛在 SD-IDENTITY 註銷流程呼叫本 SD 的同一掛勾點（CQ-6） | 已決（使用者決定 2026-12-24）→ §2.6 F-7 |
 
 ## 13. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 使用者決定（狀態維持 In Review）：CQ-10 已決（飼主註銷同交易硬刪除其 `favorite_sitters` 列），§2.6 F-7 同步 | 使用者決定 2026-12-24 |
 | 2026-12-24 | 狀態 Approved → In Review（範圍與歸屬變更）：表頭涵蓋 PRD 加 PRD-019（只登記範圍）、擁有的 Table 列入 `favorite_sitters`（實際表名，PRD 舊稱 `client_favorite_sitters`）；§2.2 保母清單改歸本 SD 正式範圍、卡片狀態改 `SitterBookabilityQuery` + DN-1，轉介候選移交 SD-TRUST（PRD-010 BR-11），ADMIN 導覽改歸 SD-ORDER；§2.3 / §2.4.2 註記 `findVisibleIds` 與 `SitterStandingQuery` 的轉介用途移交；§2.5 改為過渡紀錄並更正「白名單（PRO 門禁）」為 ULTIMATE（baseline §2.1、PRD-005 BR-7）；新增 §2.6 保母清單範圍與待設計 F-1~F-7；§8.4 `FavoriteSitterService` / `ReferralService` 列、RR-2、CQ-7（已決，由 PRD-010 取代）、R-11 更新；新增 CQ-10（飼主註銷時清單處理） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1；PRD-019 §9.2、PRD-010 §9.2） |
 | 2026-12-19 | 第二次發布（狀態維持 Approved）：contract `V20261212_30__supply_public_profile_contract.sql` 由 `db/pending/*.sql.next` 移入 `db/migration`，與 SD-NOTIFY `_20`、SD-TRUST `_40` 同批；`SupplyMigrationIntegrationTest` 改讀 `db/migration` 路徑 | 第二次發布 |
 | 2026-12-15 | 核准後修訂（狀態維持 Approved）：§7 登記收款帳號通知待辦（PRD-025 增補時採用 SD-NOTIFY 範本 `PAYOUT_ACCOUNT_SET` / `PAYOUT_ACCOUNT_CHANGED`、`ACCOUNT_AUTH`、`mandatory`、`subjectUserId = null`、`/sitter/payment-settings`、只傳遮蔽字串） | SD-NOTIFY §13.6 S-1 同批文件回寫（實作審查 #2） |

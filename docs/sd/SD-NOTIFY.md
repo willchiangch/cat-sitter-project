@@ -51,14 +51,14 @@
 
 | PRD | AC | API / 畫面 | Table / 欄位 | 鎖 / 交易 | 測試 |
 |-----|----|-----------|-------------|----------|------|
-| PRD-014 | AC-3.1 查詢與預設值 | NA7；`/preferences` | 無列 = 預設開啟 | 唯讀 | `NotificationPreferenceIntegrationTest`（只回 2 類、`ACCOUNT_AUTH.editable=false`）；TS-014（開關停用、「帳號與安全通知無法關閉」、無站內開關） |
+| PRD-014 | AC-3.1 查詢與預設值 | NA7；`/preferences` | 無列 = 預設開啟 | 唯讀 | `NotificationPreferenceIntegrationTest`（只回 3 類且順序 `ORDER_AFFAIR` → `REFERRAL` → `ACCOUNT_AUTH`、`ACCOUNT_AUTH.editable=false`）；TS-014（「信任圈與轉介」可切換與說明文字、帳號與安全開關停用、「帳號與安全通知無法關閉」、無站內開關） |
 | PRD-014 | AC-3.2 關閉與重新開啟 | NA8 → O1 → `enqueue()` | `notification_preferences.enable_email` | NA8 單句 upsert | `NotificationPreferenceIntegrationTest`（關 → `SKIPPED_PREFERENCE`；開 → `PENDING`）；TS-014 |
 | PRD-014 | AC-3.3 不可關閉的拒絕 | NA8；SD-TRUST K5 → `enqueue()` | 不變 | NA8 驗證先於寫入 | `NotificationPreferenceIntegrationTest`（`ACCOUNT_AUTH` 關 → 400、`enableInApp=false` → 400，資料不變；KYC 核准 → `PENDING`） |
 | PRD-014 | AC-3.4 不可關閉事件說明 | `/preferences` 說明文字；SD-ORDER E15（P3）→ `enqueue()` | `mandatory=true` | — | `NotificationEnqueueIntegrationTest`（偏好關閉 + 憑證駁回 → `PENDING`）；TS-014（文案） |
 | PRD-014 | AC-3.5 偏好生效時點 | NA8、NC1 | 已存在列的 `email_status` 不重算 | NC1 不讀偏好 | `NotificationEmailDispatchIntegrationTest`（先 `PENDING` 後關偏好 → `SENT`；之後新通知 `SKIPPED_PREFERENCE`） |
 | PRD-014 | AC-3.6 帳號層級 | NA8（SITTER token）→ NA7（OWNER token）；O2 → `enqueue()` | 偏好以 `user_id` 為鍵，無角色欄 | — | `NotificationPreferenceIntegrationTest`；TS-014 |
-| PRD-014 | AC-3.7 輸入驗證與身分 | NA7、NA8（及 NA1 / NA4 / NA5 / NA6 的 401） | 不變 | — | `NotificationPreferenceIntegrationTest`（`FOO`、`SUBSCRIPTION_MAINTENANCE`、缺欄 → 400；同值重送 200）；`NotificationSecurityIntegrationTest`（無 token → 401、ADMIN → 403 `ROLE_MISMATCH`） |
-| PRD-014 | AC-3.8 既有偏好資料轉換 | Flyway `V20261212_10`（P1–P3）、`db/pending/V20261212_20__notify_contract.sql.next`（再執行） | `notification_preferences` | 遷移交易 | `NotificationMigrationIntegrationTest`（Testcontainers：遷移到 `V20261207_20` → 插入 P、Q 舊資料 → Flyway 跑到 `V20261212_10` → 以 `ScriptUtils` 執行 pending contract（比照 `SupplyMigrationIntegrationTest`，審查 I6）→ 斷言值；P 收 N-01 → 站內 1 則、`SKIPPED_PREFERENCE`） |
+| PRD-014 | AC-3.7 輸入驗證與身分 | NA7、NA8（及 NA1 / NA4 / NA5 / NA6 的 401） | 不變 | — | `NotificationPreferenceIntegrationTest`（`FOO`、`SUBSCRIPTION_MAINTENANCE`、缺欄 → 400；同值重送 200；`REFERRAL` 關閉 → 200，之後 `TRUST_CIRCLE_INVITED` 站內 1 則、`SKIPPED_PREFERENCE`）；`NotificationSecurityIntegrationTest`（無 token → 401、ADMIN → 403 `ROLE_MISMATCH`） |
+| PRD-014 | AC-3.8 既有偏好資料轉換 | Flyway `V20261212_10`（P1–P3）、`db/pending/V20261212_20__notify_contract.sql.next`（再執行） | `notification_preferences` | 遷移交易 | `NotificationMigrationIntegrationTest`（Testcontainers：遷移到 `V20261207_20` → 插入 P、Q 舊資料 → Flyway 跑到 `V20261212_10` → 以 `ScriptUtils` 執行 pending contract（比照 `SupplyMigrationIntegrationTest`，審查 I6）→ 斷言值；P 收 N-01 → 站內 1 則、`SKIPPED_PREFERENCE`）。（2026-12-24）PRD-014 AC-3.8 改為 P 的 `REFERRAL` Email 仍為關閉（CQ-28），但 P2 已在正式站執行且不得修改，本測試對 `REFERRAL` 維持遷移實際行為（重設為開啟），落差見 §13.10 N-3、§12 CQ-17 |
 
 ### 1.4 業務規則、例外、投遞轉移的落點
 
@@ -81,7 +81,7 @@
 | BR-15 | NA4 回實數；前端 `NotificationBadge`（§9.3） |
 | BR-16 | NA1 / NA2 分頁（預設 20、上限 100）；NA1 平台區塊只在 `page=0`；NC2（§4.5） |
 | BR-17 | 前端點擊流程（§9.2：`getSafeRedirectTarget` 後再比對已知路由，審查 I4）；`enqueue` 另以 §2.4.1 字元白名單拒絕非站內路徑（縱深防禦） |
-| BR-18 | NA7 只回 2 類；NA8 拒絕隱藏類別與 `ACCOUNT_AUTH` 關閉；DB `ck_pref_account_auth_locked` |
+| BR-18 | NA7 只回 3 類（`ORDER_AFFAIR`、`REFERRAL`、`ACCOUNT_AUTH`；2026-12-24 加入 `REFERRAL`）；NA8 拒絕隱藏類別與 `ACCOUNT_AUTH` 關閉；DB `ck_pref_account_auth_locked` |
 | BR-19 | NA1–NA8 `@PreAuthorize("hasAnyRole('OWNER','SITTER')")` |
 | BR-20 | 不掛 `@RequirePlan`、不讀訂閱狀態 |
 | BR-21 | DB `TIMESTAMPTZ`；範本參數的時間 / 金額由 `NotificationParams` 格式化（§2.4.1、§7.2）；前端 `formatDateTime` |
@@ -660,12 +660,14 @@ erDiagram
 {
   "items": [
     { "category": "ORDER_AFFAIR", "enableEmail": true, "editable": true },
+    { "category": "REFERRAL", "enableEmail": true, "editable": true },
     { "category": "ACCOUNT_AUTH", "enableEmail": true, "editable": false }
   ]
 }
 ```
 
-- 只回這兩類、固定此順序（BR-18、PRD CQ-13）；無列 → `enableEmail = true`；`ACCOUNT_AUTH` 恆為 `true` / `editable = false`（不讀列）。
+- 只回這三類、固定此順序 `ORDER_AFFAIR` → `REFERRAL` → `ACCOUNT_AUTH`（BR-18、PRD CQ-13、CQ-27；2026-12-24 加入 `REFERRAL`）；無列 → `enableEmail = true`；`ACCOUNT_AUTH` 恆為 `true` / `editable = false`（不讀列）。`ORDER_AFFAIR`、`REFERRAL` 兩類以同一次 `WHERE user_id = ? AND category IN (…)` 查詢讀取。
+- 相容前一版前端（先後端再前端）：舊偏好頁依 `category` 渲染已知類別，多出的 `REFERRAL` 項目不影響既有兩個開關（前端未知類別一律不渲染）。
 - 不回站內欄位（BR-2）。
 
 #### NA8 `PUT /api/notifications/preferences`
@@ -674,7 +676,7 @@ erDiagram
 
 | 欄位 | 型別 | 必填 | 規則 |
 |------|------|------|------|
-| `category` | string | 是 | 只接受 `ORDER_AFFAIR`；`ACCOUNT_AUTH` 只接受 `enableEmail = true`（no-op）；`SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` / `REFERRAL` 與未知值 → 400 `field=category` |
+| `category` | string | 是 | 接受 `ORDER_AFFAIR`、`REFERRAL`（2026-12-24 起，PRD-014 BR-18）；`ACCOUNT_AUTH` 只接受 `enableEmail = true`（no-op）；`SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` 與未知值 → 400 `field=category` |
 | `enableEmail` | boolean | 是 | 缺漏或非布林 → 400 `field=enableEmail`；`ACCOUNT_AUTH` 帶 `false` → 400 `field=enableEmail` |
 | `enableInApp` | boolean | 否 | 舊前端相容欄位；出現且為 `false` → 400 `field=enableInApp`（BR-2、AC-3.3）；`true` 或缺漏 → 忽略 |
 
@@ -778,7 +780,7 @@ erDiagram
 | N-42 | 未定（建議 `SUBSCRIPTION_LOCKED_OWNER`） | ORDER_AFFAIR | | 該保母 | PRD-012 / SD-BILLING 未核准；不建範本，核准後由 SD-BILLING 以新遷移加入 |
 | N-43 | — | （預計 SUBSCRIPTION_MAINTENANCE） | | — | PRD-012 未核准；不實作 |
 | （無編號，待 PRD-012 核准） | ADMIN 人工設定訂閱等級 / 到期日的保母通知（PRD-012 主流程 D.6；代碼由 SD-BILLING 定） | ACCOUNT_AUTH | ✓ | — | PRD-012 仍 Draft：不建範本、不實作；PRD-012 核准且 PRD-014 §4.4、baseline §3.6 回寫後，由 SD-BILLING 以新遷移加入（§13.10 N-4） |
-| N-44 | `REFERRAL_RECOMMENDED`（OWNER）**正式**（PRD-010 BR-13，2026-12-24）；`REFERRAL_RECEIVED`（SITTER）**停用**（PRD-010 BR-14） | REFERRAL | | 推薦人保母（原保母） | SD-TRUST（PRD-010 併入後接手 `ReferralService`）。一次轉介只發 1 則給訂單 owner（不論選幾位），列出全部被推薦保母，`linkPath = /owner/referrals/{referralId}`；範本參數改寫與 Email 逐位連結、`REFERRAL_RECEIVED` 停發與範本列刪除順序皆**待設計（/sd 下一輪）**，§13.10 N-1、N-2。現況程式（M-4：每位被推薦保母 1 則、`link = /booking/{id}`，並發 `REFERRAL_RECEIVED`）在 SD-TRUST 改寫前維持 |
+| N-44 | `REFERRAL_RECOMMENDED`（OWNER）**正式**（PRD-010 BR-13，2026-12-24）；`REFERRAL_RECEIVED`（SITTER）**停用**（PRD-010 BR-14） | REFERRAL | | 推薦人保母（原保母） | SD-TRUST（PRD-010 併入後接手 `ReferralService`）。一次轉介只發 1 則給訂單 owner（不論選幾位），列出全部被推薦保母，`linkPath = /owner/referrals/{referralId}`；Email 沿用一個連結版型、內文純文字列名稱（§13.10 N-1 已決）；範本參數清單化、`REFERRAL_RECEIVED` 停發與範本列刪除順序隨 SD-TRUST 下一輪設計，§13.10 N-1、N-2。現況程式（M-4：每位被推薦保母 1 則、`link = /booking/{id}`，並發 `REFERRAL_RECEIVED`）在 SD-TRUST 改寫前維持 |
 | N-45 | — | — | | — | PRD-011 跳過；不實作 |
 | N-46 | `MEDIA_EXPIRY_WARNING`（OWNER）**過渡** | SERVICE_RECORD | | 另一方（保母） | 舊 `NotificationListener` 改由 `MediaExpiryWarningBatchProcessor` 交易內 `enqueue`（CQ-5） |
 | N-47 | `ORDER_MEDIATED`（雙方）**正式**（PRD-020 BR-13，2026-12-24） | ORDER_AFFAIR | | 另一方 | SD-ORDER E29；文案「平台已完成此訂單的調解，結果：{已結案 / 已取消}」，參數 `outcomeLabel`（SD-ORDER §7.2）；範本以 `V20261224_10` 更新（§5.4） |
@@ -967,7 +969,7 @@ erDiagram
 |------|------|-----|--------------------------------|------------|
 | `/sitter/notifications`、`/owner/notifications`（第一層） | 該前綴角色（`RequireRole` + 全域守衛 §9.4） | NA1、NA4、NA6 | 載入：骨架 `notification-groups-loading`；空（無平台、無群組）：「目前沒有通知」`notification-groups-empty`；錯誤：「載入失敗，請稍後再試」+ 重試 `notification-groups-error`、`notification-groups-btn-retry`；403 `ROLE_MISMATCH`（理論上不發生）：「請切換至{角色}身分」；「全部已讀」失敗：`notification-groups-read-all-error` | 頁面容器 `notification-groups-page`、`notification-group-platform`、`notification-group-{subjectUserId}`、`notification-group-{key}-name`、`notification-group-{key}-unread`、`notification-group-{key}-latest-title`、`notification-group-{key}-latest-time`、`notification-groups-btn-read-all`、`notification-groups-btn-prev`、`notification-groups-btn-next`（`{key}` = `platform` 或 subjectUserId） |
 | `/sitter/notifications/:subjectKey`、`/owner/notifications/:subjectKey`（第二層；`subjectKey` = UUID 或 `platform`） | 同上 | NA2 / NA3、NA5 | 載入：`notification-detail-loading`；空：「此對象目前沒有通知」`notification-detail-empty`；錯誤：同上 `notification-detail-error` + 重試 `notification-detail-btn-retry`；點單則 NA5 失敗：`notification-detail-action-error`（404 →「此通知已不存在」並重抓列表；403 `ROLE_MISMATCH` →「請切換至{角色}身分」；其他 →「操作失敗，請稍後再試」）；`subjectKey` 非 UUID 且非 `platform` → 直接導回第一層 | 頁面容器 `notification-detail-page`、`notification-detail-btn-back`、`notification-detail-title`、`notification-item-{id}`、`notification-item-{id}-title`、`notification-item-{id}-content`、`notification-item-{id}-time`、`notification-item-{id}-unread-dot`、`notification-detail-btn-prev`、`notification-detail-btn-next` |
-| `/preferences`（沿用路徑；入口暫放 `/demo` 的 `btn-go-preferences`，「我的」頁待 SD-FRONTEND-SPEC §3 BottomNav 定義後移入） | OWNER / SITTER（ADMIN → `RequireRole` 導回） | NA7、NA8 | 載入：`preferences-loading`；錯誤：`preferences-error` + 重試 `preferences-btn-retry`；送出失敗：開關回復原值並顯示 `preferences-save-error`「設定未儲存，請稍後再試」 | 頁面容器 `preferences-page`、`preferences-toggle-order-affair-email`、`preferences-toggle-account-auth-email`（`disabled`）、`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」、`preferences-order-affair-mandatory-note`「關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email」（AC-3.4 字面） |
+| `/preferences`（沿用路徑；入口暫放 `/demo` 的 `btn-go-preferences`，「我的」頁待 SD-FRONTEND-SPEC §3 BottomNav 定義後移入） | OWNER / SITTER（ADMIN → `RequireRole` 導回） | NA7、NA8 | 載入：`preferences-loading`；錯誤：`preferences-error` + 重試 `preferences-btn-retry`；送出失敗：開關回復原值並顯示 `preferences-save-error`「設定未儲存，請稍後再試」 | 頁面容器 `preferences-page`、`preferences-toggle-order-affair-email`、`preferences-toggle-referral-email`（「信任圈與轉介」，2026-12-24）與其下說明 `preferences-referral-note`「保母夥伴邀請、婉拒後的轉介推薦」（PRD-014 CQ-27）、`preferences-toggle-account-auth-email`（`disabled`）、`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」、`preferences-order-affair-mandatory-note`「關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email」（AC-3.4 字面） |
 | `/notifications`（舊路由） | 任一登入角色 | — | 導向 `/{目前角色}/notifications`；ADMIN → `/demo` | — |
 | 全站 | — | NA4 | 底部導覽「通知」徽章；角色切換入口圓點；守衛切換失敗訊息（§9.4） | `nav-bottom-notifications`、`nav-bottom-notifications-badge`、`btn-role-toggle-unread-dot`、`role-switch-error` |
 | `/demo`（暫代「我的」的入口，2026-12-15 使用者決定） | OWNER / SITTER（帳號設定含 ADMIN） | — | — | `btn-go-notifications`（依角色連 `/sitter/notifications` 或 `/owner/notifications`）、`btn-go-preferences`（→ `/preferences`，OWNER / SITTER）、`btn-go-account-settings`（→ `/account-settings`，所有角色） |
@@ -1125,6 +1127,7 @@ erDiagram
 | CQ-14 | （審查第 1 輪 Q3 / I5）AC-2.8 情境 3 的 E2E 會在正式站呼叫 NC2，刪除全部滿 90 天通知 | NC2 加可選 `?recipientUserId=`（限測試帳號，不符 404），E2E 一律帶參數 | 已決（使用者 2026-12-12 決定：採建議預設值）→ §4.5、§6.5、§10.3 |
 | CQ-15 | （審查第 1 輪 Q4，§8.4 N-D3）正式站 NC2 何時恢復 | 維持 PAUSED 到正式上線前 | 已決（使用者 2026-12-12 決定：採建議預設值）→ §8.3、§8.4 N-D3 |
 | CQ-16 | （審查第 2 輪 Q5 / R2-I1）Resend 回 409 時，依 PRD-014 D5 / BR-5、baseline CQ-52 直接判失敗，還是當作暫時錯誤重試（後者需先修訂上游） | 依 PRD 直接判失敗（attempts + 1、`email_last_error = HTTP 409`、記 WARN），PRD-014 與 baseline 都不改 | 已決（使用者 2026-12-12 決定）→ §4.3、§7.4、§11 決策 2 |
+| CQ-17 | （2026-12-24）PRD-014 CQ-28 / BR-26 / AC-3.8 要求保留舊 `REFERRAL` Email 值，但 §5.1.2 P2 已在正式站執行（2026-12-19 contract 再執行一次），舊值已被重設為開啟、無從還原；已上線遷移不可修改 | 不補救：產品未上線，正式站只有測試帳號；全新 DB 依 P2 現行行為；PRD-014 AC-3.8 的 `REFERRAL` 斷言請主流程評估改為「已上線環境不適用」或改測新偏好不被重設。替代：另寫遷移把所有 `REFERRAL` 列改回關閉（會誤關使用者後來開啟的值，不建議） | Open（需使用者確認） |
 
 ## 13. 需同步修訂的文件（本 SD 核准時一併處理）
 
@@ -1232,15 +1235,16 @@ erDiagram
 | # | 內容 | 狀態 | 依據 |
 |---|------|------|------|
 | N-0 | `ORDER_MEDIATED` 範本改 PRD-020 BR-13 字面、`TRUST_CIRCLE_INVITED` 改 `ACTIVE`（§5.4 `V20261224_10`）；SD-ORDER M35 同一次發布 | 本次設計完成 | PRD-020 §9.2、PRD-010 §9.2 |
-| N-1 | `REFERRAL_RECOMMENDED` 範本改寫：參數由單一 `recommendedName` 改為清單（暫名 `sitters`，每項 DN-1 名稱 + 預約路徑 `/booking/{sitterId}`），`referrerName`、`message` 維持可空；一次轉介 1 則、`linkPath = /owner/referrals/{referralId}`、`subjectUserId` = 原保母；`NotificationListenerLinkTest` 需能在 `routes.tsx` 找到 `/owner/referrals/:referralId`。**Email 逐位列出預約連結（PRD-010 BR-13）與 §4.4 固定版型「一段內文 + 一個連結」衝突**：需決定 (a) `NotificationParams` 新增連結項型別、Email 版型渲染多個 `href`（站內內容只列名稱），或 (b) 內文以純文字列出完整網址（不需改版型，但需 `app.frontend-base-url` 進入範本參數，且依郵件客戶端自動連結）。建議 (a) | **待設計（/sd 下一輪）**，與 SD-TRUST PRD-010 轉介同批 | PRD-010 BR-13、BR-24；§4.4 |
+| N-1 | `REFERRAL_RECOMMENDED` 範本改寫：參數由單一 `recommendedName` 改為清單（暫名 `sitters`，每項 DN-1 名稱，可空退回「保母」），`referrerName`、`message` 維持可空；一次轉介 1 則、`linkPath = /owner/referrals/{referralId}`、`subjectUserId` = 原保母；`NotificationListenerLinkTest` 需能在 `routes.tsx` 找到 `/owner/referrals/:referralId`。**Email 呈現已決**：沿用 §4.4 現行「一段內文 + 一個連結」版型，不改版型：內文以純文字列出被推薦保母名稱（不列各自的預約網址），唯一連結指向 `/owner/referrals/{referralId}`（使用者稱「查看轉介」），飼主在轉介明細頁點各保母的預約連結。附註：§4.4 版型的連結文字目前是程式常數「前往查看」；若必須顯示「查看轉介」字樣，需讓版型可依 `type` 指定連結文字（小幅版型修改，下一輪與 SD-TRUST 同批確認） | 已決（使用者決定 2026-12-24）：Email 版型不改；範本參數清單化與範本列更新遷移仍隨 SD-TRUST 下一輪轉介改寫同批（程式與範本參數須一起發布） | PRD-010 BR-13、BR-24；§4.4 |
 | N-2 | 停用 `TRUST_CIRCLE_ACCEPTED`、`REFERRAL_RECEIVED`：先由 SD-TRUST 改寫的程式停止 `enqueue` 這兩型（M-3、M-4 呼叫點），部署並確認舊 revision 無流量後，下一次發布以新遷移 `DELETE FROM notification_templates WHERE type IN (…)`。順序不可顛倒：範本列先刪會讓舊程式的接受邀請 / 轉介 `NotificationTemplateMissingException` → 500（§2.4.1）。已寫入的通知列不受影響（`type` 無 FK，§11 決策 8） | **待設計（/sd 下一輪）**，遷移版號隨 SD-TRUST 發布決定 | PRD-010 BR-13、BR-14 |
-| N-3 | `REFERRAL` 類別在 NA7 顯示、NA8 可修改（現況 NA8 對 `REFERRAL` 回 400 `field=category`，§6.3）。需先回寫 PRD-014 BR-18、EX-10、AC-3.7（「待 PRD-010 核准後開放」→ 開放），本 SD 再改 NA7 / NA8 契約與 §10 測試 | **待上游**：PRD-014 回寫（`_prd-cross-check.md` 第 2 輪 §4.1）後本 SD 修訂 | PRD-010 §9.2；PRD-014 BR-18 |
-| N-4 | ADMIN 人工設定訂閱的保母通知範本（PRD-012 主流程 D.6 草擬文案「平台已將你的方案調整為 {等級}，有效至 {到期日}」與 FREE 版「平台已將你的方案調整為免費方案」，`ACCOUNT_AUTH`、`mandatory`）：PRD-012 仍 Draft，依專案規則下游只能依 Approved 上游，本 SD 不建範本 | **待上游**：PRD-012 核准、baseline §3.6 與 PRD-014 §4.4 回寫後，由 SD-BILLING 以新遷移加入（範本列屬本 SD 擁有，代碼與參數由 SD-BILLING 定） | PRD-012 D.6（Draft）；`_prd-cross-check.md` 第 2 輪 R2-6 |
+| N-3 | `REFERRAL` 類別開放於偏好頁與 API（PRD-014 BR-18、EX-10、AC-3.1、AC-3.7、CQ-27 已回寫）：NA7 回三類、NA8 接受 `REFERRAL`、`/preferences` 加「信任圈與轉介」開關（§6.3 NA7 / NA8、§9.1、§1.3）。不需遷移：`notification_templates`、`notifications.category` 的值域本就含 `REFERRAL`。**既有資料**：PRD-014 CQ-28 / BR-26 要保留舊 `REFERRAL` Email 值，但 §5.1.2 P2 已於第一次發布（expand `V20261212_10`）與第二次發布（contract `V20261212_20`，2026-12-19）在正式站執行，舊 `REFERRAL` 列已被重設為開啟、原值無從還原；已上線遷移不得修改。處置：不補救（產品未上線，正式站只有測試帳號，推測無真實使用者資料受影響），全新 DB 仍依已套用的 P2 行為；`NotificationMigrationIntegrationTest` 對 `REFERRAL` 的斷言維持遷移實際行為，並在 §1.3 AC-3.8 註明與 PRD 文字的落差 | 本次設計完成（2026-12-24）；CQ-28 落差需使用者確認（§12 CQ-17） | PRD-010 §9.2；PRD-014 BR-18、BR-26、CQ-27、CQ-28 |
+| N-4 | ADMIN 人工設定訂閱的保母通知範本（PRD-012 主流程 D.6 草擬文案「平台已將你的方案調整為 {等級}，有效至 {到期日}」與 FREE 版「平台已將你的方案調整為免費方案」，`ACCOUNT_AUTH`、`mandatory`）：PRD-012 仍 Draft，依專案規則下游只能依 Approved 上游，本 SD 不建範本 | **待上游**（使用者決定 2026-12-24：維持待辦）：PRD-012 核准、baseline §3.6 與 PRD-014 §4.4 回寫後，由 SD-BILLING 以新遷移加入（範本列屬本 SD 擁有，代碼與參數由 SD-BILLING 定） | PRD-012 D.6（Draft）；`_prd-cross-check.md` 第 2 輪 R2-6 |
 
 ## 14. 變更紀錄
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 使用者決定與 PRD-014 回寫（狀態維持 In Review）：§13.10 N-1 已決（Email 沿用一個連結版型，內文純文字列被推薦保母名稱，連結 `/owner/referrals/{referralId}`）；N-3 改為本次設計完成：§6.3 NA7 回 `ORDER_AFFAIR` / `REFERRAL` / `ACCOUNT_AUTH` 三類、NA8 接受 `REFERRAL`，§9.1 偏好頁加 `preferences-toggle-referral-email`、`preferences-referral-note`，§1.3 AC-3.1 / 3.7 / 3.8 測試同步；新增 CQ-17（CQ-28 保留舊值與已執行的 P2 衝突）；N-4 維持待 PRD-012 核准 | 使用者決定 2026-12-24；PRD-014 BR-18、CQ-27、CQ-28 回寫（`docs/sa/fr/PRD-014-notification-center.md`） |
 | 2026-12-24 | 狀態 Approved → In Review（範本內容與新遷移屬規格變更）：表頭涵蓋 PRD 註記 PRD-020 / PRD-010；§7.1 N-44 `REFERRAL_RECOMMENDED` 改正式、`REFERRAL_RECEIVED` 停用，N-47 `ORDER_MEDIATED` 改正式，過渡列 `TRUST_CIRCLE_INVITED` 改正式、`TRUST_CIRCLE_ACCEPTED` 停用，新增 ADMIN 訂閱設定待 PRD-012 列；§7.3 `ORDER_MEDIATED` 內容改 PRD-020 BR-13 字面（`outcomeLabel` 可空區段）並 `ACTIVE`，第 5 組四列加註；新增 §5.4 `V20261224_10__notify_templates_prd020_010.sql`（兩列 UPDATE，相容前一版程式）；新增 §13.10 待辦 N-0~N-4（轉介範本與 Email 多連結、停用事件刪除順序、`REFERRAL` 偏好開放、ADMIN 訂閱範本） | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1） |
 | 2026-12-19 | 第二次發布（狀態維持 Approved）：contract `V20261212_20__notify_contract.sql` 由 `db/pending/*.sql.next` 移入 `db/migration`，與 SD-SUPPLY `_30`、SD-TRUST `_40` 同批；部署前唯讀預檢（N-D2）2026-12-19 於正式站執行，c0 expand 已套 / contract 未套，c01–c14 全為 0；舊 revision 無流量（100% 在最新 revision） | 第二次發布 |
 | 2026-12-16 | 通知中心對象名稱改依對象實際角色（狀態不變）：§2.4 `UserDisplayQuery` 列、§6.3 NA1 查詢 (5) 與名稱規則、NA2 名稱、§7.1 審查 S9 改為已處理、§7.3 過渡範本參數說明。新增 `NotificationSubjectRole`（收件角色 + `type` 判定對象角色）；對象為保母時改走 `sitterDisplayNames`（原本 SITTER 模式一律 `ownerDisplayNames`，保母對象只會顯示帳號名稱），查無退「保母」、飼主查無退「飼主」，取代 CQ-10 在群組名稱的「未命名使用者」；雙角色以群組最新一則通知情境為準；名稱查詢依角色各批次 1 次，無 N+1。`TrustCircleService`、`ReferralService` 範本中的保母名稱由 `users.full_name` 改走 `sitterDisplayNames`。同日曾改為「只用公開名稱、隱藏 / 查無不退回帳號名稱」，使用者 2026-12-16 改決定撤回，**維持 SD-SUPPLY DN-1**，僅保留依對象角色選查法 | 使用者 2026-12-16 決定、2026-12-16 改決定（/code-review 指出 SITTER 模式一律 `ownerDisplayNames`） |
