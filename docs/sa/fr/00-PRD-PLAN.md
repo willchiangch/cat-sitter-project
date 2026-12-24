@@ -85,7 +85,7 @@
     - 通知 outbox 與 Email 排程投遞、依對象彙整的兩層通知中心、類別 × Email 偏好與不可關閉類別、已核准 PRD 的通知事件清單。
 19. **`PRD-015-payment-integration.md`**: 線上支付與金流整合
     - **TWD 貨幣整數儲存 (INT)**、D+3 撥款、**退款手續費平台吸收**、銀行帳戶綁定。
-20. **`PRD-020-admin-dashboard.md`**: ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（2026-12-24 拆卡改寫，Approved 2026-12-24；同日 §4.6 / AC-2.3 補「已匯出退款補登」加註，退回 In Review；歸屬 SD-ORDER，使用者決定 2026-12-24，00-SD-PLAN 待回寫）
+20. **`PRD-020-admin-dashboard.md`**: ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（2026-12-24 拆卡改寫，Approved 2026-12-24；同日 §4.6 / AC-2.3 補「已匯出退款補登」加註，退回 In Review，待重新核准；歸屬 SD-ORDER，使用者決定 2026-12-24，00-SD-PLAN 已回寫）
     - 後台導覽（PWA `/admin/*`）、待辦清單、訂單唯讀頁、O16 作廢畫面、O15 / O17 調解（調解依據必填、`ADMIN_ADJUSTMENT` 登記、`ORDER_MEDIATED` 通知）與調解結果呈現。KYC / 停權（PRD-017）、敏感詞（PRD-018）、訂閱開通（PRD-012 主流程 D）、保母管理與信用指標（PRD-029）只放入口。不做：警告、ADMIN 註銷他人、停權凍結訂閱、線上退刷、憑證上傳、折扣碼。
 21. **`PRD-029-sitter-trust-score.md`**: 保母管理清單與內部信用指標（2026-12-24 自 PRD-020 主流程 E 拆出，Approved 2026-12-24；歸屬 SD-TRUST）
     - ADMIN 保母清單（Email 搜尋、KYC / 停權 / 指標 / 高風險，取代 SD-TRUST CQ-6 的 sitterId 過渡入口）；指標初始 100、下限 0、增減非 0、原因必填、低於 60 只標「高風險」不觸發自動動作、前台不可見、稽核同交易。

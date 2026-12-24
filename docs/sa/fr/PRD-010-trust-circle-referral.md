@@ -4,7 +4,7 @@
 |------|------|
 | 狀態 | In Review |
 | 建立日期 | 2026-05-09（2026-12-24 依重建範本改寫） |
-| 歸屬 SD | SD-TRUST（`docs/sd/00-SD-PLAN.md` §0；目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入） |
+| 歸屬 SD | SD-TRUST（`docs/sd/00-SD-PLAN.md` §0 已登記本卡範圍；本卡目前 In Review，細部設計待重新核准後的下一輪 /sd） |
 | 測試情境 | TS-010 |
 | 相依 PRD | PRD-027（婉拒與轉介兩步驟、轉介前置條件、入口只在婉拒成功對話框 BR-3、CQ-3、CQ-5、AC-1.5、EX-16）；PRD-005（`bookability` 判斷 §4.1、黑名單 PRO+ / 白名單 ULTIMATE BR-6、BR-7）；PRD-018（`bookability` 共用判斷 BR-9、不揭露封鎖 BR-10、`isOpen` 已移除 BR-18；被推薦保母預約頁 `/booking/{sitterId}`）；PRD-001（黑白名單不對任何人揭露 §3、Email 正規化與防列舉 BR-14）；PRD-014（通知機制、偏好、類別 `REFERRAL`、N-44、CQ-9 不做 Push）；PRD-000（Email 正規化、帳號註銷） |
 | 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1（角色、`ROLE_MISMATCH`）、§1.2（身分取自 token、403 / 404；黑白名單不揭露）、§2.1（方案矩陣：無信任圈列）、§2.2（訂閱鎖定 / 停權只擋新生意）、§3.2 O3（婉拒可附轉介）、§3.6（通知 outbox、Email 投遞與退避、冪等）、§3.7（錯誤碼、判斷順序）、§5（UTC 儲存、Asia/Taipei 顯示） |
@@ -297,3 +297,4 @@ stateDiagram-v2
 | 2026-12-24 | 核准後修訂，狀態 Approved → In Review（BR-13 通知內容與 AC-3.3 斷言改變，屬規格內容變更）：轉介 Email 內被推薦保母名稱改為純文字、不附 `/booking/{sitterId}`，只有 1 個「查看轉介」連結 → `/owner/referrals/{referralId}`，預約連結只在明細頁（BR-24 不變）；AC-3.3 改斷言 Email 恰 1 個連結且不含 `/booking/*`；§1 背景、CQ-16 補註、§9.2 SD-NOTIFY 範本參數同步。AC 數不變 | SD-NOTIFY N-1（使用者決定 2026-12-24，SD 回寫） |
 | 2026-12-24 | 轉介 Email 唯一連結文字由「查看轉介」改為既有範本常數「前往查看」（不需改範本）：BR-13、AC-3.3、CQ-16 補註、§9.2 SD-NOTIFY 列同步。狀態維持 In Review，AC 數不變 | SD-NOTIFY N-1（使用者決定 2026-12-24） |
 | 2026-12-24 | 狀態標籤同步：§9.2 兩列 PRD-014 的「（Approved）」改為「（In Review，2026-12-24 已回寫）」。狀態維持 In Review | 跨卡檢查 Z1 |
+| 2026-12-24 | 表頭「歸屬 SD」由「目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入」改為「00-SD-PLAN §0 已登記本卡範圍，細部待下一輪 /sd」。BR-12 的 409 `REFERRAL_ALREADY_SENT` 與 SD-TRUST P10-0 過渡收緊一致，無需修改。狀態維持 In Review | SD delta 審查 Z11（`docs/reviews/_sd-cross-check.md`，使用者決定 2026-12-24） |

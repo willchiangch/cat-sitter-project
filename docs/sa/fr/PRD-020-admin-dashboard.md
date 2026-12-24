@@ -4,7 +4,7 @@
 |------|------|
 | 狀態 | In Review |
 | 建立日期 | 2026-05-09（2026-12-24 依審查第 1 輪拆卡改寫） |
-| 歸屬 SD | SD-ORDER（使用者決定 2026-12-24，CQ-11；`docs/sd/00-SD-PLAN.md` §0 仍列 SD-TRUST，待回寫，見 §9.2） |
+| 歸屬 SD | SD-ORDER（使用者決定 2026-12-24，CQ-11；`docs/sd/00-SD-PLAN.md` §0 已回寫） |
 | 測試情境 | TS-020 |
 | 相依 PRD | PRD-000（ADMIN 獨立帳號、只能 WebAuthn 登入，主流程 G）；PRD-007（O16 作廢的後端規則 BR-16、BR-24、BR-25、EX-25~27、EX-30，本卡只提供畫面）；PRD-008（行程狀態、`IN_PROGRESS` 行程、調解後開始行程被拒）；PRD-009（`COMPLETED` 基本畫面、CQ-14 把調解結果區塊與 O17 取消結果交本卡）；PRD-014（通知投遞、偏好、不可關閉類別）；PRD-022（照護日誌唯讀）；PRD-024（§4.5 委託本卡的調解行為、BR-10、BR-14、BR-15）；PRD-017（實名認證審核與停權，本卡只放入口）；PRD-018（敏感詞庫，本卡只放入口）；PRD-012（ADMIN 人工開通訂閱，本卡只放入口）；PRD-029（保母管理清單與內部信用指標，本卡只放入口） |
 | 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1（ADMIN 權限，CQ-8）、§1.2（ADMIN 唯讀範圍，CQ-18、CQ-84）、§2.2（訂閱鎖定 / 停權只擋新生意）、§3.1（`DISPUTED`、`cancelledBy`）、§3.2 O15、O16、O17、取消的共同附帶動作（CQ-65）、`DISPUTED` 凍結（CQ-48、CQ-57）；§3.3（`ADMIN_ADJUSTMENT`、`SUBMITTED` 只能由 ADMIN 作廢）；§3.4（`AWAITING_*` → `REJECTED`）；§3.6（鎖、稽核、通知、冪等、`admin_tasks`）；§3.7（錯誤碼與判斷順序）；§4（已收淨額，CQ-34） |
@@ -212,13 +212,13 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 |------|------|
 | 資料 | 不新增實體。讀寫既有 SD-ORDER 擁有的 `orders`、`payments`（`ADMIN_ADJUSTMENT`）、`modification_requests`、`admin_tasks`、`order_logs`；調解依據寫入 `order_logs` payload 與 `ADMIN_ADJUSTMENT` 依據欄位。ADMIN 帳號沿用 PRD-000 主流程 G。不新建全域稽核實體 |
 | API | 全部由 SD-ORDER 提供：E16（O16）、E27（ADMIN 訂單詳情）、E28（待辦清單）、E29（調解）；E10 / E12 / E13（付款、submission、憑證網址，可讀範圍 ADMIN）；E2（飼主 / 保母訂單詳情需回傳調解結果，見 §9.2 回寫）|
-| 畫面 | ADMIN：導覽（`admin-nav-tasks`、`admin-nav-kyc`、`admin-nav-forbidden-keywords`、`admin-nav-subscription`、`admin-nav-sitters`）；`/admin/tasks`（ADMIN 登入後的預設頁；`admin-tasks-tab-open`、`admin-tasks-tab-resolved`、`admin-task-item-{taskId}`、`admin-tasks-empty`）；`/admin/orders/:orderId`（`admin-order-detail`、`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm`、`admin-mediation-refund-{paymentId}-exported`、`admin-mediation-refund-{paymentId}-not-exported`、`admin-mediation-input-amount`、`admin-mediation-input-basis`、`admin-mediation-btn-submit`、`admin-mediation-confirm-dialog`、`admin-mediation-confirm-dialog-btn-confirm`、`admin-mediation-confirm-dialog-btn-cancel`、`admin-order-mediation-result`）。飼主 / 保母：`/owner/orders/:orderId`（`owner-order-detail-mediation-result`）、`/sitter/orders/:orderId`（`sitter-order-detail-mediation-result`）。現況差異：調解依據目前只在勾選「手動調整金額」時出現，改為一律必填 |
+| 畫面 | ADMIN：導覽（`admin-nav-tasks`、`admin-nav-kyc`、`admin-nav-forbidden-keywords`、`admin-nav-subscription`、`admin-nav-sitters`）；`/admin/tasks`（ADMIN 登入後的預設頁；`admin-tasks-tab-open`、`admin-tasks-tab-resolved`、`admin-task-item-{taskId}`、`admin-tasks-empty`）；`/admin/orders/:orderId`（`admin-order-detail`；行程唯讀列 `admin-order-visit-{visitId}`（日期、方案、狀態），日誌已送出時顯示 `admin-order-visit-{visitId}-care-log-link`「查看照護日誌」→ `/orders/:orderId/visits/:visitId/care-log`；待辦列 `admin-order-task-{taskId}`（類型、狀態、處理結果、建立時間）；稽核紀錄容器 `admin-order-logs`、每列 `admin-order-log-{index}`（時間正序、0 起）（SD-ORDER §9.1，使用者決定 2026-12-24 Q-3）；`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm`、`admin-mediation-refund-{paymentId}-exported`、`admin-mediation-refund-{paymentId}-not-exported`、`admin-mediation-input-amount`、`admin-mediation-input-basis`、`admin-mediation-btn-submit`、`admin-mediation-confirm-dialog`、`admin-mediation-confirm-dialog-btn-confirm`、`admin-mediation-confirm-dialog-btn-cancel`、`admin-order-mediation-result`）。飼主 / 保母：`/owner/orders/:orderId`（`owner-order-detail-mediation-result`）、`/sitter/orders/:orderId`（`sitter-order-detail-mediation-result`）。現況差異：調解依據目前只在勾選「手動調整金額」時出現，改為一律必填 |
 | 通知 | O15 / O17 → 飼主、保母：`ORDER_MEDIATED`（站內 + Email，`ORDER_AFFAIR` 可關閉）；O15 / O17 作廢 `SUBMITTED` 補款 → 雙方「此筆補款由雙方自行處理」（不可關閉，PRD-014 N-28）；O16 → 雙方（不可關閉，PRD-014 N-14）。ADMIN 不收通知 |
 | 排程 | 無 |
 
 ### 9.1 歸屬說明
 
-本卡歸 SD-ORDER（使用者決定 2026-12-24，CQ-11）：拆卡後內容全部是訂單畫面，使用的 table 都屬 SD-ORDER，`/admin/tasks`、`/admin/orders/:orderId` 的路由與 testid 也已在 SD-ORDER §9.1 / §9.3 定義；SD-TRUST 不擁有任何相關 table。`00-SD-PLAN` §0 目前仍把 PRD-020 列在 SD-TRUST，待回寫（§9.2）。
+本卡歸 SD-ORDER（使用者決定 2026-12-24，CQ-11）：拆卡後內容全部是訂單畫面，使用的 table 都屬 SD-ORDER，`/admin/tasks`、`/admin/orders/:orderId` 的路由與 testid 也已在 SD-ORDER §9.1 / §9.3 定義；SD-TRUST 不擁有任何相關 table。`00-SD-PLAN` §0 已改列 SD-ORDER（2026-12-24 回寫）。
 
 ### 9.2 需回寫的文件（本次不修改，核准後由主流程處理）
 
@@ -268,3 +268,4 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | 2026-12-24 | 狀態 In Review → Approved | 使用者 2026-12-24「核准 PRD-019、PRD-010、PRD-020、PRD-029」 |
 | 2026-12-24 | 核准後修訂（狀態維持 Approved）：EX-2「使用者看到」由「直接開 `/admin/*` 顯示『無權限』」改為「全站 `RequireRole` 轉址至目前角色首頁，無『無權限』頁」。維持 Approved 的理由：AC、API、錯誤碼（403 `ROLE_MISMATCH`）、狀態機皆不變，沒有 AC 斷言「無權限」頁；改的是前端路由守衛呈現，與全站既有 `RequireRole` 行為及使用者 2026-12-10 對 `/admin/kyc` 的決定對齊，屬同步實作細節 | SD-ORDER CQ-53（使用者決定 2026-12-24，SD 回寫） |
 | 2026-12-24 | 核准後修訂，狀態 Approved → In Review（畫面文案變更且有 AC 斷言）：§4.6 調解結果區塊中，已匯出 `SUBMITTED` 退款的等額自動補登那筆加註「（已匯出退款補登）」，與手動調解退款區分；AC-2.3 補斷言飼主訂單頁列出「$ 500（已匯出退款補登）」與「$ 1,000」。另：§9.2 PRD-014、PRD-018 列狀態標籤改「（In Review，2026-12-24 已回寫）」（跨卡檢查 Z1）。AC 數不變 | SD-ORDER Q-2（使用者決定 2026-12-24）；跨卡檢查 Z1 |
+| 2026-12-24 | 狀態維持 In Review：表頭「歸屬 SD」與 §9.1 的「00-SD-PLAN 仍列 SD-TRUST，待回寫」改為「已回寫」；§9 畫面補 SD-ORDER §9.1 定義的 testid：`admin-order-visit-{visitId}`、`admin-order-visit-{visitId}-care-log-link`、`admin-order-task-{taskId}`、`admin-order-logs`、`admin-order-log-{index}`。AC 不變 | SD delta 審查 Z11（`docs/reviews/_sd-cross-check.md`）；SD-ORDER Q-3、O-8（使用者決定 2026-12-24） |
