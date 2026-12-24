@@ -7,7 +7,7 @@
 | 對應 SD | SD-ORDER（E1 `POST /api/orders`、E2、E3、E4、E5、E6、E8、E10、E11、E14、E25、E31、C1；§3.4 事前問卷與免填優先序；§6.5 錯誤碼；§8.5 R1 / R2 發布順序；§9.1 `/booking/:sitterId` testid；§9.2 預約頁 409 `QUESTIONNAIRE_CHANGED` 處理；§10.3 / §10.4 測試支援，含 `inspect`、熟客名單造資料）；SD-FULFILL（FT1 `force-status`，只用來造熟客 / 月額度前置）；SD-IDENTITY（熟客名單（保母登錄）新增 / 刪除 API，尚未撰寫，§2.4 依 PRD-001 §6.3 的業務名稱描述） |
 | 類型 | 旅程（打真後端）：門禁、權限、冪等、跨角色互動、狀態轉移都要真後端驗證；純畫面互動（AC-2.1、AC-2.4）同檔以真後端資料執行 |
 | 自動化路徑 | `frontend/e2e/journeys/public-booking-gating.spec.ts`（§2.1、§3 PB-E01~E04）；`frontend/e2e/journeys/public-booking-content.spec.ts`（§2.2、§3 PB-E05~E06）；`frontend/e2e/journeys/public-booking-submit.spec.ts`（§2.3）；`frontend/e2e/journeys/public-booking-sitter-listed.spec.ts`（§2.4，SD-ORDER §8.5 R2 發布後才可執行） |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | 🟡 部分自動化（2026-12-24：§2.3 PB-96 ~ PB-98 正式站綠燈並驗收 ACCEPT，`.e2e-runs/20261224-2003`；其餘步驟未自動化，§2.4 待 SD-ORDER §8.5 R2 發布） |
 
 > TS 只依 PRD 與 SD 撰寫，**不得參考程式碼**——照程式寫出的 TS 只會把 bug 驗證成規格。
 > PRD-005 卡首規定以「AC-x.y-情境 n」逐列對應，本 TS 的 AC 欄照此寫法。
@@ -295,6 +295,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 表頭「自動化狀態」改為部分自動化：§2.3 PB-96 ~ PB-98 正式站本機執行 2/2 passed，e2e-acceptance 判定 ACCEPT（`.e2e-runs/20261224-2003/acceptance.md`）；步驟內容未變，狀態維持 Approved | 部署 run 50644826452 跨台北午夜，`guardTaipeiMidnight` 可能 skip 此 spec，改以本機對正式站驗證 |
 | 2026-12-20 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，PRD-001 §9.3 X-6 / X-7） | 使用者 2026-12-20「核准 TS-005、TS-006」 |
 | 2026-12-20 | §5 待釐清 5、6、8、9 標已決（狀態維持 In Review）：6 R2 閘門改為 describe 靜態 `test.fixme('R2 發布後才可執行：熟客名單 API 未上線')`，R2 合併時由 e2e-author 拿掉，不再以名單 API 404 動態 skip（§0「R2 閘門」同步改寫，不再需要列表 API）；5 名單 API 採預設（新增回應含 `entryId` 與正規化 `targetEmail`），待 SD-IDENTITY 核准後回填；9 PB-109 黑名單若 R2 同做 BR-31 改用 `S-L4` token 打門禁 API；8 時序交 e2e-author 控制（保母端改動在飼主頁 E31 回應後、按送出前） | 使用者 2026-12-20 決定（與 TS-006 #13 一致） |
 | 2026-12-20 | 核准後修訂：熟客名單（保母登錄）免填，依 PRD-001 §9.3 X-6。狀態 Approved → In Review。表頭補 PRD-001、SD-ORDER §3.4 / §8.5 / §9.2 / §10.3 / §10.4、SD-IDENTITY（未撰寫）與新 spec `public-booking-sitter-listed.spec.ts`；§0 新增「加入 / 移出熟客名單」（一律保母 token 打 SD-IDENTITY API）、「R2 閘門」、「免填原因」查法；§1 新增 `T-add`、`T-add2`、`S-L1`~`S-L7`、`T-L2`、`owner-L1`~`owner-L7` 與熟客名單前置說明。AC 重新對應：PB-56 補 Given「不在熟客名單」（AC-3.1）；PB-70~73 改標 AC-3.5-情境 1 並補 Given；PB-85~89 由舊 AC-3.7-情境 1~3 改對應 AC-3.5-情境 2~4（PB-86 補 `questions=[]`、PB-88 補 Given 與 E31 斷言）；PB-90~91 由舊 AC-3.7-情境 4 改為 AC-3.5-情境 1 / BR-13「只有 `CANCELLED` 不算熟客」並作 AC-3.7-情境 5 的對照組（PB-90 補 E31 斷言）。新增 PB-96~98（開頁時無題目、送單前保母新增必填 / 非必填題，SD-ORDER §9.2、§3.4 Q1，R1 可執行）；新增 §2.4 PB-99~115：AC-3.7 情境 1~5、開頁時在名單上送單前被移出（409 → 前端以 payload 渲染問卷、補答重送 201）、題目全非必填時被移出（201 答案全空）。§3 EX-5、EX-25 對應更新；§4 刪除舊「`NO_QUESTIONNAIRE` 規則無效」列，改列遷移（SD-IDENTITY 遷移整合測試）、R2 前不得提前免填、門禁 `target_user_id` 為 NULL 列（`BookingContextIntegrationTest`）、名單與送單同時異動、409 前端元件層；§5 新增 5~10 | PRD-001 §9.3 X-6；PRD-005 2026-12-19 核准後修訂；SD-ORDER 2026-12-20 核准 |
