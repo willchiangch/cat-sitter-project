@@ -127,7 +127,11 @@ export const CountedTextArea: React.FC<{
       />
       <div
         className="muted"
-        style={{ textAlign: 'right', fontSize: '0.75rem' }}
+        style={{
+          textAlign: 'right',
+          fontSize: '0.75rem',
+          ...(len > max && { color: 'var(--color-error)', fontWeight: 600 })
+        }}
         data-testid={counterTestId}
       >
         {showRemaining ? `${Math.max(max - len, 0)}` : `${len} / ${max}`}

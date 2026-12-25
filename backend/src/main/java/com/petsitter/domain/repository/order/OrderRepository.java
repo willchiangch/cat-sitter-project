@@ -32,6 +32,19 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     boolean existsBySitterIdAndOwnerId(UUID sitterId, UUID ownerId);
 
+    /**
+     * SD-ORDER §2.3.5 / §2.4.1 {@code hasDeclinedOrderOf}（SD-TRUST §2.6.1 P10-0）：單次 EXISTS，
+     * 走 ix_orders_owner_list (owner_id, status, created_at) 與 ix_order_logs_action (order_id, action_type)。
+     */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM orders o
+                WHERE o.owner_id = :ownerId AND o.status = 'CANCELLED' AND o.sitter_id = :sitterId
+                  AND o.cancelled_by = 'SITTER'
+                  AND EXISTS (SELECT 1 FROM order_logs l WHERE l.order_id = o.id AND l.action_type = 'ORDER_REJECTED'))
+            """, nativeQuery = true)
+    boolean existsDeclinedBySitterForOwner(@Param("sitterId") UUID sitterId, @Param("ownerId") UUID ownerId);
+
     /** SD-ORDER §2.4.1 {@code findOwnerIdsWithUnfinishedOrders}：單次 SELECT DISTINCT（走保母索引）。 */
     @Query("SELECT DISTINCT o.ownerId FROM Order o WHERE o.sitterId = :sitterId AND o.status NOT IN :terminal")
     java.util.List<UUID> findDistinctOwnerIdsUnfinished(@Param("sitterId") UUID sitterId,

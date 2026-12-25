@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
+import testsupport.order.OrderFixtures;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -122,16 +123,19 @@ class TrustCircleAndReferralTest {
     }
 
     @Test
-    @DisplayName("轉介給非信任圈內的保母應被拒絕")
+    @DisplayName("轉介給非信任圈內的保母應被拒絕（SD-TRUST §2.6.1：帶已婉拒訂單 orderId → 403 NOT_IN_TRUST_CIRCLE）")
     void should_RejectReferral_When_NotInTrustCircle() {
+        UUID orderId = new OrderFixtures(jdbc).declinedOrder(ownerId, sitterAId);
         CreateReferralRequest request = CreateReferralRequest.builder()
-                .ownerId(ownerId)
+                .orderId(orderId)
                 .recommendedSitterIds(List.of(sitterBId))
                 .message("推薦這位保母")
                 .build();
 
-        Assertions.assertThrows(TrustCircleException.class,
+        TrustCircleException ex = Assertions.assertThrows(TrustCircleException.class,
                 () -> referralService.createReferral(sitterAId, request));
+        assertThat(ex.getError()).isEqualTo("NOT_IN_TRUST_CIRCLE");
+        assertThat(referralLogRepository.count()).isZero();
     }
 
     @Test
@@ -141,8 +145,9 @@ class TrustCircleAndReferralTest {
         TrustRelationshipDto pending = trustCircleService.listIncomingRequests(sitterBId).get(0);
         trustCircleService.respondToTrustRequest(sitterBId, pending.getRelationshipId(), true);
 
+        UUID orderId = new OrderFixtures(jdbc).declinedOrder(ownerId, sitterAId);
         CreateReferralRequest request = CreateReferralRequest.builder()
-                .ownerId(ownerId)
+                .orderId(orderId)
                 .recommendedSitterIds(List.of(sitterBId))
                 .message("這位保母也很細心")
                 .build();
@@ -169,6 +174,15 @@ class TrustCircleAndReferralTest {
         trustCircleService.sendTrustRequest(sitterAId, sitterBId);
         TrustRelationshipDto pending = trustCircleService.listIncomingRequests(sitterBId).get(0);
         trustCircleService.respondToTrustRequest(sitterBId, pending.getRelationshipId(), true);
+        // SD-TRUST §2.6.1 P10-0：候選查詢需呼叫者對該飼主有已婉拒訂單
+        new OrderFixtures(jdbc).declinedOrder(ownerId, sitterAId);
+        // 第二位夥伴 C（PRO）以全域黑名單封鎖該飼主 → 不得出現在候選
+        UUID sitterCId = userRepository.save(User.builder().email("trust-c@test.com").passwordHash("hash").fullName("保母丁").role("SITTER").build()).getId();
+        jdbc.update("INSERT INTO trust_relationships (id, requester_id, target_id, status) VALUES (?, ?, ?, 'ACCEPTED')",
+                UUID.randomUUID(), sitterAId, sitterCId);
+        jdbc.update("INSERT INTO subscriptions (id, sitter_id, plan_tier) VALUES (?, ?, 'PRO')", UUID.randomUUID(), sitterCId);
+        jdbc.update("INSERT INTO gatekeeper_rules (id, sitter_id, rule_type, scope_type, target_user_id) VALUES (?, ?, 'BLACK', 'GLOBAL', ?)",
+                UUID.randomUUID(), sitterCId, ownerId);
 
         List<ReferralCandidateDto> candidates = referralService.getReferralCandidates(sitterAId, ownerId);
         assertThat(candidates).extracting(ReferralCandidateDto::getSitterId).containsExactly(sitterBId);

@@ -49,6 +49,7 @@ class ReferralAndFavoriteIntegrationTest extends SupplyIntegrationTestBase {
         for (UUID c : List.of(allOk, hidden, notKyc, suspended, locked)) {
             trust(sitter, c);
         }
+        fx.declinedOrder(owner, sitter); // SD-TRUST §2.6.1 P10-0：候選查詢需呼叫者婉拒過該飼主的訂單
         Map<UUID, Boolean> m = referralService.getReferralCandidates(sitter, owner).stream()
                 .collect(Collectors.toMap(ReferralCandidateDto::getSitterId, ReferralCandidateDto::isAvailable));
         assertThat(m).containsEntry(allOk, true).containsEntry(hidden, false).containsEntry(notKyc, false)

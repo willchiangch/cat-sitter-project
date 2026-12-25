@@ -79,6 +79,7 @@ class GatekeeperNullTargetIntegrationTest extends OrderIntegrationTestBase {
         fx.profile(referrer, "SITTER", "VERIFIED");
         jdbc.update("INSERT INTO trust_relationships (id, requester_id, target_id, status) VALUES (?, ?, ?, 'ACCEPTED')",
                 UUID.randomUUID(), referrer, sitter);
+        fx.declinedOrder(owner, referrer); // SD-TRUST §2.6.1 P10-0：候選查詢需 referrer 婉拒過 owner 的訂單
         assertThat(referralService.getReferralCandidates(referrer, owner))
                 .extracting(ReferralCandidateDto::getSitterId).contains(sitter);
     }

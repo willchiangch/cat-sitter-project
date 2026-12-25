@@ -273,7 +273,7 @@ public class GlobalExceptionHandler {
     // --- PRD-010 信任圈與轉介例外攔截 ---
     @ExceptionHandler(TrustCircleException.class)
     public ResponseEntity<ErrorResponse> handleTrustCircle(TrustCircleException ex) {
-        return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage());
+        return ApiErrors.of(ex.getStatus(), ex.getError(), ex.getMessage(), ex.getPayload());
     }
 
     // 樂觀鎖衝突防護（未重建模組現行對映：409 MSG_DATA_CONCURRENCY_CONFLICT；重建模組由模組 advice 對映 ORDER_BUSY）
