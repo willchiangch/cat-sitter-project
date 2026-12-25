@@ -13,8 +13,9 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateReferralRequest {
-    private UUID orderId; // 可為 null：D 流程 (主動分享，非訂單關聯)
-    private UUID ownerId; // orderId 為 null 時必填，用於指定要通知的飼主
+    private UUID orderId; // 必填（SD-TRUST §2.6.1 P10-0）：缺漏 → 400 VALIDATION_FAILED field=orderId
+    /** 已忽略（SD-TRUST §2.6.1 P10-0，飼主一律取自訂單）；暫留避免舊前端送出時 400，P10-4 刪除。 */
+    private UUID ownerId;
     private List<UUID> recommendedSitterIds;
     private String message;
 }

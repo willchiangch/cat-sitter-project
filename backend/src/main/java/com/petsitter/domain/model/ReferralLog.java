@@ -5,7 +5,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * PRD-010: 保母轉介紀錄。orderId 可為 null (代表 D 流程：非訂單關聯的主動分享)
+ * PRD-010: 保母轉介紀錄。order_id 欄位仍可為 null（既有 D 流程舊資料）；SD-TRUST §2.6.1 P10-0 起新寫入必帶 orderId
  */
 @Entity
 @Table(name = "referral_logs")

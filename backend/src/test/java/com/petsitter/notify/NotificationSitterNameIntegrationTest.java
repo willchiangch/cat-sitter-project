@@ -101,8 +101,9 @@ class NotificationSitterNameIntegrationTest extends NotifyIntegrationTestBase {
         invite(h, a);
         accept(h, a);
         UUID o = testOwner();
+        UUID declined = fx.declinedOrder(o, a); // SD-TRUST §2.6.1 P10-0：必帶已婉拒訂單 orderId，飼主取自訂單
         mvc.perform(postJson("/api/sitter/trust-circle/referrals", bearer(a, "SITTER"), null,
-                Map.of("ownerId", o.toString(), "recommendedSitterIds", List.of(b.toString(), h.toString()), "message", "很細心")))
+                Map.of("orderId", declined.toString(), "recommendedSitterIds", List.of(b.toString(), h.toString()), "message", "很細心")))
                 .andExpect(status().isOk());
 
         JsonNode na2 = body(mvc.perform(getAs("/api/notifications/groups/{s}/items", bearer(o, "OWNER"), a)).andExpect(status().isOk()));

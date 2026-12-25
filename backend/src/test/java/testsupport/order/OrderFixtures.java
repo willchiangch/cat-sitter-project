@@ -108,6 +108,23 @@ public final class OrderFixtures {
         return id;
     }
 
+    /**
+     * 已由保母婉拒的訂單（E7 等價：CANCELLED、cancelled_by=SITTER、SITTER_DECLINED、有 ORDER_REJECTED log），
+     * 供 SD-TRUST §2.6.1 P10-0 {@code hasDeclinedOrderOf} / 轉介前置條件使用。
+     */
+    public UUID declinedOrder(UUID ownerId, UUID sitterId) {
+        UUID id = order(ownerId, sitterId, "CANCELLED");
+        jdbc.update("UPDATE orders SET cancelled_by = 'SITTER', cancel_reason_code = 'SITTER_DECLINED' WHERE id = ?", id);
+        orderLog(id, "ORDER_REJECTED", "SITTER", sitterId);
+        return id;
+    }
+
+    /** 直接寫一筆 order_logs（測試造資料用）。 */
+    public void orderLog(UUID orderId, String actionType, String operatorRole, UUID operatorUserId) {
+        jdbc.update("INSERT INTO order_logs (id, order_id, action_type, operator_role, operator_user_id) VALUES (?, ?, ?, ?, ?)",
+                UUID.randomUUID(), orderId, actionType, operatorRole, operatorUserId);
+    }
+
     public UUID bookingItem(UUID orderId, UUID planId, int groupIndex, LocalDate... dates) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

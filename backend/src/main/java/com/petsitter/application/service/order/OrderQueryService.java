@@ -173,6 +173,18 @@ public class OrderQueryService {
                 .orElse(false);
     }
 
+    /**
+     * SD-ORDER §2.3.5（2026-12-24，SD-TRUST P10-0）：是否存在 sitter = {@code sitterId}、owner = {@code ownerId}、
+     * CANCELLED、cancelled_by=SITTER 且有 ORDER_REJECTED log 的訂單（與 {@link #isDeclinedBySitter} 同義，以雙方查）。
+     * 單次 EXISTS；P10-4 改以 orderId 查候選後刪除。
+     */
+    public boolean hasDeclinedOrderOf(UUID sitterId, UUID ownerId) {
+        if (sitterId == null || ownerId == null) {
+            return false;
+        }
+        return orderRepository.existsDeclinedBySitterForOwner(sitterId, ownerId);
+    }
+
     public boolean isRegularOwner(UUID ownerId, UUID sitterId) {
         return orderRepository.existsCompletedBetween(ownerId, sitterId);
     }

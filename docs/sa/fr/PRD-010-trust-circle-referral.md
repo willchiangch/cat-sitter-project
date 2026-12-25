@@ -4,7 +4,7 @@
 |------|------|
 | 狀態 | Approved |
 | 建立日期 | 2026-05-09（2026-12-24 依重建範本改寫） |
-| 歸屬 SD | SD-TRUST（`docs/sd/00-SD-PLAN.md` §0 已登記本卡範圍；本卡目前 In Review，細部設計待重新核准後的下一輪 /sd） |
+| 歸屬 SD | SD-TRUST（`docs/sd/00-SD-PLAN.md` §0 已登記本卡範圍；本卡 2026-12-25 重新核准，細部設計待下一輪 /sd） |
 | 測試情境 | TS-010 |
 | 相依 PRD | PRD-027（婉拒與轉介兩步驟、轉介前置條件、入口只在婉拒成功對話框 BR-3、CQ-3、CQ-5、AC-1.5、EX-16）；PRD-005（`bookability` 判斷 §4.1、黑名單 PRO+ / 白名單 ULTIMATE BR-6、BR-7）；PRD-018（`bookability` 共用判斷 BR-9、不揭露封鎖 BR-10、`isOpen` 已移除 BR-18；被推薦保母預約頁 `/booking/{sitterId}`）；PRD-001（黑白名單不對任何人揭露 §3、Email 正規化與防列舉 BR-14）；PRD-014（通知機制、偏好、類別 `REFERRAL`、N-44、CQ-9 不做 Push）；PRD-000（Email 正規化、帳號註銷） |
 | 引用基準 | `docs/sa/00-DOMAIN-BASELINE.md` §1.1（角色、`ROLE_MISMATCH`）、§1.2（身分取自 token、403 / 404；黑白名單不揭露）、§2.1（方案矩陣：無信任圈列）、§2.2（訂閱鎖定 / 停權只擋新生意）、§3.2 O3（婉拒可附轉介）、§3.6（通知 outbox、Email 投遞與退避、冪等）、§3.7（錯誤碼、判斷順序）、§5（UTC 儲存、Asia/Taipei 顯示） |
@@ -247,8 +247,8 @@ stateDiagram-v2
 
 | 文件 | 位置 | 內容 |
 |------|------|------|
-| PRD-014（In Review，2026-12-24 已回寫） | §4.4 C 表 N-44 | 由「未核准卡的事件」移入正式事件表：`REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、擁有 SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母），刪除「APP Push」字樣（CQ-9 已決不做）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者保母、`REFERRAL`、可關閉、SD-TRUST；只對可投遞紀錄、每次再邀請都發）；§4.4「不通知」補：不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） |
-| PRD-014（In Review，2026-12-24 已回寫） | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別依 BR-18「待 PRD-010 核准後開放」改為顯示於偏好頁、API 可修改 |
+| PRD-014（Approved 2026-12-25，2026-12-24 已回寫） | §4.4 C 表 N-44 | 由「未核准卡的事件」移入正式事件表：`REFERRAL_RECOMMENDED`（OWNER、對象 = 原保母、`REFERRAL`、可關閉、擁有 SD-TRUST；一次轉介 1 則 + 1 封、列出全部被推薦保母），刪除「APP Push」字樣（CQ-9 已決不做）；新增 `TRUST_CIRCLE_INVITED`（SITTER、對象 = 邀請者保母、`REFERRAL`、可關閉、SD-TRUST；只對可投遞紀錄、每次再邀請都發）；§4.4「不通知」補：不可投遞邀請紀錄、信任邀請接受 / 拒絕 / 撤回、移除夥伴、註銷連帶解除、被推薦保母（PRD-010 BR-13、BR-14、BR-23） |
+| PRD-014（Approved 2026-12-25，2026-12-24 已回寫） | BR-18、EX-10、AC-3.7 | `REFERRAL` 類別依 BR-18「待 PRD-010 核准後開放」改為顯示於偏好頁、API 可修改 |
 | SD-NOTIFY（Approved） | §7.1 N-44 列、過渡事件列、範本表 `TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` | 兩個事件停用；`REFERRAL_RECOMMENDED`、`TRUST_CIRCLE_INVITED` 由過渡改正式範本；`REFERRAL_RECOMMENDED` 範本參數由單一 `recommendedName` 改為被推薦保母名稱清單（純文字，不含個別連結；Email 只附「前往查看」連結，沿用既有範本常數，不需改範本，BR-13），M-4「每位一則、`link = /booking/{id}`」改為 1 則、`link = /owner/referrals/{referralId}`（BR-24） |
 | SD-FRONTEND-SPEC | 路由表 | 新增飼主路由 `/owner/referrals/:referralId`（唯讀轉介明細，PRD-010 BR-24） |
 | SD-IDENTITY（未撰寫） / PRD-000（Draft） | 帳號註銷流程 | 註銷交易需呼叫 SD-TRUST 掛勾執行 PRD-010 BR-23：邀請者側 `WITHDRAWN`、受邀者側清空受邀帳號維持 `PENDING`（T8、T9）、`ACCEPTED` → `REMOVED`（與 SD-SUPPLY `purgeOnAccountDeletion`、SD-TRUST `KycAccountLifecycle.onAccountClosed` 同一掛勾點） |
@@ -299,3 +299,4 @@ stateDiagram-v2
 | 2026-12-24 | 狀態標籤同步：§9.2 兩列 PRD-014 的「（Approved）」改為「（In Review，2026-12-24 已回寫）」。狀態維持 In Review | 跨卡檢查 Z1 |
 | 2026-12-24 | 表頭「歸屬 SD」由「目前 SD-TRUST 只涵蓋 PRD-017，本卡核准後併入」改為「00-SD-PLAN §0 已登記本卡範圍，細部待下一輪 /sd」。BR-12 的 409 `REFERRAL_ALREADY_SENT` 與 SD-TRUST P10-0 過渡收緊一致，無需修改。狀態維持 In Review | SD delta 審查 Z11（`docs/reviews/_sd-cross-check.md`，使用者決定 2026-12-24） |
 | 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
+| 2026-12-25 | 狀態標籤同步（非規格變更，狀態維持 Approved）：表頭「歸屬 SD」本卡狀態、§9.2 兩列 PRD-014 標籤改為 Approved 2026-12-25 | SD-TRUST P10-0 實作審查 #3 |
