@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
 import {
+  CountedTextArea,
   LoadingBlock,
   PageContainer,
   QueryErrorBlock,
@@ -9,6 +10,8 @@ import {
 } from '../../components/orders/common';
 import { STATUS_TONE_STYLE, SUCCESS_TEXT_COLOR } from '../../components/ui/statusTone';
 import { getReferralCandidates, createReferral } from '../../api/trustCircleApi';
+import { getApiError } from '../../api/apiError';
+import { isWithinLimit } from '../../utils/text';
 
 interface SitterReferralProps {
   ownerId: string;
@@ -18,6 +21,11 @@ interface SitterReferralProps {
 
 /** PRD-027 EX-16：轉介失敗不回滾婉拒，一律顯示同一文案、可重試（不讀後端 message） */
 const REFERRAL_FAILED = '轉介未送出，請稍後再試';
+/** 409 REFERRAL_ALREADY_SENT：同訂單只能轉介一次，不切成功畫面（避免誤以為新選的夥伴也已轉介） */
+const REFERRAL_ALREADY_SENT = '此訂單已轉介過';
+
+/** 推薦語上限：strip 後 200 code point（PRD-010 BR-12、SD-TRUST §2.6.1 P10-0，CQ-21） */
+const MESSAGE_MAX = 200;
 
 /**
  * 轉介信任圈夥伴（PRD-010 B、PRD-027 BR-3 / EX-16，SD-010 §1.2–1.3）。
@@ -37,6 +45,9 @@ const SitterReferral: React.FC<SitterReferralProps> = ({ ownerId, orderId }) => 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [alreadySent, setAlreadySent] = useState(false);
+
+  const messageValid = isWithinLimit(message, MESSAGE_MAX);
 
   const toggleSelect = (sitterId: string) => {
     setSelectedIds((prev) =>
@@ -46,7 +57,7 @@ const SitterReferral: React.FC<SitterReferralProps> = ({ ownerId, orderId }) => 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || alreadySent || !messageValid) return;
     setSubmitError(null);
     if (selectedIds.length === 0) {
       setSubmitError('請至少選擇一位推薦對象');
@@ -60,8 +71,15 @@ const SitterReferral: React.FC<SitterReferralProps> = ({ ownerId, orderId }) => 
         message
       });
       setSubmitted(true);
-    } catch {
-      setSubmitError(REFERRAL_FAILED);
+    } catch (err) {
+      // 同訂單已轉介過（409 REFERRAL_ALREADY_SENT，SD-TRUST §2.6.1）：專用文案並停用送出；其餘一律通用文案（EX-16）
+      const apiError = getApiError(err);
+      if (apiError.status === 409 && apiError.code === 'REFERRAL_ALREADY_SENT') {
+        setAlreadySent(true);
+        setSubmitError(REFERRAL_ALREADY_SENT);
+      } else {
+        setSubmitError(REFERRAL_FAILED);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -133,21 +151,17 @@ const SitterReferral: React.FC<SitterReferralProps> = ({ ownerId, orderId }) => 
           </SectionCard>
 
           <SectionCard>
-            <div>
-              <label className="field-label" htmlFor="referral-message">
-                推薦語
-              </label>
-              <textarea
-                id="referral-message"
-                className="form-input"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                rows={3}
-                placeholder="例如：這位保母也很細心，特別擅長照顧老貓"
-                style={{ resize: 'none' }}
-                data-testid="referral-message-input"
-              />
-            </div>
+            <CountedTextArea
+              id="referral-message"
+              label="推薦語"
+              value={message}
+              onChange={setMessage}
+              max={MESSAGE_MAX}
+              placeholder="例如：這位保母也很細心，特別擅長照顧老貓"
+              overLimitMessage="推薦語最多 200 字"
+              testId="referral-message-input"
+              counterTestId="referral-message-counter"
+            />
           </SectionCard>
 
           {submitError && (
@@ -160,7 +174,7 @@ const SitterReferral: React.FC<SitterReferralProps> = ({ ownerId, orderId }) => 
             type="submit"
             className="btn-primary"
             fullWidth
-            disabled={submitting}
+            disabled={submitting || alreadySent || !messageValid}
             data-testid="referral-submit-btn"
           >
             {submitting ? '送出中…' : '送出轉介'}
