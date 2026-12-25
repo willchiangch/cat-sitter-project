@@ -1,5 +1,7 @@
 package com.petsitter.application.dto.order;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -31,11 +33,17 @@ public final class ModificationRequests {
     public record RefundDecision(String paymentId, Boolean exported) {
     }
 
-    public record Adjustment(BigDecimal amount, String basis) {
+    /**
+     * E29 調解退款：契約只有 {@code amount}。{@code basis} 為 M35 過渡相容欄位（舊前端只送 {@code adjustment.basis}），
+     * 頂層 {@code basis} 缺欄時才採用；M36 刪除（SD-ORDER §6.3 E29、§8.4.2）。
+     */
+    public record Adjustment(BigDecimal amount,
+                             @Schema(deprecated = true, description = "M35 過渡：頂層 basis 缺欄時才採用；M36 移除")
+                             String basis) {
     }
 
-    /** E29。 */
-    public record Mediation(List<RefundDecision> refundDecisions, Adjustment adjustment) {
+    /** E29：頂層 {@code basis} 必填（2026-12-24 起，PRD-020 BR-9）。 */
+    public record Mediation(String basis, List<RefundDecision> refundDecisions, Adjustment adjustment) {
     }
 
     /** E16。 */

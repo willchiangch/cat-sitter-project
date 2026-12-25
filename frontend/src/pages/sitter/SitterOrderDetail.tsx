@@ -5,6 +5,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
 import { cancelReasonLabel, questionnaireExemptLabel } from '../../components/ui/statusLabels';
 import PaymentSection from '../../components/orders/PaymentSection';
+import MediationResult from '../../components/orders/MediationResult';
 import {
   ModificationHistory,
   OrderGroupsView,
@@ -456,6 +457,14 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
             {formatDateTime(detail.completedAt)}
           </span>
         </div>
+      )}
+
+      {/* O15 / O17 調解結果（SD-ORDER §9.2、PRD-020 AC-3.3 / 3.4）；O11 / O12 結案不輸出 mediation */}
+      {detail.mediation && (
+        <MediationResult
+          mediation={detail.mediation}
+          testId="sitter-order-detail-mediation-result"
+        />
       )}
 
       <QuoteBreakdown detail={detail} />

@@ -12,7 +12,8 @@ import type {
 
 /**
  * 通知偏好（SD-NOTIFY §9.1 `/preferences`；PRD-014 AC-3.1、3.2、3.4、3.6；BR-2、BR-18）。
- * 只有兩類 Email 開關（帳號層級，不分角色）；站內通知一律寫入，不提供站內開關（PRD-014 G-4、G-10）。
+ * 三類 Email 開關（帳號層級，不分角色；NA7 順序 訂單事務 → 信任圈與轉介 → 帳號與安全，2026-12-24 起含
+ * `REFERRAL`，SD-NOTIFY §13.10 N-3）；站內通知一律寫入，不提供站內開關（PRD-014 G-4、G-10）。未知類別不渲染。
  * 切換即送出 NA8；失敗 → 開關回復原值並顯示「設定未儲存，請稍後再試」。
  */
 const CATEGORY_META: Record<
@@ -24,6 +25,12 @@ const CATEGORY_META: Record<
     testId: 'preferences-toggle-order-affair-email',
     noteTestId: 'preferences-order-affair-mandatory-note',
     note: '關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email'
+  },
+  REFERRAL: {
+    label: '信任圈與轉介',
+    testId: 'preferences-toggle-referral-email',
+    noteTestId: 'preferences-referral-note',
+    note: '保母夥伴邀請、婉拒後的轉介推薦'
   },
   ACCOUNT_AUTH: {
     label: '帳號與安全',
@@ -148,7 +155,7 @@ export const PreferencesPage: React.FC = () => {
             </p>
           )}
           {query.data.items
-            .filter((item) => item.category in CATEGORY_META)
+            .filter((item) => Object.hasOwn(CATEGORY_META, item.category))
             .map((item) => (
               <PreferenceRow
                 key={item.category}

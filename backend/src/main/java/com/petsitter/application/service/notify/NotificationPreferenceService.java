@@ -14,15 +14,21 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 通知偏好（SD-NOTIFY §6.3 NA7 / NA8，BR-2、BR-18、BR-26）：帳號層級（以 {@code user_id} 為鍵，不分角色，AC-3.6）；只回
- * {@code ORDER_AFFAIR}、{@code ACCOUNT_AUTH} 兩類，固定順序；無列 = 開。寫入為單句 upsert（同值重送結果相同）。
+ * {@code ORDER_AFFAIR} → {@code REFERRAL} → {@code ACCOUNT_AUTH} 三類（2026-12-24 加入 {@code REFERRAL}，§13.10 N-3），固定順序；
+ * 無列 = 開。寫入為單句 upsert（同值重送結果相同）。
  */
 @Service
 @RequiredArgsConstructor
 public class NotificationPreferenceService {
+
+    /** 偏好頁可切換的類別（NA7 順序前兩項）。 */
+    private static final List<String> EDITABLE = List.of(NotificationCategories.ORDER_AFFAIR, NotificationCategories.REFERRAL);
 
     private final NotificationPreferenceRepository repository;
     private final NamedParameterJdbcTemplate jdbc;
@@ -31,10 +37,14 @@ public class NotificationPreferenceService {
     /** NA7。 */
     @Transactional(readOnly = true)
     public NotificationResponses.Preferences get(UUID userId) {
-        boolean orderAffair = repository.findByUserIdAndCategory(userId, NotificationCategories.ORDER_AFFAIR)
-                .map(NotificationPreference::isEnableEmail).orElse(true);
+        // ORDER_AFFAIR、REFERRAL 以同一次 WHERE user_id = ? AND category IN (…) 讀取；ACCOUNT_AUTH 不讀列
+        Map<String, Boolean> stored = repository.findByUserIdAndCategoryIn(userId, EDITABLE).stream()
+                .collect(Collectors.toMap(NotificationPreference::getCategory, NotificationPreference::isEnableEmail, (a, b) -> a));
         return new NotificationResponses.Preferences(List.of(
-                new NotificationResponses.PreferenceItem(NotificationCategories.ORDER_AFFAIR, orderAffair, true),
+                new NotificationResponses.PreferenceItem(NotificationCategories.ORDER_AFFAIR,
+                        stored.getOrDefault(NotificationCategories.ORDER_AFFAIR, true), true),
+                new NotificationResponses.PreferenceItem(NotificationCategories.REFERRAL,
+                        stored.getOrDefault(NotificationCategories.REFERRAL, true), true),
                 new NotificationResponses.PreferenceItem(NotificationCategories.ACCOUNT_AUTH, true, false)));
     }
 
@@ -42,7 +52,7 @@ public class NotificationPreferenceService {
     @Transactional
     public NotificationResponses.Preferences update(UUID userId, JsonNode body) {
         NotificationPreferenceValidator.Valid v = NotificationPreferenceValidator.validate(body);
-        if (NotificationCategories.ORDER_AFFAIR.equals(v.category())) {
+        if (EDITABLE.contains(v.category())) {
             upsert(userId, v.category(), v.enableEmail());
         }
         return get(userId);

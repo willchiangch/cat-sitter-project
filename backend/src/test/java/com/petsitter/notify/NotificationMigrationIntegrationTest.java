@@ -240,13 +240,20 @@ class NotificationMigrationIntegrationTest extends NotifyIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("SD-NOTIFY §5：空 DB 依版號跑完全部遷移（含第二次發布 contract V20261212_20）成功")
+    @DisplayName("SD-NOTIFY §5 / §5.4：空 DB 依版號跑完全部遷移（含第二次發布 contract V20261212_20、範本更新 V20261224_10）成功；兩列範本 lifecycle = ACTIVE")
     void fromEmptyDatabase() throws Exception {
         try (ScratchDatabase db = new ScratchDatabase(dataSource)) {
             db.migrate(null);
             assertThat(db.jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version = '20261212.20' AND success", Integer.class))
                     .isEqualTo(1);
             assertThat(db.jdbc.queryForObject("SELECT count(*) FROM notification_templates", Integer.class)).isEqualTo(59);
+            // §5.4 V20261224_10：ORDER_MEDIATED、TRUST_CIRCLE_INVITED 改 ACTIVE，列數不變
+            assertThat(db.jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version = '20261224.10' AND success", Integer.class))
+                    .isEqualTo(1);
+            assertThat(db.jdbc.queryForList("SELECT lifecycle FROM notification_templates WHERE type IN ('ORDER_MEDIATED', 'TRUST_CIRCLE_INVITED')",
+                    String.class)).containsExactly("ACTIVE", "ACTIVE");
+            assertThat(db.jdbc.queryForObject("SELECT content_template FROM notification_templates WHERE type = 'ORDER_MEDIATED'", String.class))
+                    .isEqualTo("平台已完成此訂單的調解{{#outcomeLabel}}，結果：{{outcomeLabel}}{{/outcomeLabel}}");
             assertThat(db.jdbc.queryForObject("SELECT is_nullable FROM information_schema.columns WHERE table_name = 'notifications' AND column_name = 'type'",
                     String.class)).isEqualTo("NO");
         }
@@ -259,8 +266,9 @@ class NotificationMigrationIntegrationTest extends NotifyIntegrationTestBase {
                 UUID.randomUUID(), sitter);
         JsonNode prefs = body(mvc.perform(get("/api/notifications/preferences").header("Authorization", sitterToken())).andExpect(status().isOk()));
         assertThat(prefs.get("items").get(0).get("enableEmail").asBoolean()).isFalse();
-        assertThat(prefs.get("items").get(1).get("enableEmail").asBoolean()).isTrue();
-        assertThat(prefs.get("items").get(1).get("editable").asBoolean()).isFalse();
+        assertThat(prefs.get("items").get(2).get("category").asString()).isEqualTo("ACCOUNT_AUTH");
+        assertThat(prefs.get("items").get(2).get("enableEmail").asBoolean()).isTrue();
+        assertThat(prefs.get("items").get(2).get("editable").asBoolean()).isFalse();
         JsonNode none = body(mvc.perform(get("/api/notifications/preferences").header("Authorization", ownerToken())).andExpect(status().isOk()));
         assertThat(none.get("items").get(0).get("enableEmail").asBoolean()).isTrue();
         book(today().plusDays(3));

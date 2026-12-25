@@ -65,7 +65,7 @@ const ProofImage: React.FC<{ orderId: string; paymentId: string; submissionId: s
           {loading ? '載入中…' : '檢視憑證'}
         </Button>
       )}
-      <ErrorText error={error} context="payment" />
+      <ErrorText error={error} context="proofView" />
     </div>
   );
 };
@@ -269,8 +269,17 @@ const PaymentBlock: React.FC<{
       await refresh();
     } catch (e) {
       // 確定性錯誤（409 / 422 已被冪等記錄）→ 使用者修改後重送須換 key
-      if (getApiError(e).status !== null) keyRef.current = null;
+      const err = getApiError(e);
+      if (err.status !== null) keyRef.current = null;
       setError(e);
+      // ADMIN 作廢：待辦已關閉 / 鎖後重驗失敗 → 重抓 E27（SD-ORDER §9.4）；錯誤訊息留在本區塊
+      if (
+        ctx === 'adminVoid' &&
+        (err.code === 'FORBIDDEN' || err.code === 'PAYMENT_STATE_CONFLICT')
+      ) {
+        setMode('none');
+        void refresh();
+      }
     } finally {
       setPending(false);
     }
@@ -430,7 +439,7 @@ const PaymentBlock: React.FC<{
                 onClick={() => setMode('void')}
                 data-testid="btn-admin-void"
               >
-                作廢付款並取消訂單
+                作廢並取消訂單
               </Button>
             </div>
           ) : (

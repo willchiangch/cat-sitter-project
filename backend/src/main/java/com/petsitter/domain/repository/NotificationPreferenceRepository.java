@@ -14,4 +14,6 @@ public interface NotificationPreferenceRepository extends JpaRepository<Notifica
     Optional<NotificationPreference> findByUserIdAndCategory(UUID userId, String category);
 
     List<NotificationPreference> findByUserId(UUID userId);
+
+    List<NotificationPreference> findByUserIdAndCategoryIn(UUID userId, java.util.Collection<String> categories);
 }

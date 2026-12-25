@@ -254,7 +254,7 @@
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| NP-01 | AC-3.1；AC-3.4（說明文字）；BR-4、BR-18 | P-new | 登入，開 `/demo` 點 `btn-go-preferences` 進 `/preferences` | 只有兩個開關：`preferences-toggle-order-affair-email` 開啟可操作、`preferences-toggle-account-auth-email` 開啟且 `disabled`；`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」；`preferences-order-affair-mandatory-note` 為 §0.4 定案字面；頁面無任何站內通知開關（無含「站內」字樣的開關） | NA7 → 200，`items` 恰 2 列依序 `{ ORDER_AFFAIR, enableEmail: true, editable: true }`、`{ ACCOUNT_AUTH, enableEmail: true, editable: false }`；無 `enableInApp` 鍵；無 `SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` / `REFERRAL` | 截圖 + API JSON |
+| NP-01 | AC-3.1；AC-3.4（說明文字）；BR-4、BR-18 | P-new | 登入，開 `/demo` 點 `btn-go-preferences` 進 `/preferences` | 只有三個開關：`preferences-toggle-order-affair-email` 開啟可操作、`preferences-toggle-referral-email`「信任圈與轉介」開啟可操作（說明 `preferences-referral-note`）、`preferences-toggle-account-auth-email` 開啟且 `disabled`；`preferences-account-auth-locked-note`「帳號與安全通知無法關閉」；`preferences-order-affair-mandatory-note` 為 §0.4 定案字面；頁面無任何站內通知開關（無含「站內」字樣的開關） | NA7 → 200，`items` 恰 3 列依序 `{ ORDER_AFFAIR, enableEmail: true, editable: true }`、`{ REFERRAL, enableEmail: true, editable: true }`、`{ ACCOUNT_AUTH, enableEmail: true, editable: false }`；無 `enableInApp` 鍵；無 `SUBSCRIPTION_MAINTENANCE` / `SERVICE_RECORD` | 截圖 + API JSON |
 | NP-02 | AC-3.2（關閉）；BR-3 | U2（SITTER） | 開 `/preferences` 點 `preferences-toggle-order-affair-email`；reload | 開關變關；reload 後仍為關 | 頁面發出 NA8 body `{ category: ORDER_AFFAIR, enableEmail: false }` → 200（回應同 NA7、`ORDER_AFFAIR.enableEmail=false`）；reload 的 NA7 同值 | 截圖 ×2 + API JSON |
 | NP-03 | AC-3.2（關閉後收件）；BR-2 | O-u2、U2 | `BOOK(O-u2, U2, D+3)` | — | NT1(`U2`, SITTER, `NEW_BOOKING_REQUEST`) 通知 +1：`isRead=false`（站內照寫）、`emailStatus=SKIPPED_PREFERENCE` | API JSON |
 | NP-04 | AC-3.6（帳號層級） | U2 | `/demo` 點 `btn-role-toggle` 切飼主；開 `/preferences` | `preferences-toggle-order-affair-email` 為關 | OWNER token NA7 `ORDER_AFFAIR.enableEmail=false` | 截圖 + API JSON |
@@ -464,6 +464,7 @@ BR-25 盤點結論（SD-NOTIFY §10.4）：現有 spec 沒有「以 A 角色直�
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-25 | NP-01 改三個開關（`REFERRAL` 開放，PRD-014 BR-18 / AC-3.1、SD-NOTIFY N-3 / N-5）；狀態維持 Approved | SD-NOTIFY N-3 實作，`frontend/e2e/journeys/notification-preferences.spec.ts` 同步 |
 | 2026-12-17 | §6 補 switch-role CLIENT 簽出 `role=CLIENT` claim 的真實 bug。測試步驟未改，狀態維持 Approved | e2e-cycle 20261217 F1/F3/F4 |
 | 2026-12-16 | §1.1 `U`（`Ug` 同）補飼主標準設定；RG-01 多 SEED `ng2b` 使 Ug 兩角色未讀數不同（SITTER 1、OWNER 2），RG-05 斷言切換後 NA4 `unreadCount=2`；表頭自動化狀態改「已撰寫、待正式站執行」。狀態維持 Approved | /e2e-write 第二段回報 |
 | 2026-12-16 | ND-07 婉拒改填原因「檔期已滿」（原寫「不填原因」與 SD-ORDER E7 `reason` 必填衝突）。狀態維持 Approved | /e2e-write 第二段回報 |

@@ -90,6 +90,23 @@ class NotificationTemplateSeedTest extends OrderIntegrationTestBase {
     }
 
     @Test
+    @DisplayName("PRD-020 BR-13 / SD-NOTIFY §5.4 ORDER_MEDIATED（V20261224_10，ACTIVE）：outcomeLabel=已結案 / 已取消 → 「平台已完成此訂單的調解，結果：已結案 / 已取消」；缺值（舊程式不帶參數）→ 舊文字「平台已完成此訂單的調解」不拋例外")
+    void orderMediatedOutcomeLabel() {
+        Map<String, Object> row = jdbc.queryForMap("SELECT title_template, content_template, lifecycle, category, mandatory FROM notification_templates "
+                + "WHERE type = 'ORDER_MEDIATED'");
+        assertThat(row).containsEntry("lifecycle", "ACTIVE").containsEntry("category", "ORDER_AFFAIR").containsEntry("mandatory", false);
+        String title = (String) row.get("title_template");
+        String content = (String) row.get("content_template");
+        assertThat(renderer.render("ORDER_MEDIATED", title, content, NotificationParams.of("outcomeLabel", "已結案")).content())
+                .isEqualTo("平台已完成此訂單的調解，結果：已結案");
+        assertThat(renderer.render("ORDER_MEDIATED", title, content, NotificationParams.of("outcomeLabel", "已取消")).content())
+                .isEqualTo("平台已完成此訂單的調解，結果：已取消");
+        NotificationTemplateRenderer.Rendered empty = renderer.render("ORDER_MEDIATED", title, content, NotificationParams.empty());
+        assertThat(empty.content()).isEqualTo("平台已完成此訂單的調解");
+        assertThat(empty.title()).isEqualTo("平台已完成調解");
+    }
+
+    @Test
     @DisplayName("PRD-014 BR-2 / BR-8 ACCOUNT_AUTH 範本皆 mandatory；SUPPLEMENT_VOIDED_BY_ADMIN 為 mandatory（PRD-024 BR-15）")
     void accountAuthMandatory() {
         assertThat(count("SELECT count(*) FROM notification_templates WHERE category = 'ACCOUNT_AUTH' AND NOT mandatory")).isZero();

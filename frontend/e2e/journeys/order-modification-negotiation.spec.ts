@@ -2130,9 +2130,12 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
     const t0 = await serverMs(request, owner, orderId);
     const insMed = await inspectOrder(request, orderId);
     await apiStep(
-      'J4-32 E29 {} → 200 CANCELLED、無調整款；變更 REJECTED、R VOID、行程全取消；總額不變；待辦 RESOLVED；ORDER_MEDIATED',
+      'J4-32 E29 { basis }（無調整款）→ 200 CANCELLED、無調整款；變更 REJECTED、R VOID、行程全取消；總額不變；待辦 RESOLVED；ORDER_MEDIATED',
       async () => {
-        const r = await orderApi.adminMediate(request, extra.admin, orderId, {});
+        // 2026-12-24 起頂層 basis 必填（PRD-020 BR-9、SD-ORDER E29）；不送 adjustment = 不登記調解退款
+        const r = await orderApi.adminMediate(request, extra.admin, orderId, {
+          basis: '雙方同意取消變更'
+        });
         expect(r.status).toBe(200);
         expect(r.body).toMatchObject({ status: 'CANCELLED', adjustmentPaymentIds: [] });
         const t1 = await serverMs(request, owner, orderId);

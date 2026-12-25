@@ -19,23 +19,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 爭議、結案、ADMIN（SD-ORDER §10.3 PaymentDispute / DisputeFreeze / Mediation / AdminOrderQuery / Completion /
+ * 爭議、結案、ADMIN（SD-ORDER §10.3 PaymentDispute / DisputeFreeze / AdminOrderQuery / Completion /
  * SubscriptionLockedOrder / AdminVoid / AdminVoidConcurrency / OrderDetailCompletionHint / SitterLedger，合併 nested）。
+ * MediationIntegrationTest 已獨立成 {@link MediationIntegrationTest}（2026-12-24 PRD-020 併入）。
  */
 @DisplayName("E16、E24–E30 DisputeAndAdminIntegrationTest")
-class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
-
-    private LocalDate d1() {
-        return today().plusDays(5);
-    }
-
-    private String adminToken() {
-        return bearer(admin, "ADMIN");
-    }
-
-    private ResultActions paymentDispute(UUID orderId, String token, String description) throws Exception {
-        return mvc.perform(postJson("/api/orders/{o}/payment-disputes", token, key(), Map.of("description", description), orderId));
-    }
+class DisputeAndAdminIntegrationTest extends AdminMediationTestBase {
 
     private ResultActions complete(UUID orderId) throws Exception {
         return mvc.perform(postJson("/api/orders/{o}/complete", ownerToken(), key(), Map.of(), orderId));
@@ -43,29 +32,6 @@ class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
 
     private ResultActions serviceDispute(UUID orderId, String description) throws Exception {
         return mvc.perform(postJson("/api/orders/{o}/service-disputes", ownerToken(), key(), Map.of("description", description), orderId));
-    }
-
-    private ResultActions mediate(UUID orderId, Object body) throws Exception {
-        return mvc.perform(postJson("/api/admin/orders/{o}/mediation", adminToken(), key(), body, orderId));
-    }
-
-    /** CONFIRMED 訂單（3 行程）+ 保母發起「減少一天」的變更並由飼主同意 → AWAITING_REFUND。回傳 [orderId, refundPaymentId]。 */
-    private UUID[] awaitingRefund() throws Exception {
-        UUID orderId = confirmedOrder(d1(), d1().plusDays(1), d1().plusDays(2));
-        UUID v1 = visitIds(orderId, "PENDING").get(0);
-        UUID mod = modificationId(modify(orderId, sitterToken(), Map.of("type", "CHANGE", "reason", "x",
-                "removeVisitIds", List.of(v1.toString()))));
-        JsonNode r = body(mvc.perform(postJson("/api/orders/{o}/modifications/{m}/accept", ownerToken(), key(), Map.of(), orderId, mod)));
-        return new UUID[]{orderId, UUID.fromString(r.get("payment").get("paymentId").asString())};
-    }
-
-    /** CONFIRMED + 新增一天變更、同意 → AWAITING_SUPPLEMENT。回傳 [orderId, supplementPaymentId]。 */
-    private UUID[] awaitingSupplement() throws Exception {
-        UUID orderId = confirmedOrder(d1(), d1().plusDays(1));
-        UUID mod = modificationId(modify(orderId, sitterToken(), Map.of("type", "CHANGE", "reason", "x",
-                "addItems", List.of(addItem(d1().plusDays(8), planA, 1, petA)))));
-        JsonNode r = body(mvc.perform(postJson("/api/orders/{o}/modifications/{m}/accept", ownerToken(), key(), Map.of(), orderId, mod)));
-        return new UUID[]{orderId, UUID.fromString(r.get("payment").get("paymentId").asString())};
     }
 
     /** IN_PROGRESS 訂單，所有行程 DONE（日誌依參數）。 */
@@ -162,57 +128,6 @@ class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
     }
 
     @Nested
-    @DisplayName("MediationIntegrationTest")
-    class Mediation {
-
-        @Test
-        @DisplayName("PRD-024 AC-2.3 UNPAID 退款：變更 REJECTED、payment VOID、待辦 RESOLVED、無行程服務 → O17 CANCELLED（ADMIN_MEDIATED）")
-        void unpaidRefundCancelled() throws Exception {
-            UUID[] ids = awaitingRefund();
-            paymentDispute(ids[0], ownerToken(), "x");
-            mediate(ids[0], Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
-            assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, ids[1])).isEqualTo("VOID");
-            assertThat(count("SELECT count(*) FROM modification_requests WHERE order_id = ? AND status = 'REJECTED'", ids[0])).isEqualTo(1);
-            assertThat(count("SELECT count(*) FROM admin_tasks WHERE order_id = ? AND status = 'RESOLVED' AND resolution = 'ADMIN_MEDIATED'", ids[0])).isEqualTo(1);
-            assertThat(jdbc.queryForMap("SELECT cancelled_by, cancel_reason_code FROM orders WHERE id = ?", ids[0]))
-                    .containsEntry("cancelled_by", "ADMIN").containsEntry("cancel_reason_code", "ADMIN_MEDIATED");
-            assertThat(logActions(ids[0])).contains("ORDER_MEDIATED");
-        }
-
-        @Test
-        @DisplayName("PRD-024 AC-2.4 SUBMITTED 退款須標 exported（缺 → 400 paymentIds、整筆不生效）；exported → VOID + 等額 ADMIN_ADJUSTMENT（source）；有 DONE → O15 COMPLETED；手動調整超過 → 422")
-        void submittedRefundExported() throws Exception {
-            UUID[] ids = awaitingRefund();
-            UUID done = visitIds(ids[0], "PENDING").get(0);
-            finishVisit(done, true);
-            submitProof(ids[0], ids[1], sitterToken());
-            paymentDispute(ids[0], ownerToken(), "x").andExpect(status().isOk());
-            mediate(ids[0], Map.of()).andExpect(status().isBadRequest()).andExpect(jsonPath("$.payload.paymentIds[0]").value(ids[1].toString()));
-            assertThat(orderStatus(ids[0])).isEqualTo("DISPUTED");
-            mediate(ids[0], Map.of("refundDecisions", List.of(Map.of("paymentId", ids[1].toString(), "exported", true)),
-                    "adjustment", Map.of("amount", 1001, "basis", "x"))).andExpect(status().isUnprocessableContent())
-                    .andExpect(jsonPath("$.code").value("INVALID_ADJUSTMENT_AMOUNT")).andExpect(jsonPath("$.payload.maxAmount").value(1000));
-            JsonNode r = body(mediate(ids[0], Map.of("refundDecisions", List.of(Map.of("paymentId", ids[1].toString(), "exported", true)),
-                    "adjustment", Map.of("amount", 200, "basis", "部分退費"))).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.status").value("COMPLETED")));
-            assertThat(r.get("adjustmentPaymentIds").size()).isEqualTo(2);
-            assertThat(count("SELECT count(*) FROM payments WHERE order_id = ? AND purpose = 'ADMIN_ADJUSTMENT' AND source_payment_id = ? AND amount = 500",
-                    ids[0], ids[1])).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT completed_by FROM orders WHERE id = ?", String.class, ids[0])).isEqualTo("ADMIN");
-        }
-
-        @Test
-        @DisplayName("PRD-024 AC-2.3 有 IN_PROGRESS 行程 → 409 VISITS_NOT_FINISHED；非 DISPUTED（但可讀）→ 409 ORDER_STATE_CONFLICT；不可讀 → 403")
-        void preconditions() throws Exception {
-            UUID[] ids = awaitingRefund();
-            mediate(ids[0], Map.of()).andExpect(status().isForbidden());
-            paymentDispute(ids[0], ownerToken(), "x");
-            startVisit(visitIds(ids[0], "PENDING").get(0));
-            mediate(ids[0], Map.of()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VISITS_NOT_FINISHED"));
-        }
-    }
-
-    @Nested
     @DisplayName("AdminOrderQueryIntegrationTest")
     class AdminQuery {
 
@@ -230,7 +145,7 @@ class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
             assertThat(d.get("modifications").size()).isEqualTo(1);
             assertThat(d.get("payments").get(0).get("accountSnapshot")).isNotNull();
             assertThat(d.get("allowedActions").toString()).contains("MEDIATE");
-            mediate(ids[0], Map.of()).andExpect(status().isOk());
+            mediate(ids[0], Map.of("basis", "x")).andExpect(status().isOk());
             mvc.perform(getAs("/api/admin/orders/{o}", adminToken(), ids[0])).andExpect(status().isOk());
             JsonNode tasks = body(mvc.perform(getAs("/api/admin/tasks?status=RESOLVED", adminToken())).andExpect(status().isOk()));
             mvc.perform(getAs("/api/admin/tasks?size=51", adminToken())).andExpect(status().isBadRequest())
@@ -238,6 +153,70 @@ class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
             assertThat(tasks.get("totalElements").asLong()).isEqualTo(1);
             mvc.perform(getAs("/api/admin/tasks?status=NOPE", adminToken())).andExpect(status().isBadRequest());
             mvc.perform(getAs("/api/admin/tasks", ownerToken())).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_MISMATCH"));
+        }
+        @Test
+        @DisplayName("PRD-020 AC-1.4 訂單唯讀頁內容：DISPUTED（O14、CHARGE VERIFIED、AWAITING_REFUND、退款 SUBMITTED、OPEN 款項爭議待辦）→ 200、role=ADMIN、quote / visits、CHARGE accountSnapshot、modifications、adminTasks（MODIFICATION_PAYMENT_DISPUTE / OPEN）、logs 時間正序、allowedActions 只有 MEDIATE（無 VOID_INITIAL_PAYMENT）、無 mediation")
+        void detailContent() throws Exception {
+            UUID[] ids = awaitingRefund();
+            submitProof(ids[0], ids[1], sitterToken());
+            paymentDispute(ids[0], ownerToken(), "退款沒收到").andExpect(status().isOk());
+            JsonNode d = body(mvc.perform(getAs("/api/admin/orders/{o}", adminToken(), ids[0])).andExpect(status().isOk()));
+            assertThat(d.get("role").asString()).isEqualTo("ADMIN");
+            assertThat(d.get("status").asString()).isEqualTo("DISPUTED");
+            assertThat(d.get("quote").get("totalAmount").asInt()).isEqualTo(1500);
+            assertThat(d.get("visits").size()).isGreaterThan(0);
+            JsonNode charge = null;
+            for (JsonNode p : d.get("payments")) {
+                if ("CHARGE".equals(p.get("direction").asString())) {
+                    charge = p;
+                }
+            }
+            assertThat(charge).isNotNull();
+            assertThat(charge.get("status").asString()).isEqualTo("VERIFIED");
+            assertThat(charge.get("accountSnapshot").get("accountNumber").asString()).isEqualTo("1234567890123");
+            assertThat(d.get("modifications").get(0).get("status").asString()).isEqualTo("AWAITING_REFUND");
+            assertThat(d.get("adminTasks").size()).isEqualTo(1);
+            assertThat(d.get("adminTasks").get(0).get("type").asString()).isEqualTo("MODIFICATION_PAYMENT_DISPUTE");
+            assertThat(d.get("adminTasks").get(0).get("status").asString()).isEqualTo("OPEN");
+            List<String> times = new java.util.ArrayList<>();
+            d.get("logs").forEach(l -> times.add(l.get("createdAt").asString()));
+            assertThat(times).hasSizeGreaterThan(3);
+            assertThat(times.stream().map(OffsetDateTime::parse).toList()).isSortedAccordingTo(java.util.Comparator.naturalOrder());
+            assertThat(d.get("logs").get(d.get("logs").size() - 1).get("actionType").asString()).isEqualTo("PAYMENT_DISPUTE_OPENED");
+            assertThat(d.get("allowedActions").size()).isEqualTo(1);
+            assertThat(d.get("allowedActions").get(0).asString()).isEqualTo("MEDIATE");
+            assertThat(d.has("mediation")).isFalse();
+        }
+
+        @Test
+        @DisplayName("PRD-020 AC-1.5 唯讀範圍與寫入不擴大：X COMPLETED 且待辦皆 RESOLVED → E27 200、allowedActions 空，E29 → 409 ORDER_STATE_CONFLICT（currentStatus=COMPLETED）；Y 從未有待辦 → E27 / E29 403 FORBIDDEN 且不變；不存在 → 404")
+        void scopeAndWrites() throws Exception {
+            UUID[] x = awaitingRefund();
+            finishVisit(visitIds(x[0], "PENDING").get(0), true);
+            paymentDispute(x[0], ownerToken(), "x").andExpect(status().isOk());
+            mediate(x[0], Map.of("basis", "x")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+            assertThat(count("SELECT count(*) FROM admin_tasks WHERE order_id = ? AND status <> 'RESOLVED'", x[0])).isZero();
+            JsonNode d = body(mvc.perform(getAs("/api/admin/orders/{o}", adminToken(), x[0])).andExpect(status().isOk()));
+            assertThat(d.get("allowedActions").size()).isZero();
+            mediate(x[0], Map.of("basis", "x", "adjustment", Map.of("amount", 300))).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ORDER_STATE_CONFLICT")).andExpect(jsonPath("$.payload.currentStatus").value("COMPLETED"));
+            mvc.perform(postJson("/api/admin/orders/{o}/payments/{p}/void", adminToken(), key(), Map.of("reason", "x"), x[0], initialPayment(x[0])))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+            UUID y = confirmedOrder(d1());
+            long version = jdbc.queryForObject("SELECT version FROM orders WHERE id = ?", Long.class, y);
+            JsonNode denied = body(mvc.perform(getAs("/api/admin/orders/{o}", adminToken(), y)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN")));
+            assertThat(denied.has("orderId")).isFalse();
+            mediate(y, Map.of("basis", "x")).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            mediate(y, Map.of()).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            assertThat(orderStatus(y)).isEqualTo("CONFIRMED");
+            assertThat(jdbc.queryForObject("SELECT version FROM orders WHERE id = ?", Long.class, y)).isEqualTo(version);
+
+            UUID missing = UUID.randomUUID();
+            mvc.perform(getAs("/api/admin/orders/{o}", adminToken(), missing)).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+            mediate(missing, Map.of("basis", "x")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
         }
     }
 
@@ -381,6 +360,49 @@ class DisputeAndAdminIntegrationTest extends OrderIntegrationTestBase {
             UUID sub = submitProof(orderId, pay, sitterToken());
             paymentDispute(orderId, ownerToken(), "x").andExpect(status().isOk());
             assertThat(sub).isNotNull();
+        }
+        /** PENDING_PAYMENT、INITIAL SUBMITTED、OPEN INITIAL_PAYMENT_UNVERIFIED 待辦（AC-1.6 前置）。回傳 [orderId, paymentId]。 */
+        private UUID[] escalatedOrder() throws Exception {
+            UUID orderId = book(d1());
+            UUID pay = quote(orderId);
+            submitProof(orderId, pay, ownerToken());
+            jdbc.update("INSERT INTO admin_tasks (id, type, order_id, payment_id, status, opened_by_role) VALUES (?, 'INITIAL_PAYMENT_UNVERIFIED', ?, ?, 'OPEN', 'SYSTEM')",
+                    UUID.randomUUID(), orderId, pay);
+            return new UUID[]{orderId, pay};
+        }
+
+        private String outcome(String standing) throws Exception {
+            UUID[] voidable = escalatedOrder();
+            UUID[] disputed = servedDisputed();
+            switch (standing) {
+                case "FREE_LOCKED" -> {
+                    tier(sitter, "FREE");
+                    jdbc.update("UPDATE subscriptions SET expired_at = ? WHERE sitter_id = ?", OffsetDateTime.now(clock).minusDays(3), sitter);
+                }
+                case "SUSPENDED" -> fx.kyc(sitter, "SUSPENDED");
+                default -> tier(sitter, "ULTIMATE");
+            }
+            try {
+                JsonNode v = body(mvc.perform(postJson("/api/admin/orders/{o}/payments/{p}/void", adminToken(), key(),
+                        Map.of("reason", "雙方自行處理"), voidable[0], voidable[1])).andExpect(status().isOk()));
+                JsonNode m = body(mediate(disputed[0], Map.of("basis", "雙方同意退還第二天費用", "adjustment", Map.of("amount", 500)))
+                        .andExpect(status().isOk()));
+                return v.get("status").asString() + "/" + v.get("paymentStatus").asString() + "|" + m.get("status").asString() + "/"
+                        + m.get("adjustmentPaymentIds").size() + "|" + netPaid(disputed[0]) + "|"
+                        + count("SELECT count(*) FROM notifications WHERE related_order_id = ? AND type = 'ORDER_MEDIATED'", disputed[0]);
+            } finally {
+                tier(sitter, "PRO");
+                fx.kyc(sitter, "VERIFIED");
+            }
+        }
+
+        @Test
+        @DisplayName("PRD-020 AC-1.8 方案與鎖定不影響 ADMIN：保母 FREE 且訂閱逾期鎖定、或已停權 → E16 / E29 皆 200，結果與 ULTIMATE 相同（不回 SUBSCRIPTION_LOCKED / PLAN_REQUIRED）")
+        void adminWritesIgnorePlan() throws Exception {
+            String ultimate = outcome("ULTIMATE");
+            assertThat(ultimate).isEqualTo("CANCELLED/VOID|COMPLETED/1|500|2");
+            assertThat(outcome("FREE_LOCKED")).isEqualTo(ultimate);
+            assertThat(outcome("SUSPENDED")).isEqualTo(ultimate);
         }
     }
 

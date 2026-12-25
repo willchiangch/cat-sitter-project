@@ -222,11 +222,21 @@ export interface ModificationSummary {
   endedAt?: string;
 }
 
+/** ADMIN 待辦類型（E28 `type`，SD-ORDER §3.5） */
+export type AdminTaskType =
+  'INITIAL_PAYMENT_UNVERIFIED' | 'MODIFICATION_PAYMENT_DISPUTE' | 'SERVICE_DISPUTE';
+
+/** ADMIN 待辦處理結果（E27 / E28 `resolution`，只在 `RESOLVED` 時輸出） */
+export type AdminTaskResolution =
+  'SITTER_VERIFIED' | 'SITTER_REJECTED' | 'ADMIN_VOIDED' | 'ADMIN_MEDIATED';
+
+export type AdminTaskStatus = 'OPEN' | 'RESOLVED';
+
 export interface AdminTaskRef {
   taskId: string;
-  type: string;
-  status: string;
-  resolution?: string;
+  type: AdminTaskType | string;
+  status: AdminTaskStatus | string;
+  resolution?: AdminTaskResolution | string;
   createdAt: string;
 }
 
@@ -236,6 +246,23 @@ export interface OrderLogItem {
   operatorUserId?: string;
   payload?: unknown;
   createdAt: string;
+}
+
+/**
+ * 調解結果（E2 / E27 `mediation`，SD-ORDER §6.3；只在 O15 / O17 結束的訂單輸出）。
+ * `basis` 舊資料可能缺（畫面顯示「（未記錄）」，CQ-54）；`adjustments` 無調解退款時為空陣列。
+ */
+export interface OrderMediationAdjustment {
+  paymentId: string;
+  amount: number;
+  source: 'MANUAL' | 'EXPORTED_REFUND';
+}
+
+export interface OrderMediation {
+  outcome: 'COMPLETED' | 'CANCELLED';
+  mediatedAt: string;
+  basis?: string;
+  adjustments?: OrderMediationAdjustment[];
 }
 
 export interface OrderDetail {
@@ -257,6 +284,7 @@ export interface OrderDetail {
   payments?: PaymentView[];
   openModification?: OpenModification;
   cancellation?: Cancellation;
+  mediation?: OrderMediation;
   completedAt?: string;
   disputeWindowEndsAt?: string;
   netPaid?: number;
@@ -564,18 +592,32 @@ export interface Ledger {
 }
 
 // ---------- E16 / E27–E29 ----------
+/** E28 每列；`resolution` / `resolvedAt` 只在 `RESOLVED` 時輸出 */
 export interface AdminTaskItem {
   taskId: string;
-  type: string;
+  type: AdminTaskType | string;
   orderId: string;
   paymentId?: string;
-  status: string;
+  status: AdminTaskStatus | string;
+  resolution?: AdminTaskResolution | string;
   createdAt: string;
+  resolvedAt?: string;
 }
 
+/**
+ * E29 調解（SD-ORDER §6.3）：頂層 `basis` 必填（strip 後 1–500）；`adjustment` 只有 `amount`。
+ * `adjustment.basis` 為 M35 過渡（O-9）：有填調解退款時另送同值，讓後端退版仍可受理；M36 時移除。
+ */
 export interface MediationRequest {
+  basis: string;
   refundDecisions?: { paymentId: string; exported: boolean }[];
-  adjustment?: { amount: number; basis: string };
+  adjustment?: { amount: number; basis?: string };
+}
+
+export interface MediationResponse {
+  orderId: string;
+  status: OrderStatus;
+  adjustmentPaymentIds: string[];
 }
 
 // ======================= 呼叫 =======================
@@ -758,8 +800,8 @@ export const getAdminOrder = async (orderId: string): Promise<OrderDetail> =>
   (await axiosClient.get(`/admin/orders/${encodeURIComponent(orderId)}`)).data;
 
 export const listAdminTasks = async (params: {
-  status?: string;
-  type?: string;
+  status?: AdminTaskStatus;
+  type?: AdminTaskType;
   page?: number;
   size?: number;
 }): Promise<Page<AdminTaskItem>> => (await axiosClient.get('/admin/tasks', { params })).data;
@@ -777,7 +819,7 @@ export const adminVoidPayment = (orderId: string, paymentId: string, reason: str
   );
 
 export const adminMediate = (orderId: string, body: MediationRequest, key: string) =>
-  postIdempotent<{ orderId: string; status: OrderStatus; adjustmentPaymentIds: string[] }>(
+  postIdempotent<MediationResponse>(
     `/admin/orders/${encodeURIComponent(orderId)}/mediation`,
     key,
     body

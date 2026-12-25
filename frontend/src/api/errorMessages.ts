@@ -14,6 +14,7 @@ export type ErrorContext =
   | 'decline' // PRD-027 婉拒 / 付款前保母取消
   | 'withdraw' // PRD-026
   | 'payment' // PRD-007
+  | 'proofView' // PRD-007 / PRD-020 EX-18 檢視憑證圖片（E13；飼主 / 保母 / ADMIN 共用），未特別定義者同 payment
   | 'modification' // PRD-016
   | 'modificationQuote' // PRD-016 保母報價（E20），未特別定義者同 modification
   | 'settlement' // PRD-023
@@ -24,7 +25,8 @@ export type ErrorContext =
   | 'checklist' // PRD-028
   | 'careLog' // PRD-022
   | 'adminOrder' // PRD-007 / 024 ADMIN 訂單頁讀取（E27），未特別定義者同 generic
-  | 'adminVoid' // PRD-007 ADMIN 作廢付款（E16），未特別定義者同 payment
+  | 'adminVoid' // PRD-020 / PRD-007 ADMIN 作廢付款（E16，SD-ORDER §9.4），未特別定義者同 payment
+  | 'adminMediation' // PRD-020 ADMIN 調解（E29，SD-ORDER §9.4），未特別定義者同 generic
   | 'supplement'; // PRD-023 補款付款區塊（E11 / E14 / E15），未特別定義者同 payment
 
 const BUSY = '系統忙碌，請稍後再試';
@@ -181,6 +183,40 @@ const quotaText = (err: ApiError): string => {
   return `此行程${type === 'VIDEO' ? '影片' : '照片'}額度已用完`;
 };
 
+/**
+ * ADMIN 寫入錯誤文案（SD-ORDER §9.4，PRD-020 §7）。E16 的 403 `FORBIDDEN` 有「待辦已關閉」與「範圍外」兩種，
+ * 回應無法區分；作廢入口只會出現在已可讀的訂單頁，故一律採「此待辦已處理，無法作廢」（PRD-020 EX-5）。
+ */
+const adminWriteText = (err: ApiError, ctx: 'adminVoid' | 'adminMediation'): string | null => {
+  const field = payloadString(err, 'field');
+  switch (err.code) {
+    case 'FORBIDDEN':
+      return ctx === 'adminVoid' ? '此待辦已處理，無法作廢' : '無權限檢視此訂單';
+    case 'PAYMENT_STATE_CONFLICT':
+      return ctx === 'adminVoid' ? '此訂單目前不可作廢' : null;
+    case 'ORDER_STATE_CONFLICT':
+      return ctx === 'adminMediation' ? '此訂單已不在爭議處理中，請重新整理' : null;
+    case 'VISITS_NOT_FINISHED':
+      return ctx === 'adminMediation' ? '仍有進行中的行程，請待行程結束後再調解' : null;
+    case 'INVALID_ADJUSTMENT_AMOUNT':
+      return `調解退款不得超過 ${formatMoney(payloadNumber(err, 'maxAmount'))}`;
+    case 'VALIDATION_FAILED':
+      if (ctx === 'adminVoid' && field === 'reason') return '請填寫原因（最多 200 字）';
+      if (field === 'refundDecisions') return '請標示每筆已上傳的退款是否已實際匯出';
+      if (field === 'basis') return '請填寫調解依據（最多 500 字）';
+      if (field === 'adjustment.amount') return '調解退款須為 1 至 999,999 的整數';
+      return null;
+    case 'IDEMPOTENCY_KEY_REUSED':
+      return '請重新送出';
+    case 'ORDER_BUSY':
+      return BUSY;
+    case 'INTERNAL_ERROR':
+      return '系統錯誤，請稍後再試';
+    default:
+      return null;
+  }
+};
+
 export const errorMessage = (err: ApiError, ctx: ErrorContext = 'generic'): string => {
   // 情境專屬文案（TS-016 MQ-11、TS-007 PV-36 / PS-26、TS-024 PF-11、TS-023 SS-10），其餘沿用上層情境
   if (ctx === 'modificationQuote') {
@@ -191,13 +227,18 @@ export const errorMessage = (err: ApiError, ctx: ErrorContext = 'generic'): stri
     if (err.code === 'FORBIDDEN') return '無權限檢視此訂單';
     return errorMessage(err, 'generic');
   }
+  if (ctx === 'proofView') {
+    if (err.code === 'STORAGE_UNAVAILABLE') return '憑證圖片暫時無法載入，請稍後再試';
+    return errorMessage(err, 'payment');
+  }
   if (ctx === 'supplement') {
     if (err.code === 'DEADLINE_PASSED') return deadlineText(err, 'settlement');
     return errorMessage(err, 'payment');
   }
-  if (ctx === 'adminVoid') {
-    if (err.code === 'FORBIDDEN') return '此待辦已處理，無法作廢';
-    return errorMessage(err, 'payment');
+  if (ctx === 'adminVoid' || ctx === 'adminMediation') {
+    const text = adminWriteText(err, ctx);
+    if (text) return text;
+    return errorMessage(err, ctx === 'adminVoid' ? 'payment' : 'generic');
   }
   switch (err.code) {
     case 'NETWORK_ERROR':

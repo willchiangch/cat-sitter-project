@@ -58,9 +58,9 @@
 | **SD-022 行程照護日誌** | ✅ | 前後端 ✅ | ✅ TS-022 | PRD-022 已 Approved，Pure Lazy 逾期判定、SaaS 四級媒體配額、合約保護快照。已完成前後端聯調，防呆、版本衝突樂觀鎖及檔案檢核實裝。 |
 | **SD-017 保母實名認證 (KYC)** | ✅ | 前後端 ✅ | ✅ TS-017 | KYC 狀態機 (UNVERIFIED→PENDING_REVIEW→VERIFIED/REJECTED/SUSPENDED)、GCS Signed URL 10min TTL、Partial Unique Index 防並發重送、BookingService 雙重卡控 (isOpen + VERIFIED)、@Version 樂觀鎖、AFTER_COMMIT 非同步事件通知；前端：保母 5 狀態分支上傳表單 + Admin 待審清單/審查詳情/停權工具；未實名保母公開頁與預約比照停權一律模糊化/攔截 |
 | **SD-019 我的最愛保母** | ✅ | 前後端 ✅ | ✅ TS-019 | 飼主收藏保母（上限 50 位）、公開預約頁愛心 toggle、保母休息中/隱藏中狀態連動顯示、單向隱私（不通知保母） |
-| **SD-020 內部信用指標管理** | ✅ | 前後端 ✅ | ✅ TS-020 | 管理後台增減保母信用點數（Idempotency-Key + 稽核日誌）、低於門檻標註高風險，僅後台可見；為 PRD-020 主流程 E，B/C/D 分別歸屬 SD-017/SD-009 |
+| **SD-020 內部信用指標管理** | Superseded | 前後端 ✅ | ⚠️ TS-020 待依新 PRD-020 重寫 | 舊版：管理後台增減保母信用點數（Idempotency-Key + 稽核日誌）。2026-12-24 起 PRD-020 改為 ADMIN 後台（待辦、訂單唯讀、作廢、調解）歸 SD-ORDER，2026-12-25 M35 實作（`/admin/*` 共用導覽、待辦已處理分頁、調解確認框與調解結果）；信用指標改由 SD-TRUST P29（PRD-029） |
 | **SD-014 訊息中心與通知偏好** | ✅ | 前後端 ✅ | ✅ TS-014 | 支援未讀 Badge、下拉選單、分頁通知中心、iOS風格通知偏好（ACCOUNT_AUTH卡控）及保母端置頂 KYC Banner，E2E 綠燈通過；**已由 SD-NOTIFY 取代**（SD-014 已 Superseded 2026-12-12） |
-| **SD-NOTIFY 通知中心、Email 投遞與通知偏好** | Approved 2026-12-12 | 前後端 ✅，已部署（2026-12-17，main `308194d`）；contract `V20261212_20` 已於第二次發布上線（2026-12-19） | ✅ TS-014（正式站 E2E 455 passed，驗收 ACCEPT_WITH_GAPS） | outbox Email 投遞重寫（搶單 / 退避 / 節流）、`notification_templates` 範本表、依對象兩層彙整通知中心、底部導覽未讀徽章、BR-25 角色前綴路由守衛、偏好只留 Email；expand `V20261212_10` 隨第一次發布，contract `V20261212_20` 於 2026-12-19 第二次發布上線 |
+| **SD-NOTIFY 通知中心、Email 投遞與通知偏好** | Approved 2026-12-12 | 前後端 ✅，已部署（2026-12-17，main `308194d`）；contract `V20261212_20` 已於第二次發布上線（2026-12-19） | ✅ TS-014（正式站 E2E 455 passed，驗收 ACCEPT_WITH_GAPS） | outbox Email 投遞重寫（搶單 / 退避 / 節流）、`notification_templates` 範本表、依對象兩層彙整通知中心、底部導覽未讀徽章、BR-25 角色前綴路由守衛、偏好只留 Email；expand `V20261212_10` 隨第一次發布，contract `V20261212_20` 於 2026-12-19 第二次發布上線；2026-12-25 `V20261224_10`（`ORDER_MEDIATED` 帶結果、`TRUST_CIRCLE_INVITED` 改正式）與 `REFERRAL` 偏好開放（與 SD-ORDER M35 同批） |
 | **SD-018 保母公開檔案管理** | ✅ | 前後端 ✅ | ✅ TS-018 | 5 級 Gating 隱私卡控、Optional JWT 匿名讀取、GCS 事務外上傳 Cache-Busting、@Version 樂觀鎖、敏感詞過濾 TOCTOU 防禦，E2E 綠燈通過 |
 | **Admin Subscription API** | — | 前後端 ✅ | — | 管理員手動覆寫保母 SaaS 方案等級與到期日（Close Beta 早鳥/補償用），`ADMIN_SUBSCRIPTION_SET` 審計日誌，無需獨立 SD |
 | **SD-015 線上支付與金流整合** | 🟡 Designing | — | — | 設計第三方金流、Webhooks 簽章驗證、代收代付撥款紀錄（T+3）與高精度整數運算 |

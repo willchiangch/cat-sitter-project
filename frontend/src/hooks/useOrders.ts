@@ -14,7 +14,7 @@ import {
   listSitterOrders,
   listSubmissions
 } from '../api/orderApi';
-import type { OrderListParams } from '../api/orderApi';
+import type { AdminTaskStatus, OrderListParams } from '../api/orderApi';
 
 /**
  * 訂單 React Query hooks（SD-ORDER §9）。queryKey 一律以 ['order', orderId, ...] 為前綴，
@@ -132,9 +132,14 @@ export const useAdminOrderQuery = (orderId: string) =>
     staleTime: 0
   });
 
-export const useAdminTasksQuery = (status: string, page: number) =>
+export const adminTaskKeys = {
+  all: ['admin-tasks'] as const,
+  list: (status: AdminTaskStatus, page: number) => ['admin-tasks', status, page] as const
+};
+
+export const useAdminTasksQuery = (status: AdminTaskStatus, page: number) =>
   useQuery({
-    queryKey: ['admin-tasks', status, page],
+    queryKey: adminTaskKeys.list(status, page),
     queryFn: () => listAdminTasks({ status, page, size: 20 }),
     staleTime: 0
   });

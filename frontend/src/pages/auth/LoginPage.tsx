@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import { applyLoginRole } from '../../contexts/loginRole';
-import { getSafeRedirectTarget, withSafeRedirect } from '../../utils/safeRedirect';
+import type { AppRole } from '../../contexts/manualRoleSwitch';
+import { postLoginTarget } from '../../contexts/roleHome';
+import { withSafeRedirect } from '../../utils/safeRedirect';
 import { getApiError } from '../../api/apiError';
 import { isWebAuthnSupported, loginWithBiometricCredential } from '../../api/webauthnApi';
 
@@ -29,8 +31,9 @@ const GOOGLE_SCRIPT_ID = 'google-identity-services';
 
 // 開放重導防護一律經 utils/safeRedirect（SD-FRONTEND-SPEC §2.5）：擋 `//`、`/\`、控制字元、跨來源。
 // 過去的 /^\/(?!\/)/ 會放行 `/\evil.example`（NFR-003 G-9）
-const getRedirectTarget = (): string =>
-  getSafeRedirectTarget(new URLSearchParams(window.location.search).get('redirect'), '/demo');
+// 無合法 redirect 時依角色：ADMIN → `/admin/tasks`（SD-FRONTEND-SPEC §2.13、PRD-020 §4.1），其餘 → `/demo`
+const getRedirectTarget = (role: AppRole | null): string =>
+  postLoginTarget(window.location.search, role);
 
 const applyAuthResponseAndRedirect = (data: {
   accessToken?: string;
@@ -44,11 +47,11 @@ const applyAuthResponseAndRedirect = (data: {
   localStorage.setItem('refreshToken', data.refreshToken || '');
   localStorage.setItem('authMode', 'manual');
 
-  applyLoginRole(data);
+  const role = applyLoginRole(data);
 
   // 用整頁重新整理讓 RoleContext 重新從 localStorage 初始化，
   // 避免它 mount 時的自動登入 useEffect 用種子帳號蓋掉這次真實登入
-  window.location.href = getRedirectTarget();
+  window.location.href = getRedirectTarget(role);
 };
 
 const LoginPage: React.FC = () => {
