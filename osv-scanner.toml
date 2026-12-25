@@ -1,6 +1,6 @@
-# osv-scanner 例外清單：每筆必須附原因與到期日（ignoreUntil），到期後 CI 會再次失敗，強制重新評估。
+# osv-scanner 例外清單：每筆必須附原因與到期日（effectiveUntil），到期後 CI 會再次失敗，強制重新評估。
 
 [[IgnoredVulns]]
 id = "GHSA-j78m-9g88-c867"
-ignoreUntil = 2027-01-24
+effectiveUntil = 2027-01-24
 reason = "jjwt-impl <= 0.13.0 JWE 無上限解壓縮，目前無修正版。本專案 JwtUtils 只以 HMAC 驗 JWS（verifyWith(SecretKey) + parseSignedClaims），未設定 JWE 解密金鑰：JWE 在解密前即拒絕、壓縮 JWS 在驗章失敗時拒絕，皆不進入解壓縮（JwtDecompressionBombTest）。修正版發布後升級並移除本列。"
