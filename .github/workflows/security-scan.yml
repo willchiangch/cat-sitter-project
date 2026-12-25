@@ -53,4 +53,4 @@ jobs:
       - name: Install osv-scanner
         run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
       - name: osv-scanner (backend SBOM)
-        run: ~/go/bin/osv-scanner scan source -L backend/target/bom.cdx.json
+        run: ~/go/bin/osv-scanner scan source --config=osv-scanner.toml -L backend/target/bom.cdx.json
