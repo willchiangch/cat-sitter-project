@@ -112,7 +112,7 @@ class InternalTestDataIntegrationTest extends OrderIntegrationTestBase {
         submitProof(orderId, refund, sitterToken());
         mvc.perform(postJson("/api/orders/{o}/payment-disputes", ownerToken(), key(), Map.of("description", "x"), orderId)).andExpect(status().isOk());
         mvc.perform(postJson("/api/admin/orders/{o}/mediation", bearer(admin, "ADMIN"), key(),
-                Map.of("refundDecisions", List.of(Map.of("paymentId", refund.toString(), "exported", true))), orderId)).andExpect(status().isOk());
+                Map.of("basis", "測試調解", "refundDecisions", List.of(Map.of("paymentId", refund.toString(), "exported", true))), orderId)).andExpect(status().isOk());
         UUID manual = fx.user("journey-manual-keep@e2e-journey.test", "OWNER");
         mvc.perform(post("/api/internal/cron/test-data/cleanup-e2e-journeys").header("X-Internal-Secret", SECRET)).andExpect(status().isOk());
         for (String table : List.of("orders", "order_items", "order_item_pets", "payments", "payment_submissions", "modification_requests",

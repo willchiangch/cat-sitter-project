@@ -118,15 +118,28 @@ export const CANCEL_REASON_LABELS: Record<string, string> = {
   ADMIN_MEDIATED: '平台調解後取消'
 };
 
-/** ADMIN 待辦類型（E28 `type`） */
+/** ADMIN 待辦類型（E28 `type`；PRD-020 §4.2 字面） */
 export const ADMIN_TASK_TYPE_LABELS: Record<string, string> = {
-  INITIAL_PAYMENT_UNVERIFIED: '初次付款逾時未核對',
-  MODIFICATION_PAYMENT_DISPUTE: '變更款項爭議',
+  INITIAL_PAYMENT_UNVERIFIED: '首次付款待核對',
+  MODIFICATION_PAYMENT_DISPUTE: '款項爭議',
   SERVICE_DISPUTE: '服務爭議'
 };
 export const ADMIN_TASK_STATUS_LABELS: Record<string, string> = {
   OPEN: '待處理',
   RESOLVED: '已處理'
+};
+/** ADMIN 待辦處理結果（E27 / E28 `resolution`；PRD-020 §4.2 字面） */
+export const ADMIN_TASK_RESOLUTION_LABELS: Record<string, string> = {
+  SITTER_VERIFIED: '保母已確認',
+  SITTER_REJECTED: '保母已駁回',
+  ADMIN_VOIDED: '平台已作廢',
+  ADMIN_MEDIATED: '平台已調解'
+};
+
+/** 調解結果（E2 / E27 `mediation.outcome`；PRD-020 §4.6） */
+export const MEDIATION_OUTCOME_LABELS: Record<string, string> = {
+  COMPLETED: '已結案',
+  CANCELLED: '已取消'
 };
 
 const label = (map: Record<string, string>, status: string | null | undefined) =>
@@ -154,6 +167,10 @@ export const adminTaskTypeLabel = (s: string | null | undefined) =>
   label(ADMIN_TASK_TYPE_LABELS, s);
 export const adminTaskStatusLabel = (s: string | null | undefined) =>
   label(ADMIN_TASK_STATUS_LABELS, s);
+export const adminTaskResolutionLabel = (s: string | null | undefined) =>
+  label(ADMIN_TASK_RESOLUTION_LABELS, s);
+export const mediationOutcomeLabel = (s: string | null | undefined) =>
+  label(MEDIATION_OUTCOME_LABELS, s);
 
 /** 行程狀態完整文字：`DONE` + `SYSTEM` 另加「系統自動結束」 */
 export const visitStatusFullLabel = (

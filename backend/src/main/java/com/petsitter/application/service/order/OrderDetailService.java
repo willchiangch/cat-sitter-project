@@ -17,6 +17,7 @@ import com.petsitter.application.service.fulfill.ServiceDateRange;
 import com.petsitter.application.service.fulfill.VisitQueryService;
 import com.petsitter.application.service.fulfill.VisitView;
 import com.petsitter.domain.model.order.ActorRole;
+import com.petsitter.domain.model.order.CancelReasonCode;
 import com.petsitter.domain.model.order.InitiatedBy;
 import com.petsitter.domain.model.order.ModificationContent;
 import com.petsitter.domain.model.order.ModificationRequest;
@@ -131,7 +132,8 @@ public class OrderDetailService {
         OrderDetailResponse.Counterpart counterpart = role == ActorRole.ADMIN ? null
                 : new OrderDetailResponse.Counterpart(counterpartId, counterpartName);
 
-        List<PaymentView> payments = paymentViews.list(order, role, adminView, now);
+        List<Payment> paymentRows = paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
+        List<PaymentView> payments = paymentViews.list(order, paymentRows, role, adminView, now);
         if (!adminView) {
             payments = payments.stream().map(PaymentView::withoutSnapshot).toList();
         }
@@ -161,8 +163,40 @@ public class OrderDetailService {
                 order.getQuestionnaireStatus().name(), name(order.getQuestionnaireExemptReason()), payments,
                 open.map(m -> new OrderDetailResponse.OpenModification(m.getId(), m.getStatus().name(),
                         m.getInitiatedBy().name())).orElse(null),
-                cancellation, order.getCompletedAt(), disputeWindowEndsAt, netPaid, now, hint, actions,
-                null, null, null);
+                cancellation, mediation(order, paymentRows), order.getCompletedAt(), disputeWindowEndsAt, netPaid, now, hint,
+                actions, null, null, null);
+    }
+
+    /**
+     * E2 / E27 {@code mediation}（SD-ORDER §6.3，PRD-020 §4.6）：只在可能是調解結案的終態（COMPLETED 且 completed_by = ADMIN、
+     * 或 CANCELLED 且 ADMIN_MEDIATED）才查 {@code ORDER_MEDIATED} log（審查第 3 輪 O-6）；payments 沿用 E2 既有那次查詢。
+     * {@code mediatedAt} 取訂單終態時間（completed_at / cancelled_at），不取 log created_at（O-4、R4-2）。
+     * 舊資料 payload {@code basis} 缺鍵或為 null → 退回手動 ADMIN_ADJUSTMENT 的 adjustment_basis，仍無則不輸出（CQ-54）。
+     */
+    private OrderDetailResponse.Mediation mediation(Order order, List<Payment> paymentRows) {
+        boolean completedByAdmin = order.getStatus() == OrderStatus.COMPLETED && order.getCompletedBy() == ActorRole.ADMIN;
+        boolean cancelledByMediation = order.getStatus() == OrderStatus.CANCELLED
+                && order.getCancelReasonCode() == CancelReasonCode.ADMIN_MEDIATED;
+        if (!completedByAdmin && !cancelledByMediation) {
+            return null;
+        }
+        Optional<OrderLog> log = orderLogRepository.findByOrderIdAndActionTypeOrderByCreatedAtAsc(order.getId(), "ORDER_MEDIATED")
+                .stream().findFirst();
+        if (log.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> payload = log.get().getPayload() == null ? Map.of() : log.get().getPayload();
+        List<Payment> adjustments = paymentRows.stream().filter(p -> p.getPurpose() == PaymentPurpose.ADMIN_ADJUSTMENT).toList();
+        String basis = payload.get("basis") instanceof String b ? b : null;
+        if (basis == null) {
+            basis = adjustments.stream().filter(p -> p.getSourcePaymentId() == null).map(Payment::getAdjustmentBasis)
+                    .filter(Objects::nonNull).findFirst().orElse(null);
+        }
+        Object outcome = payload.get("outcome");
+        OffsetDateTime mediatedAt = completedByAdmin ? order.getCompletedAt() : order.getCancelledAt();
+        return new OrderDetailResponse.Mediation(outcome == null ? order.getStatus().name() : outcome.toString(), mediatedAt, basis,
+                adjustments.stream().map(p -> new OrderDetailResponse.MediationAdjustment(p.getId(), p.getAmount(),
+                        p.getSourcePaymentId() == null ? "MANUAL" : "EXPORTED_REFUND")).toList());
     }
 
     private static String name(Enum<?> e) {

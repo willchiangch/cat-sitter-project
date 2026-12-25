@@ -124,6 +124,37 @@ class OrderIdentitySecurityTest extends OrderIntegrationTestBase {
     }
 
     @Test
+    @DisplayName("PRD-020 AC-1.2 ADMIN 端點越權：OWNER / SITTER token（本人訂單）呼叫 E27、E28、E16、E29 → 403 ROLE_MISMATCH、回應不含訂單資料、訂單 / payment / 待辦不變；無 token → 401 UNAUTHENTICATED")
+    void adminEndpointsRejectNonAdmin() throws Exception {
+        UUID orderId = book(today().plusDays(5));
+        UUID pay = quote(orderId);
+        submitProof(orderId, pay, ownerToken());
+        UUID task = UUID.randomUUID();
+        jdbc.update("INSERT INTO admin_tasks (id, type, order_id, payment_id, status, opened_by_role) VALUES (?, 'INITIAL_PAYMENT_UNVERIFIED', ?, ?, 'OPEN', 'SYSTEM')",
+                task, orderId, pay);
+        Map<String, Object> before = jdbc.queryForMap("SELECT o.status, o.version, p.status AS ps, t.status AS ts FROM orders o "
+                + "JOIN payments p ON p.order_id = o.id JOIN admin_tasks t ON t.order_id = o.id WHERE o.id = ?", orderId);
+        List<BiFunction<String, UUID, MockHttpServletRequestBuilder>> eps = List.of(
+                (t, id) -> getAs("/api/admin/orders/{o}", t, id),
+                (t, id) -> getAs("/api/admin/tasks", t),
+                (t, id) -> postJson("/api/admin/orders/{o}/payments/{p}/void", t, key(), Map.of("reason", "x"), id, pay),
+                (t, id) -> postJson("/api/admin/orders/{o}/mediation", t, key(), Map.of("basis", "x"), id));
+        for (BiFunction<String, UUID, MockHttpServletRequestBuilder> e : eps) {
+            for (String token : List.of(ownerToken(), sitterToken())) {
+                JsonNode r = body(mvc.perform(e.apply(token, orderId)).andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.code").value("ROLE_MISMATCH")));
+                assertThat(r.has("orderId")).isFalse();
+                assertThat(r.has("content")).isFalse();
+            }
+            mvc.perform(e.apply(null, orderId)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+        assertThat(jdbc.queryForMap("SELECT o.status, o.version, p.status AS ps, t.status AS ts FROM orders o "
+                + "JOIN payments p ON p.order_id = o.id JOIN admin_tasks t ON t.order_id = o.id WHERE o.id = ?", orderId)).isEqualTo(before);
+        // 本人（ADMIN）成功
+        mvc.perform(getAs("/api/admin/orders/{o}", bearer(admin, "ADMIN"), orderId)).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("PRD-005 AC-1.8：E1 body 夾帶 ownerId 等身分欄位被忽略（身分取自 token）")
     void identityFieldsIgnored() throws Exception {
         Map<String, Object> body = new java.util.HashMap<>(bookingBody(sitter, List.of(today().plusDays(3)), 1, 500, petA));

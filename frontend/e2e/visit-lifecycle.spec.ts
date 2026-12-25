@@ -18,6 +18,7 @@ import {
   addMinutesIso,
   buildDashboardCard,
   buildOrderDetail,
+  buildOrderVisitItem,
   buildSitterCareLog,
   buildVisitDetail,
   buildVisitList,
@@ -784,38 +785,40 @@ test.describe('TS-008 訂單詳情行程區塊（mock）', () => {
     );
   });
 
+  // 2026-12-24 起 ADMIN 行程區塊改以 E27 `visits[]` 唯讀列出（日期、方案、狀態），不另呼叫 F1、不展開檢核項
+  // （SD-ORDER §9.1 Q-3、`admin-order-visit-{visitId}`）
   test('V-58 ADMIN 訂單詳情行程區塊唯讀：無開始 / 結束 / 命名 / 檢核項編輯元素', async ({
     page
   }) => {
     await mockDemoSession(page, 'admin');
+    const base = order('ADMIN', 'DISPUTED', { modifications: [], adminTasks: [], logs: [] });
+    const planId = base.groups![0].planId;
     await mockApi(
       page,
       'GET',
       apiPath.adminOrder(A),
-      ok(order('ADMIN', 'DISPUTED', { modifications: [], adminTasks: [], logs: [] }))
+      ok({
+        ...base,
+        visits: [
+          buildOrderVisitItem({
+            visitId: 'vm3',
+            serviceDate: D0,
+            planId,
+            status: 'IN_PROGRESS',
+            careLogSubmitted: false
+          })
+        ]
+      })
     );
     await mockApi(page, 'GET', apiPath.payments(A), ok([]));
-    await mockVisits(
-      page,
-      buildVisitList(
-        [
-          buildVisitRow({
-            visitId: 'vm3',
-            status: 'IN_PROGRESS',
-            startedAt,
-            careLog: { submitted: false },
-            checklist: tasks('vm3', FEED_TASKS, 1)
-          })
-        ],
-        { orderId: A, orderStatus: 'DISPUTED' }
-      )
-    );
     await step('V-58 /admin/orders/{M} 行程區塊', page, async () => {
       await page.goto(`/admin/orders/${A}`);
-      const row = page.getByTestId('admin-order-detail-visit-row-vm3');
+      const row = page.getByTestId('admin-order-visit-vm3');
       await expect(row).toBeVisible();
-      await row.getByRole('button', { name: /檢核項/ }).click();
-      await expect(page.getByTestId('admin-order-detail-visit-checklist-vm3')).toBeVisible();
+      await expect(row).toContainText(D0);
+      await expect(row).toContainText(base.groups![0].planTitle);
+      await expect(row).toContainText('執行中');
+      await expect(page.getByTestId('admin-order-visit-vm3-care-log-link')).toHaveCount(0);
       for (const sel of [
         'sitter-visit-panel-btn-start',
         'sitter-visit-panel-btn-complete',
@@ -823,10 +826,7 @@ test.describe('TS-008 訂單詳情行程區塊（mock）', () => {
         'sitter-visit-panel-checklist-input-new'
       ])
         await expect(page.getByTestId(sel)).toHaveCount(0);
-      await expect(row.locator('input, textarea, [draggable="true"]')).toHaveCount(0);
-      await expect(row.getByRole('button', { name: /開始|結束|修改名稱|刪除|新增/ })).toHaveCount(
-        0
-      );
+      await expect(row.locator('input, textarea, button, [draggable="true"]')).toHaveCount(0);
     });
   });
 });

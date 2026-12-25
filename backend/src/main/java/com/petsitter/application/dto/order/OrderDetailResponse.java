@@ -1,5 +1,7 @@
 package com.petsitter.application.dto.order;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -12,7 +14,7 @@ public record OrderDetailResponse(UUID orderId, String status, String role, Coun
                                   List<Group> groups, List<VisitItem> visits, String questionnaireStatus,
                                   String questionnaireExemptReason, List<PaymentView> payments,
                                   OpenModification openModification, Cancellation cancellation,
-                                  OffsetDateTime completedAt, OffsetDateTime disputeWindowEndsAt, Integer netPaid,
+                                  Mediation mediation, OffsetDateTime completedAt, OffsetDateTime disputeWindowEndsAt, Integer netPaid,
                                   OffsetDateTime serverTime, CompletionHint completionHint, List<String> allowedActions,
                                   // E27 only
                                   List<ModificationSummary> modifications, List<AdminTaskItem> adminTasks,
@@ -52,6 +54,18 @@ public record OrderDetailResponse(UUID orderId, String status, String role, Coun
     }
 
     public record Cancellation(String cancelledBy, String reasonCode, String reason, OffsetDateTime cancelledAt) {
+    }
+
+    /**
+     * O15 / O17 調解結果（PRD-020 §4.6、BR-15；SD-ORDER §6.3 E2 {@code mediation}）。{@code basis} 舊資料可能缺（null 不輸出）；
+     * {@code adjustments} 無調解退款時為空陣列。
+     */
+    @Schema(name = "OrderMediation")
+    public record Mediation(String outcome, OffsetDateTime mediatedAt, String basis, List<MediationAdjustment> adjustments) {
+    }
+
+    /** {@code source}：{@code MANUAL}（手動調解退款）/ {@code EXPORTED_REFUND}（已匯出退款的等額補登）。 */
+    public record MediationAdjustment(UUID paymentId, int amount, String source) {
     }
 
     public record CompletionHint(String code, OffsetDateTime autoCompleteAt) {

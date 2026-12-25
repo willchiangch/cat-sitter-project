@@ -4,8 +4,8 @@ import com.petsitter.application.exception.NotificationException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * NA8 輸入驗證（SD-NOTIFY §6.3 NA8，BR-2、BR-18、AC-3.3、AC-3.7）：{@code category} 只接受 {@code ORDER_AFFAIR} 與
- * {@code ACCOUNT_AUTH}（後者只接受 {@code enableEmail = true}，no-op）；{@code enableEmail} 必填布林；舊相容欄位
+ * NA8 輸入驗證（SD-NOTIFY §6.3 NA8，BR-2、BR-18、AC-3.3、AC-3.7）：{@code category} 只接受 {@code ORDER_AFFAIR}、
+ * {@code REFERRAL}（2026-12-24 起，§13.10 N-3）與 {@code ACCOUNT_AUTH}（後者只接受 {@code enableEmail = true}，no-op）；{@code enableEmail} 必填布林；舊相容欄位
  * {@code enableInApp} 出現且非 {@code true} → 400。驗證先於寫入。
  */
 public final class NotificationPreferenceValidator {
@@ -25,7 +25,8 @@ public final class NotificationPreferenceValidator {
             throw NotificationException.validation("category");
         }
         String category = c.asString();
-        if (!NotificationCategories.ORDER_AFFAIR.equals(category) && !NotificationCategories.ACCOUNT_AUTH.equals(category)) {
+        if (!NotificationCategories.ORDER_AFFAIR.equals(category) && !NotificationCategories.REFERRAL.equals(category)
+                && !NotificationCategories.ACCOUNT_AUTH.equals(category)) {
             throw NotificationException.validation("category");
         }
         JsonNode e = body.get("enableEmail");

@@ -84,8 +84,11 @@ export interface ReadAllResponse {
   updated: number;
 }
 
-/** NA7 只回這兩類、固定此順序（SD-NOTIFY §6.3 NA7、BR-18） */
-export type EmailPreferenceCategory = 'ORDER_AFFAIR' | 'ACCOUNT_AUTH';
+/**
+ * NA7 只回這三類、固定此順序 `ORDER_AFFAIR` → `REFERRAL` → `ACCOUNT_AUTH`（SD-NOTIFY §6.3 NA7、BR-18；
+ * 2026-12-24 起含 `REFERRAL`，§13.10 N-3）；NA8 接受 `ORDER_AFFAIR`、`REFERRAL`（`ACCOUNT_AUTH` 只接受 true）
+ */
+export type EmailPreferenceCategory = 'ORDER_AFFAIR' | 'REFERRAL' | 'ACCOUNT_AUTH';
 
 export interface NotificationPreferenceItem {
   category: EmailPreferenceCategory;

@@ -52,7 +52,7 @@ class E2eJourneyCleanupIntegrationTest extends VisitCareLogTestBase {
         submitProof(orderA, refund, sitterToken());
         mvc.perform(postJson("/api/orders/{o}/payment-disputes", ownerToken(), key(), Map.of("description", "x"), orderA)).andExpect(status().isOk());
         mvc.perform(postJson("/api/admin/orders/{o}/mediation", bearer(admin, "ADMIN"), key(),
-                Map.of("refundDecisions", List.of(Map.of("paymentId", refund.toString(), "exported", true))), orderA)).andExpect(status().isOk());
+                Map.of("basis", "測試調解", "refundDecisions", List.of(Map.of("paymentId", refund.toString(), "exported", true))), orderA)).andExpect(status().isOk());
 
         // ---- 訂單 B：行程進行中，檢核項、日誌媒體（完成 + 未完成槽位）、日誌草稿
         defaultTasks(planA, "[\"餵食\",\"換水\"]");

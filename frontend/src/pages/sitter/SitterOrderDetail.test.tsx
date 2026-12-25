@@ -131,3 +131,36 @@ describe('SitterOrderDetail 免填標籤（SD-ORDER §9.2）', () => {
     expect(q('sitter-order-eval-regular-badge')).toBeNull();
   });
 });
+
+describe('SitterOrderDetail 調解結果（SD-ORDER §9.2、PRD-020 AC-3.3 / 3.4）', () => {
+  it('O17：取消結果「平台調解後取消」+ sitter-order-detail-mediation-result', () => {
+    state.evaluation = null;
+    state.detail = {
+      ...detail,
+      status: 'CANCELLED',
+      cancellation: { cancelledBy: 'ADMIN', reasonCode: 'ADMIN_MEDIATED' },
+      mediation: {
+        outcome: 'CANCELLED',
+        mediatedAt: '2026-12-05T06:30:00Z',
+        basis: '服務未開始',
+        adjustments: []
+      }
+    } as OrderDetail;
+    render();
+    expect(q('sitter-order-detail-cancel-result')?.textContent).toContain('平台調解後取消');
+    const block = q('sitter-order-detail-mediation-result');
+    expect(block?.textContent).toContain('已取消');
+    expect(block?.textContent).toContain('無調解退款');
+  });
+
+  it('無 mediation（O11 / O12 結案）→ 不渲染調解結果區塊', () => {
+    state.evaluation = null;
+    state.detail = {
+      ...detail,
+      status: 'COMPLETED',
+      completedAt: '2026-12-05T06:30:00Z'
+    } as OrderDetail;
+    render();
+    expect(q('sitter-order-detail-mediation-result')).toBeNull();
+  });
+});

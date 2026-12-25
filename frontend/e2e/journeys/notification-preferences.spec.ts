@@ -44,13 +44,16 @@ const NA8_PATH = '/api/notifications/preferences';
 const LOCKED_NOTE = '帳號與安全通知無法關閉';
 const MANDATORY_NOTE =
   '關閉後，付款提醒、付款逾期取消、付款憑證被駁回、平台作廢付款或補款的通知仍會寄送 Email';
+const REFERRAL_NOTE = '保母夥伴邀請、婉拒後的轉介推薦';
+// NA7 回三類（TS-014 NP-01；SD-NOTIFY §6.3 NA7、§13.10 N-3）
 const DEFAULT_PREFS: NotificationPreferencesView = {
   items: [
     { category: 'ORDER_AFFAIR', enableEmail: true, editable: true },
+    { category: 'REFERRAL', enableEmail: true, editable: true },
     { category: 'ACCOUNT_AUTH', enableEmail: true, editable: false }
   ]
 };
-const HIDDEN_CATEGORIES = ['SUBSCRIPTION_MAINTENANCE', 'SERVICE_RECORD', 'REFERRAL'];
+const HIDDEN_CATEGORIES = ['SUBSCRIPTION_MAINTENANCE', 'SERVICE_RECORD'];
 
 interface Sitter {
   account: TestAccount;
@@ -214,7 +217,7 @@ test.describe('TS-014 §2.4 通知偏好（NP-01 ~ NP-11）', () => {
     const page = await openBrowserAs(browser, pNew);
     const na7Calls = trackApiCalls(page, 'GET', NA8_PATH);
     await step(
-      'NP-01 P-new 開 /demo 點 btn-go-preferences：兩個開關、帳號安全鎖定、說明文字、無站內開關',
+      'NP-01 P-new 開 /demo 點 btn-go-preferences：三個開關、帳號安全鎖定、說明文字、無站內開關',
       page,
       async () => {
         await page.goto('/demo');
@@ -222,8 +225,12 @@ test.describe('TS-014 §2.4 通知偏好（NP-01 ~ NP-11）', () => {
         await expect(page).toHaveURL(/\/preferences$/);
         const orderAffair = page.getByTestId('preferences-toggle-order-affair-email');
         const accountAuth = page.getByTestId('preferences-toggle-account-auth-email');
+        const referral = page.getByTestId('preferences-toggle-referral-email');
         await expect(orderAffair).toBeChecked();
         await expect(orderAffair).toBeEnabled();
+        await expect(referral).toBeChecked();
+        await expect(referral).toBeEnabled();
+        await expect(page.getByTestId('preferences-referral-note')).toHaveText(REFERRAL_NOTE);
         await expect(accountAuth).toBeChecked();
         await expect(accountAuth).toBeDisabled();
         await expect(page.getByTestId('preferences-account-auth-locked-note')).toHaveText(
@@ -233,7 +240,7 @@ test.describe('TS-014 §2.4 通知偏好（NP-01 ~ NP-11）', () => {
           MANDATORY_NOTE
         );
         const switches = page.getByTestId('preferences-page').getByRole('switch');
-        await expect(switches).toHaveCount(2);
+        await expect(switches).toHaveCount(3);
         const inAppSwitches = await page
           .getByTestId('preferences-page')
           .getByRole('switch', { name: /站內/ })
@@ -250,7 +257,7 @@ test.describe('TS-014 §2.4 通知偏好（NP-01 ~ NP-11）', () => {
     await page.context().close();
 
     await apiStep(
-      'NP-01 NA7 → 200，items 恰 2 列依序 ORDER_AFFAIR / ACCOUNT_AUTH，無 enableInApp、無隱藏類別',
+      'NP-01 NA7 → 200，items 恰 3 列依序 ORDER_AFFAIR / REFERRAL / ACCOUNT_AUTH，無 enableInApp、無隱藏類別',
       async () => {
         const na7 = await notifyApi.getPreferences(request, pNew);
         expect(na7.status).toBe(200);
@@ -375,7 +382,7 @@ test.describe('TS-014 §2.4 通知偏好（NP-01 ~ NP-11）', () => {
         expect(call.requestBody).toEqual({ category: 'ORDER_AFFAIR', enableEmail: false });
         const res = await responseBodyOf<NotificationPreferencesView>(call);
         expect(prefOf(res, 'ORDER_AFFAIR')?.enableEmail).toBe(false);
-        expect(prefOf(res, 'ACCOUNT_AUTH')).toEqual(DEFAULT_PREFS.items[1]);
+        expect(prefOf(res, 'ACCOUNT_AUTH')).toEqual(prefOf(DEFAULT_PREFS, 'ACCOUNT_AUTH'));
         await expect(toggle).toBeEnabled();
         return { request: call.requestBody, status: call.status, response: res };
       }

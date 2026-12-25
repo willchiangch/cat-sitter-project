@@ -1,5 +1,7 @@
 package com.petsitter.application.dto.order;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -77,7 +79,10 @@ public final class ModificationResponses {
     public record Mediated(UUID orderId, String status, List<UUID> adjustmentPaymentIds) {
     }
 
-    public record AdminTaskItem(UUID taskId, String type, UUID orderId, UUID paymentId, String status, OffsetDateTime createdAt) {
+    /** E28 每列；{@code resolution} / {@code resolvedAt} 只在 RESOLVED 時有值（null 不輸出）。schema 名與 E27 的 AdminTaskItem 區分。 */
+    @Schema(name = "AdminTaskListItem")
+    public record AdminTaskItem(UUID taskId, String type, UUID orderId, UUID paymentId, String status, String resolution,
+                                OffsetDateTime createdAt, OffsetDateTime resolvedAt) {
     }
 
     public record Ledger(String month, String serverMonth, int totalIncome, List<LedgerOrder> orders) {

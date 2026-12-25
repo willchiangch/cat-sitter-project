@@ -36,7 +36,11 @@ public class PaymentViews {
 
     /** @param viewer OWNER / SITTER / ADMIN */
     public List<PaymentView> list(Order order, ActorRole viewer, boolean includeSnapshot, OffsetDateTime now) {
-        List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
+        return list(order, paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId()), viewer, includeSnapshot, now);
+    }
+
+    /** 以呼叫端已依 {@code created_at, id} 讀出的 payments 組裝（E2 / E27 與調解結果共用同一次查詢）。 */
+    public List<PaymentView> list(Order order, List<Payment> payments, ActorRole viewer, boolean includeSnapshot, OffsetDateTime now) {
         if (payments.isEmpty()) {
             return List.of();
         }

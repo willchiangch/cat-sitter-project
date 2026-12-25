@@ -144,7 +144,7 @@ public class AdminOrderService {
                     base.lastServiceDate(), base.reviewExpiresAt(), base.baseAmount(), base.quote(), base.sitterTier(),
                     base.modificationPricingMode(), base.groups(), base.visits(), base.questionnaireStatus(),
                     base.questionnaireExemptReason(), base.payments(), base.openModification(), base.cancellation(),
-                    base.completedAt(), base.disputeWindowEndsAt(), base.netPaid(), base.serverTime(), null, actions,
+                    base.mediation(), base.completedAt(), base.disputeWindowEndsAt(), base.netPaid(), base.serverTime(), null, actions,
                     modificationQueryService.summaries(order), tasks, logs);
         });
     }
@@ -172,49 +172,74 @@ public class AdminOrderService {
         return support.readOnly(() -> {
             Page<AdminTask> res = adminTaskRepository.findList(st, ftp, PageRequest.of(p, sz));
             return new PageResponse<>(res.getContent().stream().map(t -> new ModificationResponses.AdminTaskItem(t.getId(),
-                    t.getType().name(), t.getOrderId(), t.getPaymentId(), t.getStatus().name(), t.getCreatedAt())).toList(),
+                    t.getType().name(), t.getOrderId(), t.getPaymentId(), t.getStatus().name(),
+                    t.getStatus() == AdminTaskStatus.RESOLVED && t.getResolution() != null ? t.getResolution().name() : null,
+                    t.getCreatedAt(), t.getStatus() == AdminTaskStatus.RESOLVED ? t.getResolvedAt() : null)).toList(),
                     p, sz, res.getTotalElements());
         });
     }
 
     // ------------------------------------------------------------------ E29
 
+    /** 調解依據上限（code point，PRD-020 BR-9）。 */
+    private static final int MAX_BASIS = 500;
+
     record ParsedMediation(Map<UUID, Boolean> decisions, Integer adjustmentAmount, String basis) {
     }
 
+    /**
+     * E29。判斷順序（SD-ORDER §6.3 E29）：G4 → G5（範圍外，先於欄位）→ G6（Idempotency-Key、basis、adjustment.amount、
+     * refundDecisions 格式）→ G7 → L → 409 非 DISPUTED → 409 VISITS_NOT_FINISHED → 400 refundDecisions 未涵蓋 → 422 金額上限。
+     * 不呼叫 PlanPolicy（PRD-020 EX-21）。
+     */
     public ModificationResponses.Mediated mediate(UUID orderId, ModificationRequests.Mediation req) {
         CurrentActor actor = CurrentActor.fromToken();
         Order order = support.loadOrder(orderId);
         accessPolicy.requireReadable(order);
         IdempotencyContext ctx = validator.requireIdempotencyKey();
         ParsedMediation parsed = parse(req);
-        requireDecisionsCover(orderId, parsed);
         IdempotencyClaim claim = support.claim(ctx);
         return support.inLockedTx(orderId, locked -> applyMediation(locked, actor, parsed, claim));
     }
 
     private ParsedMediation parse(ModificationRequests.Mediation req) {
+        String basis = validator.requiredText(basisOf(req), "basis", MAX_BASIS);
+        Integer amount = null;
+        if (req != null && req.adjustment() != null) {
+            amount = validator.amount(req.adjustment().amount(), "adjustment.amount", 1, settings.getMaxAmount(), true, 0);
+        }
         Map<UUID, Boolean> decisions = new LinkedHashMap<>();
         if (req != null && req.refundDecisions() != null) {
             for (ModificationRequests.RefundDecision d : req.refundDecisions()) {
                 if (d == null || d.exported() == null) {
                     throw OrderException.validation("refundDecisions");
                 }
-                decisions.put(validator.uuid(d.paymentId(), "refundDecisions"), d.exported());
+                UUID id = validator.uuid(d.paymentId(), "refundDecisions");
+                if (decisions.putIfAbsent(id, d.exported()) != null) {
+                    throw OrderException.validation("refundDecisions");
+                }
             }
-        }
-        Integer amount = null;
-        String basis = null;
-        if (req != null && req.adjustment() != null) {
-            amount = validator.amount(req.adjustment().amount(), "adjustment.amount", 1, settings.getMaxAmount(), true, 0);
-            basis = validator.requiredText(req.adjustment().basis(), "adjustment.basis", 500);
         }
         return new ParsedMediation(decisions, amount, basis);
     }
 
-    /** 每筆 SUBMITTED 退款都必須標 exported（缺 → 400，payload paymentIds）。鎖外讀值、鎖後重驗。 */
-    private void requireDecisionsCover(UUID orderId, ParsedMediation parsed) {
-        List<String> missing = paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(orderId).stream()
+    /**
+     * 依據來源：頂層 {@code basis} 優先；頂層缺欄（含 JSON null，不含空字串）且 {@code adjustment.basis} 有值時退回後者
+     * （M35 過渡，舊前端；M36 刪除此退回）。兩者都經同一驗證，錯誤一律 {@code field=basis}。
+     */
+    private static String basisOf(ModificationRequests.Mediation req) {
+        if (req == null) {
+            return null;
+        }
+        if (req.basis() != null) {
+            return req.basis();
+        }
+        return req.adjustment() == null ? null : req.adjustment().basis();
+    }
+
+    /** 每筆 SUBMITTED 退款都必須標 exported（缺 → 400，payload paymentIds）。鎖後判斷（PRD-020 EX-10）；payments 由呼叫端鎖後載入一次傳入。 */
+    private static void requireDecisionsCover(List<Payment> payments, ParsedMediation parsed) {
+        List<String> missing = payments.stream()
                 .filter(p -> p.getDirection() == PaymentDirection.REFUND && p.getStatus() == PaymentStatus.SUBMITTED)
                 .filter(p -> !parsed.decisions().containsKey(p.getId()))
                 .map(p -> p.getId().toString()).toList();
@@ -236,8 +261,8 @@ public class AdminOrderService {
         if (!inProgress.isEmpty()) {
             throw new OrderException(OrderErrorCode.VISITS_NOT_FINISHED, Map.of("visitIds", inProgress));
         }
-        requireDecisionsCover(o.getId(), parsed);
         List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(o.getId());
+        requireDecisionsCover(payments, parsed);
         List<Payment> exported = payments.stream().filter(p -> p.getDirection() == PaymentDirection.REFUND
                 && p.getStatus() == PaymentStatus.SUBMITTED && Boolean.TRUE.equals(parsed.decisions().get(p.getId()))).toList();
         int autoAdjust = exported.stream().mapToInt(Payment::getAmount).sum();
@@ -315,7 +340,8 @@ public class AdminOrderService {
         payload.put("resolvedAdminTaskIds", resolved);
         payload.put("transitions", transitions);
         orderLogWriter.write(locked, "ORDER_MEDIATED", Actor.admin(actor.userId()), payload);
-        notifier.both(o, "ORDER_MEDIATED", false, com.petsitter.application.service.notify.NotificationParams.empty());
+        // PRD-020 BR-13：outcomeLabel 一律傳（O15「已結案」、O17「已取消」）
+        notifier.both(o, "ORDER_MEDIATED", false, OrderNotifier.mediationParams(outcome));
         if (supplementSubmittedVoided) {
             // SD-NOTIFY §13.3 O-4：N-28 不可關閉（baseline CQ-73）
             notifier.both(o, "SUPPLEMENT_VOIDED_BY_ADMIN", true, com.petsitter.application.service.notify.NotificationParams.empty());

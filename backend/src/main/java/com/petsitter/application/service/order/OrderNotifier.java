@@ -5,6 +5,7 @@ import com.petsitter.application.service.notify.NotificationCommand;
 import com.petsitter.application.service.notify.NotificationParams;
 import com.petsitter.application.service.notify.NotificationService;
 import com.petsitter.domain.model.order.Order;
+import com.petsitter.domain.model.order.OrderStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +47,11 @@ public class OrderNotifier {
         UUID subject = "OWNER".equals(role) ? order.getSitterId() : order.getOwnerId();
         notificationService.enqueue(new NotificationCommand(recipient, role, subject, type, NotificationCategories.ORDER_AFFAIR,
                 mandatory, order.getId(), link, params));
+    }
+
+    /** {@code ORDER_MEDIATED} 參數（SD-ORDER §7.2、SD-NOTIFY §7.3）：O15 終態 COMPLETED →「已結案」，O17 CANCELLED →「已取消」。 */
+    public static NotificationParams mediationParams(String outcome) {
+        return NotificationParams.of("outcomeLabel", OrderStatus.COMPLETED.name().equals(outcome) ? "已結案" : "已取消");
     }
 
     /** 憑證用途標籤（{@code PAYMENT_PROOF_SUBMITTED} / {@code PAYMENT_REJECTED} 的 {@code proofLabel}）。 */

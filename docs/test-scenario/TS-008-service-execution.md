@@ -193,7 +193,7 @@
 | V-55 | §4.6-3（SD-FULFILL CQ-11） | sitter | 開啟 `/sitter/orders/{M}` | `sitter-order-visit-status-{VM2}`「已取消」、`sitter-order-visit-label-{VM2}`「到府餵食」 | — | 截圖 |
 | V-56 | BR-7 前置 | owner | E24 申報款項爭議 | — | E2 `status=DISPUTED` | API JSON |
 | V-57 | AC-1.2-2；BR-7 | sitter | 平移 G2 −1（VM6 = `D0`）；VM6 面板點 `-btn-start` | 「執行中」 | F3 200 `orderStatus=DISPUTED`；E2 仍 `DISPUTED`；[INS] 新增 `VISIT_STARTED`（`visitId=VM6`）、無新 `ORDER_STARTED` | 截圖 + API JSON |
-| V-58 | AC-3.5-4；EX-4 | admin | 以 `admin` 呼叫 F1（M）；開啟 `/admin/orders/{M}` 行程區塊 | 行程區塊唯讀：無開始 / 結束 / 命名 / 檢核項編輯元素 | F1 200；`careLog` 只含 `submitted`；E27 `logs[]` 含 `VISIT_STARTED`（VM3、VM6）且與 [INS] `orderLogs` 一致；V-48、V-52、V-53 被拒的操作沒有對應列 | 截圖 + API JSON |
+| V-58 | AC-3.5-4；EX-4 | admin | 以 `admin` 呼叫 F1（M）；開啟 `/admin/orders/{M}` 行程區塊 | 行程區塊依 E27 `visits[]` 唯讀列出（`admin-order-visit-{visitId}`：日期、方案、狀態；SD-ORDER §9.1 CQ-56，畫面不呼叫 F1、無檢核項展開）；區塊內無任何 input / button / 編輯元素；未送出日誌者無 `admin-order-visit-{visitId}-care-log-link` | F1 200；`careLog` 只含 `submitted`；E27 `logs[]` 含 `VISIT_STARTED`（VM3、VM6）且與 [INS] `orderLogs` 一致；V-48、V-52、V-53 被拒的操作沒有對應列 | 截圖 + API JSON |
 | V-59 | AC-2.2-2；AC-2.5-3 / EX-23（循序版：同意先）；BR-7 | system | 平移 G1 −4（VM4 = `D-3`、VM5 = `D-2`）；呼叫 C7（`orderId=M`） | — | 計數 1 / 0 / 0；[INS] VM4 `CLOSED_BY_SYSTEM`、VM5 仍 `PENDING`、VM2（已 `CANCELLED`、日期已逾期）仍 `CANCELLED`；`status` 仍 `DISPUTED`；新增 `VISITS_CLOSED_BY_SYSTEM`（`visitIds=[VM4]`），無 SYSTEM 的 `ORDER_STARTED` | API JSON |
 | V-60 | AC-2.4-4；BR-7 | system | FT2 VM3 `STARTED_AT`、`minutes=-1450`；呼叫 FC1（`orderId=M`） | — | 計數 1 / 0 / 0；[INS] VM3 `DONE`、`completionSource=SYSTEM`；VM6（剛開始）仍 `IN_PROGRESS`；`status` 仍 `DISPUTED`；新增 `VISIT_AUTO_COMPLETED`（`visitId=VM3`） | API JSON |
 | V-61 | EX-12（開始先） | admin | E29 選 O15 調解結案（不登記退款） | — | 409 `VISITS_NOT_FINISHED`，`payload.visitIds=[VM6]`；E2 仍 `DISPUTED` | API JSON |
@@ -325,6 +325,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-25 | V-58 畫面斷言依 SD-ORDER M35（CQ-56）改為 E27 `visits[]` 唯讀列、移除檢核項展開（狀態維持 Approved） | SD-ORDER M35 實作，`frontend/e2e/visit-lifecycle.spec.ts` V-58 同步 |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：V-85 欄位錯誤文案定為「名稱最多 20 字」 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC §2.9 |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：V-11 日誌期限文案改「請於 TPE(completedAt + 24h) 前送出」，與 TS-022 CL-16 / CL-30 一致；V-85 依全站輸入規則（不截斷，超長或格式錯誤即時顯示欄位錯誤並停用送出，不發請求）改斷言欄位錯誤 + 儲存停用 + 未發出 F5，伺服器端 400 保留為 API 備註 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC 全站輸入欄位規則 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：保母訂單詳情行程列 testid 改帶 `{visitId}`（V-26、V-55、V-75、V-80）；V-69 新增待處理卡已逾期未關閉時的 `sitter-dashboard-visit-deadline-passed-{visitId}`「已超過可開始期限，系統將自動關閉」（PRD-008 AC-3.2）；ADMIN 可讀範圍改為 `DISPUTED` 或曾有任何待辦：V-62 加 `COMPLETED` 且已 `RESOLVED` 待辦 → 200（PRD-008 AC-3.5 情境 4），V-E12 改為從未有待辦 → 403；Email 斷言收斂為 `emailStatus=SUPPRESSED_TEST`（V-31、V-39、§4）。狀態維持 Approved | SD-ORDER §6.3 / §10.4、SD-FULFILL §9.1、PRD-008 §4.5 / AC-3.2 / AC-3.5 核准後修訂 |

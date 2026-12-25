@@ -11,6 +11,7 @@ import App from './App';
 import RequireAuth from './components/auth/RequireAuth';
 import RequireRole from './components/auth/RequireRole';
 import RoleRouteGuard from './components/auth/RoleRouteGuard';
+import AdminLayout from './components/admin/AdminLayout';
 import PublicPageShell from './components/layout/PublicPageShell';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
@@ -53,6 +54,7 @@ import AdminSubscriptionPage from './pages/admin/AdminSubscriptionPage';
 import { NotificationGroupsPage } from './pages/shared/NotificationGroupsPage';
 import { NotificationDetailPage } from './pages/shared/NotificationDetailPage';
 import { useRole } from './contexts/useRole';
+import { roleHomePath } from './contexts/roleHome';
 import { isValidSubjectKey } from './api/notificationApi';
 import { notificationsHomeOf } from './components/notifications/notificationRoutes';
 import { PreferencesPage } from './pages/shared/PreferencesPage';
@@ -145,6 +147,12 @@ function LegacySitterProfileRedirect() {
   return <Navigate to={`/booking/${encodeURIComponent(sitterId!)}`} replace />;
 }
 
+/** `/`：已登入 ADMIN → `/admin/tasks`，其餘 → `/demo`（SD-FRONTEND-SPEC §2.13） */
+function RootRedirect() {
+  const { currentRole } = useRole();
+  return <Navigate to={roleHomePath(currentRole)} replace />;
+}
+
 /** 舊通知中心路由 `/notifications` → `/{目前角色}/notifications`；ADMIN → `/demo`（SD-NOTIFY §9.1） */
 function LegacyNotificationsRedirect() {
   const { currentRole } = useRole();
@@ -190,7 +198,7 @@ const appRouteElements = (
     <Route element={<RequireAuth />}>
       <Route element={<App />}>
         <Route element={<RoleRouteGuard />}>
-          <Route path="/" element={<Navigate to="/demo" replace />} />
+          <Route path="/" element={<RootRedirect />} />
           <Route path="/demo" element={<DemoHome />} />
 
           <Route element={<RequireRole roles={['sitter']} />}>
@@ -259,18 +267,29 @@ const appRouteElements = (
             />
           </Route>
 
+          {/*
+           * `/admin/*` 一律 RequireRole（OWNER / SITTER 導回 `/demo`，SD-ORDER CQ-53）+ 共用導覽 `admin-nav-*`
+           * （SD-ORDER §9.1）。`/admin/sitters` 過渡轉址至 `/admin/trust-scores`（SD-ORDER M35、CQ-57；
+           * SD-TRUST P29-6 上線時反轉，SD-FRONTEND-SPEC §2.13）
+           */}
           <Route element={<RequireRole roles={['admin']} />}>
-            <Route path="/admin/orders/:orderId" element={<AdminOrderRoute />} />
-            <Route path="/admin/tasks" element={<AdminTasksPage />} />
-            <Route
-              path="/admin/resolve/:orderId"
-              element={<RedirectWithOrderId to={(id) => `/admin/orders/${id}`} />}
-            />
-            <Route path="/admin/kyc" element={<AdminKycList />} />
-            <Route path="/admin/trust-scores" element={<AdminTrustScores />} />
-            <Route path="/admin/kyc/sitters/:sitterId" element={<AdminKycDetailRoute />} />
-            <Route path="/admin/forbidden-keywords" element={<AdminForbiddenKeywords />} />
-            <Route path="/admin/subscription" element={<AdminSubscriptionPage />} />
+            <Route element={<AdminLayout />}>
+              <Route path="/admin/orders/:orderId" element={<AdminOrderRoute />} />
+              <Route path="/admin/tasks" element={<AdminTasksPage />} />
+              <Route
+                path="/admin/resolve/:orderId"
+                element={<RedirectWithOrderId to={(id) => `/admin/orders/${id}`} />}
+              />
+              <Route path="/admin/kyc" element={<AdminKycList />} />
+              <Route path="/admin/trust-scores" element={<AdminTrustScores />} />
+              <Route
+                path="/admin/sitters"
+                element={<Navigate to="/admin/trust-scores" replace />}
+              />
+              <Route path="/admin/kyc/sitters/:sitterId" element={<AdminKycDetailRoute />} />
+              <Route path="/admin/forbidden-keywords" element={<AdminForbiddenKeywords />} />
+              <Route path="/admin/subscription" element={<AdminSubscriptionPage />} />
+            </Route>
           </Route>
 
           <Route path="/notifications" element={<LegacyNotificationsRedirect />} />

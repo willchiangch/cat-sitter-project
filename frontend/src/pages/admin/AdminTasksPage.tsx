@@ -1,45 +1,76 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/ui/Button';
-import { adminTaskStatusLabel, adminTaskTypeLabel } from '../../components/ui/statusLabels';
+import { adminTaskResolutionLabel, adminTaskTypeLabel } from '../../components/ui/statusLabels';
 import { LoadingBlock, PageContainer, QueryErrorBlock } from '../../components/orders/common';
 import { useAdminTasksQuery } from '../../hooks/useOrders';
+import type { AdminTaskStatus } from '../../api/orderApi';
 import { formatDateTime } from '../../utils/datetime';
 
-/** ADMIN 待辦（SD-ORDER §9.1 `/admin/tasks`，E28；created_at 由舊到新） */
+const TABS: { status: AdminTaskStatus; id: string; label: string; empty: string }[] = [
+  { status: 'OPEN', id: 'open', label: '待處理', empty: '目前沒有待辦' },
+  { status: 'RESOLVED', id: 'resolved', label: '已處理', empty: '目前沒有已處理的待辦' }
+];
+
+/**
+ * ADMIN 待辦（SD-ORDER §9.1 `/admin/tasks`，E28；PRD-020 §4.2、BR-3）：ADMIN 登入後的預設頁。
+ * 「待處理」（預設，`status=OPEN`）/「已處理」（`status=RESOLVED`）兩分頁，皆依建立時間由舊到新、每頁 20 筆；
+ * 整列可點進 `/admin/orders/{orderId}`；已處理分頁另顯示處理結果。
+ */
 const AdminTasksPage: React.FC = () => {
   const navigate = useNavigate();
-  const [status, setStatus] = useState<'OPEN' | 'RESOLVED'>('OPEN');
+  const [status, setStatus] = useState<AdminTaskStatus>('OPEN');
   const [page, setPage] = useState(0);
   const { data, isLoading, error, refetch } = useAdminTasksQuery(status, page);
   const totalPages = data ? Math.max(1, Math.ceil(data.totalElements / data.size)) : 1;
+  const tab = TABS.find((t) => t.status === status)!;
+  const open = (orderId: string) => navigate(`/admin/orders/${orderId}`);
+
   return (
     <PageContainer>
-      <h2 style={{ margin: 0, color: 'var(--color-on-surface)' }}>平台待辦</h2>
-      <div>
-        <label className="field-label" htmlFor="task-status">
-          狀態
-        </label>
-        <select
-          id="task-status"
-          className="form-input"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value as 'OPEN' | 'RESOLVED');
-            setPage(0);
-          }}
-        >
-          <option value="OPEN">{adminTaskStatusLabel('OPEN')}</option>
-          <option value="RESOLVED">{adminTaskStatusLabel('RESOLVED')}</option>
-        </select>
+      <h2 style={{ margin: 0, color: 'var(--color-on-surface)' }}>待辦</h2>
+      <div className="btn-row" role="tablist">
+        {TABS.map((t) => {
+          const selected = t.status === status;
+          return (
+            <Button
+              key={t.status}
+              variant="secondary"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => {
+                setStatus(t.status);
+                setPage(0);
+              }}
+              data-testid={`admin-tasks-tab-${t.id}`}
+              style={{
+                padding: '0.5rem 1rem',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                background: selected
+                  ? 'var(--color-primary-container)'
+                  : 'var(--color-surface-low)',
+                color: selected
+                  ? 'var(--color-on-primary-container)'
+                  : 'var(--color-on-surface-variant)'
+              }}
+            >
+              {t.label}
+            </Button>
+          );
+        })}
       </div>
       {isLoading ? (
         <LoadingBlock />
       ) : error ? (
         <QueryErrorBlock error={error} onRetry={() => refetch()} />
       ) : !data || data.content.length === 0 ? (
-        <p className="muted" style={{ textAlign: 'center' }}>
-          目前沒有待辦
+        <p
+          className="muted"
+          style={{ textAlign: 'center', margin: 0 }}
+          data-testid="admin-tasks-empty"
+        >
+          {tab.empty}
         </p>
       ) : (
         <>
@@ -50,17 +81,27 @@ const AdminTasksPage: React.FC = () => {
               style={{ padding: '1rem', cursor: 'pointer', gap: '0.25rem' }}
               role="link"
               tabIndex={0}
-              onClick={() => navigate(`/admin/orders/${t.orderId}`)}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(`/admin/orders/${t.orderId}`)}
+              onClick={() => open(t.orderId)}
+              onKeyDown={(e) => e.key === 'Enter' && open(t.orderId)}
               data-testid={`admin-task-item-${t.taskId}`}
             >
               <strong>{adminTaskTypeLabel(t.type)}</strong>
               <span className="muted">訂單 {t.orderId.slice(0, 8).toUpperCase()}</span>
-              <span className="muted">{formatDateTime(t.createdAt)}</span>
+              <span className="muted">建立時間 {formatDateTime(t.createdAt)}</span>
+              {status === 'RESOLVED' && (
+                <span style={{ color: 'var(--color-on-surface)' }}>
+                  處理結果：{adminTaskResolutionLabel(t.resolution)}
+                </span>
+              )}
             </div>
           ))}
           <div className="btn-row" style={{ justifyContent: 'center', alignItems: 'center' }}>
-            <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <Button
+              variant="secondary"
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               上一頁
             </Button>
             <span className="muted" style={{ whiteSpace: 'nowrap' }}>
@@ -70,6 +111,7 @@ const AdminTasksPage: React.FC = () => {
               variant="secondary"
               disabled={page + 1 >= totalPages}
               onClick={() => setPage(page + 1)}
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               下一頁
             </Button>
