@@ -248,7 +248,7 @@ stateDiagram-v2
 | 鎖 | 改變訂單主狀態、payment、變更請求、行程狀態的操作，先 `SELECT ... FOR NO KEY UPDATE` 鎖訂單列，`SET LOCAL lock_timeout = '3s'`；逾時 → 409 `ORDER_BUSY` + `Retry-After: 1`（CQ-50）。子實體一律透過鎖父訂單序列化；其他模組（例如 SD-FULFILL 改行程、照護日誌的暫存 / 上傳 / 刪除 / 送出，CQ-81）必須呼叫 SD-ORDER 提供的鎖入口 |
 | 版本 | 實體保留 `@Version` 作為最後防線；不接受客戶端傳入 version。畫面過期時以關鍵值比對（例：客戶端帶 `expectedAmount`，與目前值不符 → 409 `PRICE_CHANGED`）（CQ-35） |
 | 稽核 | 每次轉移寫一筆 `order_logs`（action、操作者、payload），**與狀態變更同一交易**（不使用 `REQUIRES_NEW`） |
-| 通知 | **不可關閉的類別**：付款提醒（含併入報價通知的提醒）、付款逾期取消、憑證駁回、ADMIN 作廢、ADMIN 調解作廢補款（O15 / O17 作廢 `SUBMITTED` 補款，PRD-024 BR-15；PRD-014 CQ-14）、收款帳號變更（帳號安全）、給保母的 KYC 通知（核准、退件、停權、解除停權，PRD-017 BR-19）；其餘依 PRD-014 偏好（CQ-73）。outbox = `notifications` 表（歸 SD-NOTIFY）：轉移交易內呼叫 `NotificationService.enqueue()`（`MANDATORY` 交易傳播）寫入站內通知與投遞欄位；Email 由排程搶單寄送，Resend 帶 `Idempotency-Key = notification.id`，最多 5 次指數退避，4xx 直接判失敗（429 / 408 除外，視為暫時錯誤，有 `Retry-After` 依其排程，否則指數退避，計入 5 次上限）（CQ-33、CQ-52） |
+| 通知 | **不可關閉的類別**：付款提醒（含併入報價通知的提醒）、付款逾期取消、憑證駁回、ADMIN 作廢、ADMIN 調解作廢補款（O15 / O17 作廢 `SUBMITTED` 補款，PRD-024 BR-15；PRD-014 CQ-14）、收款帳號變更（帳號安全）、給保母的 KYC 通知（核准、退件、停權、解除停權，PRD-017 BR-19）、ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`，PRD-012 主流程 D.6、CQ-D1）；其餘依 PRD-014 偏好（CQ-73）。outbox = `notifications` 表（歸 SD-NOTIFY）：轉移交易內呼叫 `NotificationService.enqueue()`（`MANDATORY` 交易傳播）寫入站內通知與投遞欄位；Email 由排程搶單寄送，Resend 帶 `Idempotency-Key = notification.id`，最多 5 次指數退避，4xx 直接判失敗（429 / 408 除外，視為暫時錯誤，有 `Retry-After` 依其排程，否則指數退避，計入 5 次上限）（CQ-33、CQ-52） |
 | 冪等 | 會被重試的寫入操作帶 `Idempotency-Key`，範圍 = （使用者, HTTP method + 路由樣板, key）。保存 request hash（multipart = 各欄位值 + 檔案 SHA-256）。同 key 同 hash 重送 → 回放第一次的狀態碼與 body（2xx 與 409 / 422 業務錯誤會記錄；5xx 與 `ORDER_BUSY` 不記錄，可重試；body 不含簽名網址等時效性資料）；同 key 不同 hash → 422 `IDEMPOTENCY_KEY_REUSED`；處理中（`locked_until = now + 30s` 未過）→ 409 `IDEMPOTENCY_IN_PROGRESS`，過期可被接手（CQ-51）；有效期 `IDEMPOTENCY_KEY_TTL_HOURS`，以 `expires_at > now()` 判斷 |
 | 外部 I/O | GCS 上傳、寄信、第三方呼叫不得在持有訂單鎖的交易內；上傳先於交易，交易失敗時刪除已上傳物件，另有孤兒檔清除排程 |
 | 排程 | Cloud Scheduler → `/api/internal/cron/*`；先唯讀查出候選，再逐筆以獨立交易處理（鎖住後重驗條件，`SKIP LOCKED`），一筆失敗不影響其他筆；可重跑 |
@@ -445,7 +445,7 @@ stateDiagram-v2
 | CQ-70 | 多錯誤同時成立的判斷順序 | 見 §3.7 判斷順序 | §3.7 |
 | CQ-71 | `DEADLINE_PASSED` payload 三卡三種寫法 | `deadline` = 期限名稱，`deadlineAt` = 時間值 | §3.7 |
 | CQ-72 | 收款帳號快照未要求加密 | 與即時帳號同樣加密，金鑰無預設值 | §3.3 |
-| CQ-73 | 哪些通知不可關閉 | 付款提醒（含併入報價通知的提醒）、**付款**逾期取消、憑證駁回、ADMIN 作廢、ADMIN 調解作廢補款（2026-12-11 補，PRD-014 CQ-14，使用者 2026-12-11 決定）、收款帳號變更、給保母的 KYC 通知（2026-12-07 補，PRD-017 BR-19）；評估逾期（O4）等其他通知依偏好 | §3.6 |
+| CQ-73 | 哪些通知不可關閉 | 付款提醒（含併入報價通知的提醒）、**付款**逾期取消、憑證駁回、ADMIN 作廢、ADMIN 調解作廢補款（2026-12-11 補，PRD-014 CQ-14，使用者 2026-12-11 決定）、收款帳號變更、給保母的 KYC 通知（2026-12-07 補，PRD-017 BR-19）、ADMIN 人工設定訂閱等級 / 到期日的保母通知（2026-12-24 補，PRD-012 CQ-D1，使用者 2026-12-24 決定）；評估逾期（O4）等其他通知依偏好 | §3.6 |
 | CQ-74 | 預約日期與金額上限 | 最遠今天 + 365 天；單筆 ≤ 999,999 | O1、§4 |
 | CQ-75 | 修改收款帳號是否重新驗證身分 | MVP 不要求，改後立即發不可關閉的通知 | §3.6（PRD-025） |
 | CQ-76 | 判斷順序修正：冪等回放須在認證後；權限類 403 應先於狀態類 409；`MODIFICATION_*` 內部順序與 `VISIT_ALREADY_STARTED` 位置（PRD-016 CQ-11） | 見 §3.7 判斷順序 | §3.7 |
@@ -465,6 +465,8 @@ stateDiagram-v2
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 狀態 In Review → Approved（§3.6 不可關閉清單新增 ADMIN 人工設定訂閱通知） | 使用者 2026-12-24「核准 baseline」 |
+| 2026-12-24 | §3.6「通知」不可關閉類別與 §7 CQ-73 補列「ADMIN 人工設定訂閱等級 / 到期日的保母通知（`ACCOUNT_AUTH`）」。屬規格內容變更（不可關閉清單是 PRD-014 BR-4 的唯一來源），狀態 Approved → In Review，待使用者再次核准；前例 2026-12-07 / 2026-12-11 同類補列係使用者當次明確核准 baseline 修訂故維持 Approved，本次使用者只核准四張 PRD、未核准本列，故退回 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.1、R2-6；PRD-012 主流程 D.6、CQ-D1（使用者決定 2026-12-24） |
 | 2026-12-19 | 狀態改為 Approved（熟客名單（保母登錄）核准後修訂，使用者核准，與 PRD-001 同批） | 使用者 2026-12-19「核准 PRD-001、baseline、PRD-005、PRD-006」 |
 | 2026-12-19 | 依審查 B3-S1 補 §1.2 資源歸屬一列「預約門禁名單、熟客名單（保母登錄）」：讀寫皆限該 sitter、不公開（揭露範圍依 PRD-001 §3）。狀態維持 In Review，與上一列同批核准 | `docs/reviews/00-DOMAIN-BASELINE.prd.review.md` B3-S1 |
 | 2026-12-19 | 核准後修訂：熟客名單（保母登錄），依 PRD-001 CQ-21~28 / 使用者 2026-12-19 決定，待與 PRD-001 同批核准。§2.1 新增「熟客名單（保母登錄）」列（四個等級都可用）；§2.2 註明熟客名單不屬於鎖定期間被擋的「問卷設定」；§3.5 新增 `SITTER_LISTED` 情境、改寫「沒有保母自訂的永久免填名單」一句、免填優先序改為 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`；§6「熟客」定義不擴大，新增名詞「熟客名單（保母登錄）」；§7 CQ-59 推翻原決定，CQ-58、CQ-67 加註。狀態 Approved → In Review | 使用者 2026-12-19 決定（推翻 CQ-59）；PRD-001 審查第 3 輪 R3-I1、R3-S5 |

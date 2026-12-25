@@ -90,3 +90,98 @@
 
 - SD-IDENTITY 交接清單已寫在 SD-ORDER §8.5、§2.4.2、§10.4，第 1 輪列的項目都有落點；N2 的白名單行為一併交給 SD-IDENTITY 決定。
 - TS-005（X-6）/ TS-006（X-7）仍未修訂，狀態同第 1 輪。
+
+---
+
+## 第 3 輪（2026-12-24，PRD-020 併入回寫）
+
+> 受審：`docs/sd/SD-ORDER.md`（In Review），分支 `docs/prd-019-020-010-rewrite`，HEAD `fd763ce`，範圍 = `git diff cf0b38f..HEAD -- docs/sd/SD-ORDER.md`（§1.10、§2.3.4 E28、§2.4.1 批次版註記、§4.5、§6.3 E2 / E27 / E28 / E29、§7.1、§7.2、§8.4.2 M35 / M36、§9.1–§9.4、§10.3、§11.4、§12 CQ-53 / CQ-54）。
+> 基準：PRD-020（Approved 2026-12-24，含核准後修訂 EX-2）；baseline（Approved）；SD-GLOBAL-SPEC §2.8（分頁全域上限 100、模組可訂更小）；SD-FRONTEND-SPEC §2.13。PRD-010、PRD-014 為 In Review。
+> 使用者已決、不列為問題：CQ-53（`/admin/*` 一律 `RequireRole` 導回）、CQ-54（舊資料依據退回 `adjustment_basis`、否則「（未記錄）」）、PRD-020 CQ-1~14。
+> 唯讀查證：`db/migration` 最大版號 `V20261220_10`；Flyway 未設 `outOfOrder`（預設 false）；`AdminOrderService.java:60`（`MAX_PAGE_SIZE = 50`）、`:207–212`（現況依據只讀 `adjustment.basis`）、`:229`（`now = clock.now()`）、`:295`（`completedAt = now`）、`:312`（payload 已有 `basis` 鍵，未手動調整時值為 null）、`:316`（`ORDER_MEDIATED` 傳 `NotificationParams.empty()`）；`OrderLogWriter.java:50`（log `createdAt = OffsetDateTime.now(clock)`，另取一次時間）；`frontend/src/pages/admin/AdminTasksPage.tsx:12`（已有 `OPEN` / `RESOLVED` 選擇）；`frontend/src/routes.tsx:262–273`（沒有 `/admin/sitters` 路由，也沒有 catch-all）；`RequireRole.tsx:15`（導回 `/demo`）；`deploy.yml`（同一個 job 內先 Cloud Run、再 Firebase Hosting）；`docs/test-scenario/TS-020-admin-dashboard.md`（仍是舊版「內部信用指標」，未依新 PRD-020 重寫）；`SD-FULFILL.md:1091`。
+
+### 結論
+
+**需修正**：0 項阻擋、3 項重要、7 項建議、3 項待使用者回答。
+
+- 追溯：PRD-020 AC 21 / 21 都列在 §1.10（8 + 8 + 5），各有後端測試類別或 TS-020 畫面驗證。EX-1~EX-21 都對到 E29 錯誤順序（§6.3 第 1759 行）或 §9.4 文案。沒有新錯誤碼，§6.5 不需要修改。
+- 安全：E16 / E27 / E28 / E29 角色由 `@PreAuthorize` 擋（G3 `ROLE_MISMATCH`）；E29 的 G5 範圍外 403 排在欄位驗證與狀態檢查之前，符合 EX-3。E2 `mediation` 只露出 PRD-020 BR-15 指定的欄位（`outcome`、`mediatedAt`、`basis`、`adjustments[]`），不含 ADMIN 身分與 log 其他 payload，可以接受。
+- 資料：不新增遷移。`resolved_at`、`ux_payments_adjustment_manual`、`ix_order_logs_action`、`adjustment_basis` 都已存在於 §5.1。E28 上限 50 符合 GLOBAL §2.8「模組可訂更小上限（例：SD-ORDER 50）」，AC-1.3 用 `size=101` 測試仍得 400。
+- 滾動部署：`adjustment.basis` 退回機制方向正確（先後端、再前端，M36 再收回）。E2 / E27 / E28 只是新增欄位，舊前端不受影響。舊程式搭配新範本、新程式搭配舊範本都能渲染（SD-NOTIFY §5.4，已對照 `NotificationTemplateRenderer` 未引用鍵只記 WARN）。
+- 併發：E29 / E16 沿用訂單鎖與三段式冪等，沒有新的鎖或 TOCTOU。
+
+**與上游核准狀態的關係**：本 SD 新增內容只依 PRD-020（Approved），沒有依 PRD-010 / PRD-014 的規格內容；§2.4.1 第 429 行的批次版只是待設計註記，不是規格。所以依硬性規則 2，**本 SD 可以單獨核准**。但 AC-3.1 的通知文案「結果：已結案 / 已取消」要靠 SD-NOTIFY `V20261224_10` 才成立，而 SD-NOTIFY 必須等 PRD-014、PRD-010 核准（見 SD-NOTIFY 第 5 輪 B1），發布上有耦合，見 O-2。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| O-1 | 重要 | §1.10 第 256 行「TS-020（依 PRD-020 重寫）」；§10.3 | `docs/test-scenario/TS-020-admin-dashboard.md` 仍是舊版（內部信用指標、3 個 Scenario），PRD-020 §9.2 要求的重寫還沒做。流程原本是 `/ts` 在 `/sd` 之前，所以目前無法核對 TS 需要的 testid 與造資料能力，例如：DISPUTED + `SUBMITTED` 退款、`IN_PROGRESS` 行程、兩個 ADMIN 帳號、FREE + 鎖定保母。§10.4 的 provision 看起來足夠（ADMIN 角色、`inspect` 含 `adminTasks.resolution` / `resolvedAt` 與通知 `emailStatus`），但沒有 TS 可以確認 | 先跑 `/ts` 重寫 TS-020，再核准本 SD；或核准時註明「TS-020 撰寫若需要新 testid 或 provision 參數，以核准後修訂處理」 |
+| O-2 | 重要 | §8.4.2 M35 第 2174 行「與 SD-NOTIFY `V20261224_10` 同一次發布（…兩者先後不影響）」；§1.10 AC-3.1 | 「先後不影響」只代表不會出錯，不代表 AC 成立：M35 先上、`V20261224_10` 沒上的話，`ORDER_MEDIATED` 會渲染成舊文字「平台已完成此訂單的調解」，AC-3.1 不通過。SD-NOTIFY 要等 PRD-014 / PRD-010 回到 Approved 才能核准，所以 M35 可能比範本早準備好 | M35 加一句：「AC-3.1 的驗收以 `V20261224_10` 已部署為前提；SD-NOTIFY 未核准時 M35 可以先發布，但 TS-020 AC-3.1 延到範本上線後驗收」；或請使用者決定 SD-NOTIFY 的 `ORDER_MEDIATED` 部分先單獨核准（Q-1） |
+| O-3 | 重要 | §9.1 第 2235 行 `/admin/orders/:orderId` 的 API 欄（只列 E27、E10、E12、E13、E16、E29）；SD-FULFILL 第 1091 行「其餘 PRD-020 改寫時定義」 | PRD-020 §4.3 第 2 點要求唯讀顯示「行程與已送出的照護日誌（PRD-008、PRD-022）」。E27 的 `visits[]` 只有 `careLogSubmitted`，沒有日誌內容；日誌要靠 SD-FULFILL F13（ADMIN 可讀，`adminReadable`）。目前兩份 SD 都沒有定義 ADMIN 頁的行程 / 日誌區塊：SD-FULFILL 留給「PRD-020 改寫時」，本 SD 改寫後又沒有接手，造成斷鏈 | 在本 SD §9.1 的 API 欄補 F1 / F13（或明寫只用 E27 `visits[]`），並定義日誌的呈現方式，建議預設見 Q-3。SD-FULFILL 第 1091 行同步改成引用本 SD（跨 SD，見下方） |
+| O-4 | 建議 | §6.3 E2 `mediation` 第 1574 行「`mediatedAt` = 該 log `created_at`（與 `completed_at` / `cancelled_at` 同交易同一 `Clock` 值）」 | 現況兩者不是同一個值：`completedAt = now`（`AdminOrderService.java:229` 取一次），log 的 `createdAt` 在 `OrderLogWriter.java:50` 另外呼叫一次 `OffsetDateTime.now(clock)`，正式環境會相差數毫秒。測試用固定 Clock 會通過，但文件描述不正確，有人可能拿它當等值斷言或用來對帳 | 二選一：(a) `OrderLogWriter.write` 多收一個 `OffsetDateTime at` 參數，由 E29 傳同一個 `now`；(b) 刪掉括號，只保留「= log `created_at`」。建議 (a)，畫面上調解時間與結案時間才會一致 |
+| O-5 | 建議 | 第 1574 行「log payload 無 `basis`」、CQ-54 | 現況 payload 一律有 `basis` 鍵（`AdminOrderService.java:312`），未手動調整時值是 JSON `null`，所以「無 `basis`」實際上是「鍵存在但為 null」。另外，舊資料有手動調整時，payload 的 `basis` 與 `adjustment_basis` 本來就是同一個值，退回 `adjustment_basis` 實際上不會多找到資料（使用者已決，保留無妨） | 文字改成「payload `basis` 缺鍵或為 null」；`OrderDetailMediationIntegrationTest` 的舊資料案例用 `"basis": null` 造資料，不要用缺鍵 |
+| O-6 | 建議 | 第 1574 行「讀取多 1 次 `order_logs` 查詢」 | 寫法讀起來像每次 E2 都要查。E2 是最常用的端點，訂單非 `COMPLETED` / `CANCELLED` 時不可能有 `ORDER_MEDIATED` | 註明只在 `status ∈ {COMPLETED, CANCELLED}` 時查；`cancel_reason_code` 已可直接判斷 O17，只有 `COMPLETED` 需要用 `completed_by = ADMIN` 判斷，可以再省掉查詢 |
+| O-7 | 建議 | §10.3 第 2347 行 `AdminVoidConcurrencyIntegrationTest`「後到者依是否已過授權檢查得 403 或 409」 | 沒有寫怎麼讓兩個分支都穩定重現；只跑兩個執行緒時，通常只會出現 403 分支 | 寫明兩個案例：(1) 依序呼叫（ADMIN-1 完成後 ADMIN-2 才送）→ 403；(2) 以 `@MockitoSpyBean OrderLockService` 在 ADMIN-2 授權通過後、取鎖前用 `CountDownLatch` 停住，讓 ADMIN-1 先完成 → 409。兩個案例都斷言作廢 log 1 筆、每方通知 1 則 |
+| O-8 | 建議 | §9.1 第 2235 行 `/admin/orders/:orderId` testid | AC-1.4 要斷言「待辦列『款項爭議 / 待處理』」與「稽核紀錄時間正序」，但這兩個區塊沒有 testid，E2E 只能靠文字定位，順序斷言不穩 | 比照 §9.3 慣例補 `admin-order-task-{taskId}`、`admin-order-log-{index}`（或 `admin-order-logs` 容器），並回寫 PRD-020 §9 |
+| O-9 | 建議 | §6.3 E29 過渡相容 第 1755 行 | 只處理「新後端 + 舊前端」。如果新版發布後要退回後端（舊後端 + 新前端），新前端送 `adjustment: { amount }` 不帶 `adjustment.basis`，舊後端會回 400 `field=adjustment.basis`，有調解金額的送出全部失敗 | 在 M36 之前，新前端有填金額時一併送 `adjustment.basis = basis`（後端以頂層為準，不影響結果），M36 時兩邊一起移除。或者明寫「本次發布不支援後端單獨退版」 |
+| O-10 | 建議 | 第 429 行 `SitterBookabilityQuery` 批次版 | 註記放在 §2.4.1 內文，沒有進入任何待辦清單；其中 `GatekeeperQuery` 批次版屬 SD-IDENTITY（尚未撰寫），本 SD 無法自行加入 | 登記到 `_sd-cross-check.md` 或 `00-SD-PLAN.md` 的待辦，標明 SD-SUPPLY（PRD-019）、SD-TRUST（PRD-010）、SD-IDENTITY 三方，避免 PRD-019 / 010 的 SD 撰寫時漏掉 |
+| O-11 | 建議 | §9.2 第 2255 行「`source=EXPORTED_REFUND` 的行**可附**『（已匯出退款補登）』說明」 | 「可附」不是確定的規格，前端與 TS 無法依此斷言；PRD-020 §4.6 沒有定義這段文字（硬性規則 3） | 見 Q-2 |
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| Q-1 | AC-3.1 依賴 SD-NOTIFY `V20261224_10`，而 SD-NOTIFY 要等 PRD-014 / PRD-010 核准。核准順序怎麼排？ | 依序核准 PRD-014、PRD-010 → SD-NOTIFY + SD-ORDER，同一則訊息也可以，但 PRD 要寫在前面。不拆 SD-NOTIFY |
+| Q-2 | 調解結果區塊中，已匯出退款的等額補登是否顯示「（已匯出退款補登）」？（AC-2.3 會同時出現 500 補登與 1000 手動，不標示的話飼主看不出差別） | 顯示，文字固定「（已匯出退款補登）」，並回寫 PRD-020 §4.6 |
+| Q-3 | ADMIN 訂單頁的行程與照護日誌怎麼呈現？（PRD-020 §4.3 要求顯示「已送出的照護日誌」） | 以 E27 `visits[]` 唯讀列出行程；`careLogSubmitted=true` 的行程提供連結到既有 `/orders/:orderId/visits/:visitId/care-log`（SD-FULFILL F13，ADMIN 可讀），不在 ADMIN 頁內嵌日誌內容 |
+| Q-4 | `/admin/sitters`（PRD-029，SD-TRUST P29-6 待設計）上線前，導覽 `admin-nav-sitters` 指向不存在的路由；`routes.tsx` 沒有 catch-all，會顯示空白頁 | 過渡期新增 `/admin/sitters` → `Navigate replace` 到現有 `/admin/trust-scores`；P29-6 上線時反轉（SD-FRONTEND-SPEC §2.13 已規定 `/admin/trust-scores` → `/admin/sitters`） |
+
+### 跨 SD
+
+- **SD-FULFILL 第 1091 行**：「`/admin/orders/:orderId`（行程區塊）…其餘 PRD-020 改寫時定義」需要改成引用 SD-ORDER §9.1（O-3 / Q-3 決定後）。
+- **SD-NOTIFY**：M35 與 `V20261224_10` 的驗收耦合（O-2）。
+- **SD-TRUST P29-6 / SD-FRONTEND-SPEC §2.13**：`/admin/sitters` 過渡路由（Q-4）。
+- **SD-SUPPLY / SD-TRUST / SD-IDENTITY**：`SitterBookabilityQuery.evaluateAll` 與依賴介面的批次版（O-10）。
+- **TS-020**：必須依 PRD-020 重寫；TS-009 / TS-024 / TS-JOURNEY-04 的「依賴未重寫的 PRD-020」標記待解除（PRD-020 §9.2）。
+
+---
+
+## 第 4 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看修正 commit 對 SD-ORDER 的變動（§1.10 註、§2.3.5 / §2.4.1 `hasDeclinedOrderOf`、§2.4.1 批次版註、§6.3 E2 `mediation` / E29 反向相容、M35、§9.1 / §9.2、§10.3、§10.4 cleanup 列、CQ-55–57），以及 SD-FULFILL 同步列。
+> 上游狀態變動：PRD-020 在 1eb377f（§4.6 / AC-2.3「已匯出退款補登」）已**退回 In Review**（PRD-020 第 6 行）。
+> 唯讀查證：`AdminOrderService.java:229`（`now`）、`:295`（`completedAt = now`）、`:298`（O17 走 `cancellationApplier.apply`）；`OrderCancellationApplier.java:40、45`（另取 `clock.now()` 寫 `cancelled_at`）；`OrderQueryService.java:168`；`V20261122_01__order_rebuild.sql:92`（`ix_orders_owner_list (owner_id, status, created_at DESC)`）、`:352`（`ix_order_logs_action (order_id, action_type)`）；baseline 第 430–432 行（baseline CQ-55 / 56 / 57）。
+
+### 結論
+
+**需修正**：1 項阻擋（上游狀態，流程）、1 項重要、2 項建議。第 3 輪 O-1~O-11 全部處理。AC：PRD-020 21 / 21 維持；既有 PRD 177 條不受影響。
+
+### 第 3 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| O-1 | 已解決 | SD-ORDER.md:257 |
+| O-2 | 已解決 | SD-ORDER.md:2177 M35 |
+| O-3 | 已解決（含 SD-FULFILL 同步） | SD-ORDER.md:2238；SD-FULFILL.md:1091 |
+| O-4 | 部分：§6.3 已改，但測試列自相矛盾，見 R4-1；O17 時間來源說明不正確，見 R4-2 | SD-ORDER.md:1577、:2353 |
+| O-5 / O-6 | 已解決 | SD-ORDER.md:1577、:2353 |
+| O-7 | 已解決 | SD-ORDER.md:2350 |
+| O-8 | 已解決（PRD-020 §9 尚未回寫這三個 testid，主流程處理） | SD-ORDER.md:2238 |
+| O-9 | 已解決 | SD-ORDER.md:1758 |
+| O-10 | 已解決 | SD-ORDER.md:432；00-SD-PLAN.md 跨 SD 待辦 |
+| O-11 | 已解決（CQ-55，PRD-020 §4.6 已回寫） | SD-ORDER.md:2258 |
+
+### 新設計檢查
+
+- **`hasDeclinedOrderOf`**：放在 SD-ORDER 自己的 `OrderQueryService`，SD-TRUST 只呼叫介面、不讀 `orders` / `order_logs`，符合模組邊界（與既有 `isDeclinedBySitter` 同一模式）。單次 `EXISTS`，`owner_id` 前綴走 `ix_orders_owner_list`、`ORDER_REJECTED` 走 `ix_order_logs_action`，判斷與 `isDeclinedBySitter`（`OrderQueryService.java:168`）同義。P10-4 上線後刪除已登記。可以接受。
+- **SD-FULFILL 同步列**：只改成引用 SD-ORDER §9.1，FULFILL 自己的 API 契約不變，狀態維持 Approved 合理。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R4-B1 | 阻擋（流程） | SD-ORDER.md:8 涵蓋 PRD；00-SD-PLAN.md:9、:20 | 表頭寫「PRD-020（Approved 2026-12-24）」，但 PRD-020 已在 1eb377f 退回 In Review（CQ-55 補登加註的回寫）。第 3 輪「本 SD 可以單獨核准」的前提不再成立；00-SD-PLAN 第 20 行的核准順序只列 PRD-010 / 014 / 018，漏了 PRD-020 | 表頭與 00-SD-PLAN:9 改為 In Review（待重新核准）；00-SD-PLAN:20 加入 PRD-020。使用者重新核准 PRD-020 後才核准本 SD |
+| R4-1 | 重要 | SD-ORDER.md:2353 `OrderDetailMediationIntegrationTest` | 同一格前半寫「`mediatedAt` = log `created_at`」，後半寫「`mediatedAt` 等於 `completed_at` / `cancelled_at`（不是 log `created_at`）」，互相矛盾，實作者可能照前半寫出錯誤斷言 | 刪掉前半的「`mediatedAt` = log `created_at`、」 |
+| R4-2 | 建議 | SD-ORDER.md:1577 | 括號「E29 交易內同一個 `now`，`AdminOrderService` 取一次 `Clock`」只對 O15 成立。O17 的 `cancelled_at` 是 `OrderCancellationApplier.java:40` 另外呼叫一次 `clock.now()` 寫入的，與 `AdminOrderService` 的 `now` 也相差數毫秒。改取 `cancelled_at` 的結論仍正確（它就是終態時間），只是理由寫錯 | 括號改為「O15 = `AdminOrderService` 的 `now`；O17 = `OrderCancellationApplier` 寫入的 `cancelled_at`；兩者都是訂單終態時間」 |
+| R4-3 | 建議 | SD-ORDER.md:2545–2547 CQ-55~57；:320、:377、:517、:656、:1319、:2048 | 本 SD 自己的 CQ 編號和 baseline CQ 編號重疊。內文 6 處未加前綴的 CQ-55 / 56 / 57 指的是 baseline（`admin_tasks`、O9 與殭屍清理、爭議期間行程），本輪新增的 §12 CQ-55 / 56 / 57 是另外三件事（補登標示、ADMIN 行程區塊、`/admin/sitters` 轉址）。例如第 517 行「（baseline O15 / O17、CQ-57）」現在會被讀成 `/admin/sitters` 轉址。CQ-53 / 54 也有同樣情況（第 292、1420 行） | 不重新編號（SD-TRUST、FRONTEND-SPEC 已用「SD-ORDER CQ-57」引用）；把內文指 baseline 的引用加上前綴「baseline CQ-5x」 |

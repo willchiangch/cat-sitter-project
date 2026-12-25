@@ -288,3 +288,82 @@
 ### 待使用者回答
 
 無。待核准時請使用者一併確認 CQ-7 的 14 則擬定文案（§7.3 標「擬」者，CQ-7 已約定於 SD 核准時確認）。
+
+---
+
+## 第 5 輪（2026-12-24，PRD-010 / 014 / 020 回寫）
+
+> 受審：`docs/sd/SD-NOTIFY.md`（In Review），分支 `docs/prd-019-020-010-rewrite`，HEAD `fd763ce`，範圍 = `git diff cf0b38f..HEAD -- docs/sd/SD-NOTIFY.md`（表頭、§1.3 AC-3.1 / 3.7 / 3.8、§1.4 BR-18、§5.4、§6.3 NA7 / NA8、§7.1 N-44 / N-47 / 過渡列 / PRD-012 列、§7.3、§9.1 `/preferences`、§12 CQ-7 / CQ-17、§13.10）。
+> 基準：PRD-020（Approved）；PRD-014（**In Review**，2026-12-24 起回寫中：BR-18 開放 `REFERRAL`、AC-3.1 / 3.7 / 3.8、BR-26、CQ-27、CQ-28 修訂、§4.4 A 表 N-44 / N-47 / N-48、B 表 N-49）；PRD-010（**In Review**，BR-13 轉介 Email 改成單一連結）；baseline（Approved）。
+> 使用者已決、不列為問題：CQ-17（不補救已部署的 `REFERRAL` 重設）；N-1（Email 版型不改、單一「前往查看」連結）；N-4（等 PRD-012）；CQ-7 的擬定文案留到核准時確認。
+> 唯讀查證：`db/migration` 最大版號 `V20261220_10`，`V20261224_10` 接在其後，沒有其他 SD 使用 `V2026122x` 版號；Flyway 未設 `outOfOrder`。`V20261212_20__notify_contract.sql:87–96`：偏好表只有 `ck_pref_account_auth_locked`，沒有限制 category 值域，開放 `REFERRAL` 不需要遷移。`NotificationService.java:95–99`：`emailEnabled` 對任何類別都讀偏好列（無列為 true），所以 NA8 寫入 `REFERRAL` 後新舊程式都會照偏好執行。`NotificationPreferenceValidator.java`：現況只接受 `ORDER_AFFAIR` / `ACCOUNT_AUTH`。`NotificationTemplateRenderer.java:39、87`：未引用的鍵只記 WARN。範本沒有快取（每次查 DB）。`PreferencesPage.tsx:151`：以 `category in CATEGORY_META` 過濾，舊前端收到 `REFERRAL` 不會渲染。`notification_templates.lifecycle` 只用於盤點，不影響執行（§3 第 415 行）。`TS-014-notification-center.md:257` NP-01 斷言「只有兩個開關」。
+
+### 結論
+
+**需釐清**：1 項阻擋（上游未核准）、2 項重要、4 項建議、1 項待使用者回答。
+
+- 設計本身正確：`V20261224_10` 只有兩句以主鍵定位的 `UPDATE`，可重跑。滾動部署四種組合（新舊程式 × 新舊範本、新舊前端 × NA7 三類）都已驗證不會拋例外。偏好開放 `REFERRAL` 不需要遷移，`enqueue` 也不需要修改。N-2 的停用順序（先停發、確認舊 revision 無流量後再刪範本列）正確，避免 `NotificationTemplateMissingException` → 500。
+- 追溯：PRD-014 AC 24 / 24 仍在 §1.3；本輪受影響的 AC-3.1、3.7、3.8 都有更新測試。PRD-020 BR-13 對到 §7.3 `ORDER_MEDIATED`，測試三個案例。
+- 表格儲存格內沒有 HTML 標籤。
+
+### 依上游核准狀態（硬性規則 2）
+
+| 本 SD 內容 | 依據 | 上游狀態 | 判定 |
+|-----------|------|---------|------|
+| `ORDER_MEDIATED` 範本改字面、`ACTIVE`（§5.4、§7.3） | PRD-020 BR-13 | Approved | 可核准 |
+| `REFERRAL` 偏好開放（N-3：NA7 三類、NA8 接受、`preferences-toggle-referral-email` / `preferences-referral-note`） | PRD-014 BR-18、AC-3.1、AC-3.7、CQ-27 | **In Review** | 內容是使用者 2026-12-24 的決定（CQ-27），但 PRD 文字尚未核准 |
+| CQ-17、§1.3 AC-3.8 測試維持已部署行為 | PRD-014 BR-26、AC-3.8、CQ-28 修訂 | **In Review** | 同上（使用者決定，PRD 已改寫對齊、未核准） |
+| `TRUST_CIRCLE_INVITED` 改 `ACTIVE`；`TRUST_CIRCLE_ACCEPTED` / `REFERRAL_RECEIVED` 停用；N-1 | PRD-010 BR-13、BR-14；PRD-014 N-44 / N-48 | **In Review**（PRD-010 核准後因 BR-13 退回） | 同上；N-1 只有決定，實作在 SD-TRUST |
+
+結論：依賴的內容都來自使用者決定，設計不需要等上游再修改，但**依硬性規則 2，本 SD 不能早於 PRD-014、PRD-010 回到 Approved 之前核准**。這是核准順序的問題，不是設計缺陷。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| B1 | 阻擋（核准前提） | 表頭第 7 行「PRD-014（Approved 2026-12-12…）」「PRD-010（…Approved 2026-12-24…）」 | 兩張 PRD 目前都是 In Review，表頭寫 Approved 是錯的，會讓核准者以為上游已定案。硬性規則 2 要求 SD 依 Approved PRD | (1) 表頭改成實際狀態，例如「PRD-014（In Review，2026-12-24 回寫 BR-18 / BR-26 / AC-3.1 / 3.7 / 3.8，前次 Approved 2026-12-12）」「PRD-010（In Review，BR-13 轉介 Email）」。(2) 等 PRD-014、PRD-010 由使用者核准後，再核准本 SD（Q-1） |
+| N5-1 | 重要 | §7.1 第 733 行標題「N-01 ~ N-47」；第 782、787 行 | PRD-014 §4.4 現在有 A 表 N-48（`TRUST_CIRCLE_INVITED`）與 B 表 N-49（ADMIN 人工設定訂閱），但 §7.1 仍把 `TRUST_CIRCLE_INVITED` 放在「（無編號，過渡）」列，ADMIN 訂閱通知也是無編號。以 PRD 編號追溯時對不到 | 標題改「N-01 ~ N-49」；把 `TRUST_CIRCLE_INVITED` 拆成獨立的 N-48 列（SITTER、REFERRAL、非 mandatory、對象 = 邀請者、SD-TRUST）；PRD-012 列標 N-49。過渡列只保留照護三型與 `TRUST_CIRCLE_ACCEPTED` |
+| N5-2 | 重要 | §9.1 `/preferences` 列；§13.10 N-3；`TS-014:257` NP-01 | TS-014（Approved 2026-12-15）NP-01 斷言「只有兩個開關」。N-3 的前端上線後，這支 E2E 會失敗；AC-3.7 的新斷言（關閉 `REFERRAL` 後收到 N-48 → `SKIPPED_PREFERENCE`）在 TS-014 也沒有情境 | §13.9 / §13.10 新增一列：TS-014 NP-01 改三個開關與說明文字、補 AC-3.7 `REFERRAL` 情境，與 N-3 前端同批（由 `/ts` 處理） |
+| N5-3 | 建議 | §1.3 第 61 行 AC-3.8「PRD-014 AC-3.8 改為 P 的 `REFERRAL` Email 仍為關閉（CQ-28）…落差見…」；§13.10 第 1240 行 N-3「PRD-014 CQ-28 / BR-26 要保留舊 `REFERRAL` Email 值」 | PRD-014 已在 `fd763ce` 改成依已部署行為（BR-26：`REFERRAL` 重設為開啟、不補救），所以「落差」已經不存在，這兩段描述過時 | 改成「與 PRD-014 AC-3.8（2026-12-24 修訂）一致：P 的 `REFERRAL` 為開啟」，刪掉落差說明 |
+| N5-4 | 建議 | 第 783 行 N-44「`REFERRAL_RECOMMENDED`（OWNER）**正式**」；§7.3 第 5 組 | 範本列仍是 `TRANSITIONAL`（§5.4 只改 `ORDER_MEDIATED` 與 `TRUST_CIRCLE_INVITED`），程式也仍是每位被推薦保母 1 則、連結 `/booking/{id}`，標「正式」與 `lifecycle` 不一致。`TRUST_CIRCLE_INVITED` 同理：改成 `ACTIVE` 時，PRD-010 BR-13「只對可投遞的邀請」還沒實作 | N-44 改成「事件正式（PRD 已定）、範本與程式待 SD-TRUST，`lifecycle` 維持 `TRANSITIONAL`」；`TRUST_CIRCLE_INVITED` 註明「`ACTIVE` 只代表文案定案，觸發條件依 SD-TRUST 改寫」 |
+| N5-5 | 建議 | §5.4 第 519 行 | 沒有提到遷移檔第一行 `SET lock_timeout`（§5.0 通則與既有遷移的寫法）。兩列 `UPDATE` 只會與 `FOR UPDATE` 衝突，風險很低，但寫明可以避免實作者漏掉 | 補「檔頭依 §5.0 `SET lock_timeout = '10s'`」 |
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| Q-1 | SD-NOTIFY 依賴的 PRD-014、PRD-010 仍是 In Review。核准順序怎麼排？ | 先核准 PRD-014、PRD-010，再核准 SD-NOTIFY，可以與 SD-ORDER 同一則訊息，但 PRD 寫在前面。不拆出 `ORDER_MEDIATED` 先核准：拆開要多一次文件往返，而且 SD-ORDER M35 本來就同一次發布 |
+
+### 跨 SD
+
+- **SD-ORDER M35**：AC-3.1 文案以 `V20261224_10` 已部署為前提（SD-ORDER 第 3 輪 O-2）。
+- **SD-TRUST（下一輪）**：N-1 範本參數清單化與 `linkPath = /owner/referrals/{referralId}`、N-2 停發與刪列、N-48 只對可投遞邀請；在 SD-TRUST 改寫前，現況 `ReferralService.java:149–156` 仍發 `REFERRAL_RECEIVED`，且每位被推薦保母發 1 則。
+- **TS-014**：NP-01 與 AC-3.7 `REFERRAL` 情境（N5-2）。
+- **SD-BILLING**：N-49 範本由 SD-BILLING 以新遷移加入（等 PRD-012）。
+
+---
+
+## 第 6 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看 a680dd7 對 SD-NOTIFY 的變動（表頭第 7 行、§1.3 AC-3.8、§5.4、§7.1 N-44 / N-48 / N-49、§13.10 N-3 / N-5）。
+
+### 結論
+
+**需修正（只剩上游狀態）**：第 5 輪 B1、N5-1~N5-5 全部處理；新發現 1 項同類的上游狀態錯誤。PRD-014 AC 24 / 24 維持。依硬性規則 2，仍須等 PRD-014、PRD-010、PRD-020 重新核准。
+
+### 第 5 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| B1 | 已解決（PRD-014 / PRD-010 改 In Review 並寫核准前提） | SD-NOTIFY.md:7 |
+| N5-1 | 已解決（標題 N-01~N-49、N-48 獨立列、N-49 標號） | SD-NOTIFY.md:733、:782、:787 |
+| N5-2 | 已解決（§13.10 N-5，待 `/ts`） | SD-NOTIFY.md:1243 |
+| N5-3 | 已解決 | SD-NOTIFY.md:61、:1241 |
+| N5-4 | 已解決 | SD-NOTIFY.md:783、:787 |
+| N5-5 | 已解決 | SD-NOTIFY.md:521 |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| N6-1 | 阻擋（流程，同 B1） | SD-NOTIFY.md:7「PRD-020（`ORDER_MEDIATED`，Approved 2026-12-24）」 | PRD-020 已在 1eb377f 退回 In Review。`ORDER_MEDIATED` 範本（§5.4、§7.3）是本 SD 唯一依 PRD-020 的內容，第 5 輪判定「可核准」的那一列不再成立 | 改為 In Review；核准前提改成「PRD-014、PRD-010、PRD-020 重新核准後」；00-SD-PLAN.md:15、:20 同步 |

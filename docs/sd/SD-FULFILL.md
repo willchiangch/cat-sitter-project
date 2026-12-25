@@ -1088,7 +1088,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 | `/orders/:orderId/visits/:visitId/care-log`（新；取代 `/visit-reports/view/:visitId`） | OWNER、ADMIN | F13 | 骨架 | — | 404「找不到此日誌」（含草稿、非當事人、ADMIN 不在可讀範圍）；媒體網址失效時重新呼叫 F13；`purged` →「檔案已逾期移除」；503「媒體暫時無法載入」 | 403（只有 `ROLE_MISMATCH`）「無權限檢視此訂單」 | `owner-care-log-view`、`owner-care-log-visit-name`（PRD-022 §9） |
 | `/owner/orders/:orderId`（既有，行程區塊） | OWNER | F1（＋ SD-ORDER E2，§9.2） | 行程列骨架 | 訂單 `PENDING` / `PENDING_PAYMENT` / `CANCELLED` 不顯示行程區塊（PRD-009 BR-24）；展開的檢核項為空時顯示「保母未設定檢核項」（PRD-028 §4.4） | 重試 | 403 | `owner-order-detail-visit-row-{visitId}`、`-visit-status-{visitId}`、`-visit-started-at-{visitId}`、`-visit-completed-at-{visitId}`、`-visit-auto-completed-{visitId}`、`owner-order-detail-visit-checklist-{visitId}`、`owner-order-detail-visit-checklist-item-{itemId}`（單項，帶 `data-checked`，PRD-028 §9）、`owner-order-detail-btn-view-log-{visitId}`（只在 `careLog.submitted`） |
 | `/sitter/orders/:orderId`（SD-ORDER §9.1 新路由，行程區塊） | SITTER | F1 | 同上 | **任何訂單狀態都顯示**（使用者 2026-11-22，CQ-11）：`PENDING` / `PENDING_PAYMENT` 唯讀、名稱用 `booking_plan_title` 組成的預設名稱（PRD-008 CQ-15）；`CANCELLED` 顯示並標「已取消」 | 同上 | 同上 | `sitter-order-visit-label-{visitId}`（顯示 `name`）、`sitter-order-visit-date-{visitId}`、`sitter-order-visit-status-{visitId}`（加 `visitId` 供同訂單多行程定位，使用者 2026-11-22 journey TS 回饋，PRD-008 由 writer 同步）；`CONFIRMED` 之後點擊進入服務面板 |
-| `/admin/orders/:orderId`（SD-ORDER §9.1，行程區塊） | ADMIN | F1、F13 | 同上 | 同飼主規則 | 同上 | 403「無權限檢視此訂單」 | 唯讀；無開始 / 結束 / 命名 / 編輯元素（PRD-008 AC-3.5 情境 4）；其餘 PRD-020 改寫時定義 |
+| `/admin/orders/:orderId`（SD-ORDER §9.1，行程區塊） | ADMIN | 行程改由 SD-ORDER E27 `visits[]` 提供（本頁不呼叫 F1）；已送出日誌連到 `/orders/:orderId/visits/:visitId/care-log`（F13，ADMIN 依 `adminReadable` 可讀） | 同上 | 同飼主規則 | 同上 | 403「無權限檢視此訂單」 | 唯讀；無開始 / 結束 / 命名 / 編輯元素（PRD-008 AC-3.5 情境 4）。區塊規格與 testid（`admin-order-visit-{visitId}`、`admin-order-visit-{visitId}-care-log-link`）以 SD-ORDER §9.1、CQ-56 為準（使用者決定 2026-12-24） |
 
 **服務面板「操作 × 錯誤碼 → 文案」**（同一錯誤碼依操作類別取各 PRD 例外表字面；`VISIT_STATE_CONFLICT` 一律直接依 payload 判斷，不重新讀取）
 
@@ -1259,6 +1259,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-24 | 同步註記（狀態不變）：§9.1 `/admin/orders/:orderId` 行程區塊改引用 SD-ORDER §9.1 / CQ-56（行程取 E27 `visits[]`、日誌連 F13 頁），刪除「其餘 PRD-020 改寫時定義」 | SD-ORDER 審查第 3 輪 O-3；使用者決定 2026-12-24 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.4 U-1 ~ U-3：§7.2 標題範本改引用 SD-NOTIFY §7.3、補 `NotificationCommand` 的 `subjectUserId` / `category` 與型別化參數（`serviceDate` `LocalDate`、`careLogDeadlineAt` `OffsetDateTime`、`visits` `List<NotificationParams>`，不傳 `orderId` / `visitId`）（U-1）；偏好關閉者改「`SKIPPED_PREFERENCE`」、§8.4 依賴表 `SERVICE_RECORD` 改引用 SD-NOTIFY §5.1.2（U-2）；§12 CQ-9 註記已由 SD-NOTIFY 決定（U-3） | SD-NOTIFY 同批文件回寫（實作審查 #2） |
 | 2026-12-15 | 引用更新（狀態維持 Approved）：§7.2 通知列表 `type` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）改引用 SD-NOTIFY §6 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
 | 2026-12-06 | 核准後小修（狀態維持 Approved）：§10.2 inspect `fulfill.visits[].serviceDate` 明定為 `YYYY-MM-DD` 字串（`FulfillTestInspectionQuery` 以 `to_char` 輸出），修正 Jackson 3 把 `java.sql.Date` 序列化成 ISO 時間戳的錯誤 | deploy run 47603389459 J2-05 失敗；使用者 2026-12-06 決定修正 |

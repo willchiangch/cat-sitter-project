@@ -126,3 +126,75 @@
 ### 待使用者回答
 
 無新增。CQ-7（轉介候選的顯示方式）維持 Open，等 PRD-010 核准。
+
+---
+
+## 第 3 輪（2026-12-24，PRD-019 / 010 核准回寫）
+
+> 受審：`docs/sd/SD-SUPPLY.md`（In Review，HEAD fd763ce；`git diff cf0b38f..HEAD`）。同期對照 SD-TRUST、SD-ORDER（In Review）、SD-NOTIFY（In Review）、SD-ERD、00-SD-PLAN、SD-GLOBAL-SPEC §3.4、SD-FRONTEND-SPEC §2.13 / §3 / §5。
+> 基準：PRD-019（Approved 2026-12-24，13 條 AC）、PRD-018（**目前 In Review**，2026-12-24 BR-9 例外回寫退回）、PRD-010（**目前 In Review**，2026-12-24 BR-13 核准後修訂退回）。
+> 唯讀查證：`db/migration` 最大 `V20261220_10`；`V20260719_03`（`favorite_sitters`，`uk_favorite_owner_sitter`）；`FavoriteSitterService.java`（`removeFavorite` 軟刪除第 122 行、`addFavorite` 第 74–92 行、`listFavorites` 已用 `sitterDisplayNames` 第 48 行）；`FavoriteSitterRepository.softDeleteByPartyId`；`AuthService.java:413-414`；`FavoriteSitterController`（`POST /api/owner/favorites/{sitterId}`、`GET /search`）；`E2eJourneyDataCleanupService.java:107-109`；`frontend/src/routes.tsx:230`；`BottomNav` 現況（SD-FRONTEND-SPEC §3）；`docs/test-scenario/TS-019-favorite-sitters.md`（最後修改 2026-10-24，舊版）。
+> 已定案、不列為問題：不做容量控管；不處理同一使用者多裝置自我併發；CQ-10（飼主註銷硬刪除，使用者 2026-12-24）；PRD-019 BR-7 保母清單為 PRD-018 BR-9 例外（使用者 2026-12-24）。
+
+### 結論
+
+**Needs Clarification**：阻擋 1、重要 4、建議 6；待使用者回答 2。
+
+- **本輪性質**：範圍與歸屬登記，不是 PRD-019 的設計。以「範圍 / 歸屬更新」而言可以接受：PRD-019 歸屬、`favorite_sitters` 擁有權、轉介移交 SD-TRUST、§2.5 白名單更正（ULTIMATE，baseline §2.1、PRD-005 BR-7）都正確，和 SD-TRUST §2.2 / §2.6 P10-4、SD-ERD §2.4、00-SD-PLAN 第 14 行一致。
+- **AC 追溯**：PRD-018 **23 / 23**（§1 未變動）；PRD-019 **0 / 13**（刻意延後到 §2.6 下一輪）。延後可以接受，但核准只能代表「範圍與歸屬」，不能讓 PRD-019 進入 /dev（見 S1、待回答 Q-A）。
+- **F-1~F-7 對 PRD-019 BR 的涵蓋**：BR-1~BR-16 都有對應項目。F-1 的 201 / 200 寫成「待定」，和已核准的 PRD 衝突（I1）。
+- **可預約判斷單一來源**：F-2 和 §2.2 都只呼叫 `SitterBookabilityQuery`，沒有自行組合判斷，符合 SD-ORDER §2.4.1 第 429 行。§2.5「現行過渡程式維持」和 SD-ORDER 第 429 行「呼叫端不得自行組合判斷」字面相衝，但屬於已上線的舊程式，見跨 SD 檢查 Z4。
+- **現況程式和已核准規格的落差（範圍登記沒寫到）**：(1) 移除是軟刪除，而全表唯一鍵不分軟刪除，移除後再加入同一位保母會撞 `uk_favorite_owner_sitter`，違反 PRD-019 AC-1.6（F-3 有提到，但沒寫既有資料怎麼處理）；(2) `AuthService` 註銷時用 `softDeleteByPartyId` 把**保母**那一方的列也軟刪除，和 PRD-019 BR-10（保母註銷要保留卡片）相反，所以 `FavoriteSitterDto.removed` 分支永遠不會走到。§8.4 沒有列這一點（I2）。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| B1 | 阻擋（流程） | SD-SUPPLY.md:7 表頭「涵蓋 PRD」；:879 R-11 | 表頭寫「PRD-018（Approved 2026-12-07…）」，但 PRD-018 已在 2026-12-24 因 BR-9 例外退回 In Review（PRD-018 第 232 行）。R-11 寫的「PRD-018 BR-9 需回寫例外並退回 In Review（主流程處理）」其實已完成，現在是過時的待辦。依 project-workflow 硬性規則 2，SD 只能依據 Approved PRD；本 SD 的主體（PRD-018）目前沒有已核准的依據 | 表頭改寫為「PRD-018（2026-12-24 核准後回寫中，In Review；BR-9 保母清單例外）」，R-11 改為「已回寫，待使用者重新核准 PRD-018」。PRD-018 重新核准**之後**才核准本 SD |
+| I1 | 重要 | SD-SUPPLY.md:127 F-1 | 「200 回既有 / 201 新增或一律 200 待定」：PRD-019 §4.1 步驟 2、BR-3、AC-1.1 / 1.4 / 1.6 已明定新增 201、已存在 200，SD 不能把它列成待定 | F-1 改成「新增 201、已存在 200（PRD-019 BR-3 / BR-6）；回應 body 只含 `sitterId`、`addedAt`（BR-4）」，刪掉「或一律 200 待定」 |
+| I2 | 重要 | SD-SUPPLY.md:129 F-3、:133 F-7、:657 §8.4 | 現況有三處和 PRD-019 衝突，但 §8.4 都沒列：(a) `AuthService.java:414` `favoriteSitterRepository.softDeleteByPartyId(userId)` 以 `owner_id = :id OR sitter_id = :id` 軟刪除，保母註銷時飼主清單上的卡片會直接消失（違反 BR-10、AC-2.5）；(b) `removeFavorite` 軟刪除（第 122 行），之後 `addFavorite` 或 `addIfAbsent` 再插入會撞全表唯一鍵：手動加入得到唯一鍵衝突錯誤，送單自動加入的例外被 SD-ORDER 吞掉（違反 AC-1.6「再按 ♥ → 201」）；(c) 已存在的 `is_deleted = true` 列沒有處理方式。F-3 只寫了「需決定硬刪除或 partial unique」 | §8.4 新增 `AuthService.deactivateAccount` / `FavoriteSitterRepository.softDeleteByPartyId` 一列：處置改為呼叫本 SD 的註銷掛勾（F-7），只硬刪除 `owner_id = 註銷者` 的列，保母那一方不動。F-3 補上既有資料的處理方式（見待回答 Q-1）。`removeFavorite` 的軟刪除列入 §8.4，並註明「上線前須修正」 |
+| I3 | 重要 | SD-SUPPLY.md:9 表頭「依賴的 SD」；:11「取代」 | 依賴欄沒有加入 PRD-019 新的依賴：SD-ORDER `evaluateAll`（待設計）、SD-IDENTITY `UserDisplayQuery.sitterDisplayNames`、`SitterAccountQuery` 批次版、註銷掛勾。取代欄寫「SD-019 待增補後再取代」，但舊 SD-019 仍是 **Approved**（`SD-019-favorite-sitters.md:8`），內容是軟刪除、「服務中 / 休息中」、Email 搜尋，和 PRD-019 相反 | 依賴欄補上這四項，並標註「待設計」。舊 SD-019 的處理見跨 SD 檢查 Z9 / 待回答 Q-B |
+| I4 | 重要 | §2.6、§10 | 可測試性沒有登記：(a) TS-019 是 2026-10-24 的舊版（「服務中」、`favorite-search-*`），PRD-019 核准後還沒重寫，依流程 /ts 要先於下一輪 /sd；(b) `E2eJourneyDataCleanupService.java:108` 由 SD-ORDER §10.4 直接 `DELETE FROM favorite_sitters`，本 SD 接手這張表後應比照 `PublicProfileTestSupport.cleanup` 提供 cleanup；(c) AC-1.5（50 位上限）、AC-2.5（保母註銷）需要 provision 參數（一次塞 50 位收藏、建立已註銷保母），目前沒有 | §2.6 新增 F-8「測試支援」：`FavoriteTestSupport.seed(ownerId, sitterIds)` / `cleanup(userIds)`、`sitter-setup` 或 `owner-setup` 的收藏 provision，並把 SD-ORDER §10.4 cleanup 改為呼叫它；註明下一輪 /sd 以重寫後的 TS-019 為準 |
+| S1 | 建議 | SD-SUPPLY.md:119 §2.6 | SD-TRUST §2.6 有「本節只記錄範圍…不是契約」的引言，本 SD §2.6 沒有。表頭若被核准，容易被誤讀成可以依 §2.6 開發 | §2.6 開頭加同樣的引言，再加一句「PRD-019 在下一輪 /sd 核准前不得進入 /dev」 |
+| S2 | 建議 | SD-SUPPLY.md:130 F-4 | 手動加入和送單自動加入都是同一位飼主自己觸發，屬於 doc-conventions 定案「不處理同一使用者多裝置自我併發」的範圍。PRD-019 BR-3 只要求「同時發生時仍只留一筆」，唯一鍵加上 `INSERT … ON CONFLICT DO NOTHING` 就能做到；「不得超過 50」是 SD 自己加的要求 | F-4 改成「唯一性由唯一鍵 + `ON CONFLICT DO NOTHING` 保證；上限在自我併發下可能超過 1 筆，依定案不處理」。若仍要用 advisory lock（成本低），註明是選擇性做法，並在 `AdvisoryLockKeys` 登記命名空間 |
+| S3 | 建議 | SD-SUPPLY.md:132 F-6 | PRD-019 §4.4 步驟 1 寫「底部導覽『保母』分頁」，但 `BottomNav` 現在只有「通知」一項，其餘 4 項待定（SD-FRONTEND-SPEC §3）。F-6 沒寫入口 | F-6 補上入口：`nav-bottom-sitters`（需要 SD-FRONTEND-SPEC §3 同時定義），或在 BottomNav 定義前暫時把入口放在 `/demo`（比照 `btn-go-preferences`） |
+| S4 | 建議 | SD-SUPPLY.md:657 §8.4 `FavoriteSitterService` 列；PRD-019 §9.1 G-2 | 現況欄寫名稱是 `findCards.displayName → sitter.getFullName()` 自己組的。實際程式（`FavoriteSitterService.java:48`）已經改成 `UserDisplayQuery.sitterDisplayNames`，G-2 已經解決 | 現況欄改成「名稱已用 DN-1，只剩 `hidden` 判斷與 KYC」 |
+| S5 | 建議 | §2.6 F-1 | 現況端點是 `POST/DELETE /api/owner/favorites/{sitterId}`（path），F-1 寫的是 body `sitterId`。改路徑或改 body 會影響舊前端的部署相容（GLOBAL §3.4「部署相容」），F-1 沒寫 | F-1 的已知約束補上「舊端點路徑與錯誤碼 `FAVORITE_LIMIT_EXCEEDED` → `FAVORITE_LIMIT_REACHED` 的過渡；`GET /api/owner/favorites/search` 刪除後回 404」 |
+| S6 | 建議 | SD-FRONTEND-SPEC §2.13 `/owner/favorites` 列 | 舊路由轉址寫成「建議」並登記在全域規格，但決定權在本 SD | F-6 明列「`/owner/favorites` → `/owner/sitters` 轉址」為待確認項，SD-FRONTEND-SPEC 以本 SD 為準 |
+
+### 跨 SD 衝突（第 3 輪）
+
+見 `docs/reviews/_sd-cross-check.md`「PRD-019 / 010 / 020 / 029 回寫（2026-12-24）」Z1、Z4、Z6、Z9。
+
+### 待使用者回答
+
+| # | 問題 | 建議預設值 |
+|---|------|-----------|
+| Q-1 | `favorite_sitters` 既有的 `is_deleted = true` 列（包括飼主自己移除的，以及保母註銷時被 `softDeleteByPartyId` 連帶軟刪除的）改成硬刪除語意時怎麼處理？兩種來源事後無法區分 | 遷移時一律硬刪除 `is_deleted = true` 的列。因為尚未上線，只影響測試資料；代價是保母註銷時被誤刪的卡片不會恢復（違反 BR-10 的只有舊資料） |
+| Q-B（與 SD-TRUST 共用） | 本輪核准的意義：只核准「範圍 / 歸屬 / §2.5 更正」，還是要等 PRD-019 細部設計完成才核准？ | 只核准範圍與歸屬；§2.6 明寫「不是契約、不得進入 /dev」；PRD-019 的 API / DDL 下一輪 /sd 另外送審。同時把舊 SD-019 表頭加註「需求已由 PRD-019（2026-12-24）取代，只作現況參考」（狀態改 Superseded 由使用者決定） |
+
+---
+
+## 第 4 輪（2026-12-24，delta 複審 `bb095f3..a680dd7`）
+
+> 範圍：只看 a680dd7 對 SD-SUPPLY 的變動（表頭、§2.2、§2.5、§2.6 引言 / F-1 / F-3 / F-4 / F-6 / F-8 / F-9、§8.4 三列、R-11、CQ-7 / CQ-11 / CQ-12）。
+> 唯讀查證：`FavoriteSitterService.java:48`、`:122`；`AuthService.java:414`；`AdvisoryLockKeys.java`（只有 7001 / 7002）。
+
+### 結論
+
+**可核准（待上游）**：第 3 輪 B1、I1~I4、S1~S6、Q-1、Q-B 全部處理，未發現新問題。PRD-018 AC 23 / 23 維持；PRD-019 0 / 13 依 §2.6 延後（可接受）。依硬性規則 2，須等 PRD-018 重新核准後才能核准；核准只涵蓋範圍與歸屬。
+
+### 第 3 輪項目核對
+
+| # | 結果 | 位置 |
+|---|------|------|
+| B1 | 已解決 | SD-SUPPLY.md:5、:7、:885 R-11 |
+| I1 | 已解決 | SD-SUPPLY.md:129 F-1 |
+| I2 | 已解決（§8.4 兩列「上線前必修」、F-9） | SD-SUPPLY.md:662、:663、F-9 |
+| I3 | 已解決（依賴欄補四項；SD-019 已 Superseded） | SD-SUPPLY.md:9、:11 |
+| I4 | 已解決（F-8） | SD-SUPPLY.md F-8 |
+| S1 | 已解決 | SD-SUPPLY.md:121 |
+| S2 | 已解決（F-4 不做、不新增命名空間；與 GLOBAL §2.3 登記表一致） | SD-SUPPLY.md:132 F-4 |
+| S3 / S6 | 已解決（入口暫放 `/demo` `btn-go-owner-sitters`；`/owner/favorites` 以本 SD 為準） | F-6；SD-FRONTEND-SPEC §2.13 |
+| S4 / S5 | 已解決 | SD-SUPPLY.md:661；F-1 |
+| Q-1 / Q-B | 已決（CQ-11 / CQ-12） | SD-SUPPLY.md:910、:911 |
