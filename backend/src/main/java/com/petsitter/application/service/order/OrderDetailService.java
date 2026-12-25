@@ -168,6 +168,16 @@ public class OrderDetailService {
     }
 
     /**
+     * {@code mediation.adjustments[]} 排序（SD-ORDER §6.3 E2、M37）：created_at 正序 → 同時間 EXPORTED_REFUND（source_payment_id 非 null）
+     * 先於 MANUAL → id 正序。id 以字串比較，與 PostgreSQL uuid 的無號位元組序一致（{@link UUID#compareTo} 是有號 long 比較，不可用）。
+     * 只排 adjustments 這份副本，E2 {@code payments} 仍用 {@code paymentRows} 原查詢順序。
+     */
+    private static final Comparator<Payment> ADJUSTMENT_ORDER = Comparator
+            .comparing(Payment::getCreatedAt, OffsetDateTime.timeLineOrder())
+            .thenComparing(p -> p.getSourcePaymentId() == null)
+            .thenComparing(p -> p.getId().toString());
+
+    /**
      * E2 / E27 {@code mediation}（SD-ORDER §6.3，PRD-020 §4.6）：只在可能是調解結案的終態（COMPLETED 且 completed_by = ADMIN、
      * 或 CANCELLED 且 ADMIN_MEDIATED）才查 {@code ORDER_MEDIATED} log（審查第 3 輪 O-6）；payments 沿用 E2 既有那次查詢。
      * {@code mediatedAt} 取訂單終態時間（completed_at / cancelled_at），不取 log created_at（O-4、R4-2）。
@@ -186,7 +196,8 @@ public class OrderDetailService {
             return null;
         }
         Map<String, Object> payload = log.get().getPayload() == null ? Map.of() : log.get().getPayload();
-        List<Payment> adjustments = paymentRows.stream().filter(p -> p.getPurpose() == PaymentPurpose.ADMIN_ADJUSTMENT).toList();
+        List<Payment> adjustments = paymentRows.stream().filter(p -> p.getPurpose() == PaymentPurpose.ADMIN_ADJUSTMENT)
+                .sorted(ADJUSTMENT_ORDER).toList();
         String basis = payload.get("basis") instanceof String b ? b : null;
         if (basis == null) {
             basis = adjustments.stream().filter(p -> p.getSourcePaymentId() == null).map(Payment::getAdjustmentBasis)
