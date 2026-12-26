@@ -7,7 +7,7 @@
 | 對應 SD | SD-ORDER（Approved 2026-12-26；§9.3 / §9.4 / M38 補登 testid 後重新核准）：§1.10 AC 對應、§3.5 `admin_tasks` 與唯讀範圍、§4.5 E29 時序、§6.3 E2 / E10 / E12 / E13 / E16 / E24 / E26 / E27 / E28 / E29、§7.1 `order_logs` payload、§7.2 通知、§9.1 路由與 testid、§9.2 確認框與調解結果區塊、§9.3 補定 testid（含 2026-12-26 依本 TS Q-4 ~ Q-7 補登者）、§9.4 ADMIN 錯誤文案與顯示位置、§10.3 後端測試類別、§10.4 test-data、§12 CQ-53 / CQ-54、§8.4.2 M35–M38；SD-FULFILL F1、F3、FT1、FT2；SD-NOTIFY NT1、C11；SD-FRONTEND-SPEC §2.13（ADMIN 預設頁、`/admin/sitters` 過渡轉址）、§4、§4.1、§6.4.1 |
 | 類型 | 旅程（打真後端）：§2.1–§2.6、§3（狀態轉移、權限、冪等、跨角色、通知）；模組（mock 後端，`assertNoUnmockedApi`）：§2.7（固定時間顯示、空狀態、無法在正式站造出的錯誤回應與舊資料） |
 | 自動化路徑 | `frontend/e2e/journeys/admin-dashboard.spec.ts`（§2.1–§2.6、§3，新建）；`frontend/e2e/admin-dashboard-ui.spec.ts`（§2.7，mock，新建） |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | ✅ 已自動化（2026-12-26 /e2e-write：journey 11 個 test 涵蓋 §2.1–§2.6、§3 共 70 步；mock 10 個 test 涵蓋 AU-01 ~ AU-11，本機綠燈；journey 待 /e2e-cycle 對正式站驗證） |
 
 > TS 只依 PRD-020、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**（`frontend/src`、`backend/src`、`frontend/e2e` 皆未開啟）。SD 沒定義 testid 的元素以畫面業務名稱描述，列 §5 待釐清，交 e2e-author 對應。
 > 本檔全文重寫，取代舊版「SD-020 內部信用指標管理」（舊 Scenario 1–3、驗證矩陣 1–4）。
@@ -140,7 +140,7 @@
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
 | AT-01 | AC-1.3 | admin | 建立 `T-A`、`T-B`、`T-C`、`T-D`（§1.3 順序）；以 API 逐頁呼叫 E28 `status=OPEN&size=20`（`page=0..`）直到找到三筆，記下各自所在頁與位置 | — | 三筆皆出現；依 (頁, 位置) 排序為 T-A < T-B < T-C；三筆 `createdAt` 遞增；每列 `type` 分別為 `INITIAL_PAYMENT_UNVERIFIED`、`SERVICE_DISPUTE`、`MODIFICATION_PAYMENT_DISPUTE`；`orderId` 對應；T-A 的 `paymentId` = 該單 INITIAL；`resolution`、`resolvedAt` 不輸出；T-D 不出現在任何 OPEN 頁；整個清單 `createdAt` 非遞減 | API JSON |
-| AT-02 | AC-1.3 | admin | 開 `/admin/tasks`，以 `admin-tasks-btn-next-page` 翻到 AT-01 記下的頁；每次點擊後等待 `admin-tasks-page-indicator` 文字變為「{page+1} / {totalPages}」再繼續（換頁請求中下一頁鈕可能未停用，不得連點） | 第 1 頁 `admin-tasks-btn-prev-page` 為 disabled；`admin-tasks-page-indicator` 的 totalPages = `ceil(E28 totalElements / 20)`；到達目標頁後`admin-task-item-{T-A}`、`-{T-B}`、`-{T-C}` 依 DOM 順序 T-A 在 T-B 前、T-B 在 T-C 前；各列文字分別含「首次付款待核對」「服務爭議」「款項爭議」、含該 `orderId`、建立時間為 E28 `createdAt` 換算 Asia/Taipei 的 `YYYY-MM-DD HH:mm`；`admin-task-item-{T-D}` 數量 0 | — | 截圖 |
+| AT-02 | AC-1.3 | admin | 開 `/admin/tasks`，以 `admin-tasks-btn-next-page` 翻到 AT-01 記下的頁；每次點擊後等待 `admin-tasks-page-indicator` 文字變為「{page+1} / {totalPages}」再繼續（換頁請求中下一頁鈕可能未停用，不得連點） | 第 1 頁 `admin-tasks-btn-prev-page` 為 disabled；`admin-tasks-page-indicator` 的 totalPages = `ceil(E28 totalElements / 20)`；到達目標頁後`admin-task-item-{T-A}`、`-{T-B}`、`-{T-C}` 依 DOM 順序 T-A 在 T-B 前、T-B 在 T-C 前；各列文字分別含「首次付款待核對」「服務爭議」「款項爭議」、含「訂單 {該 `orderId` 前 8 碼大寫}」（完整 `orderId` 由 AT-03 / AT-05 點擊後 URL 驗）、建立時間為 E28 `createdAt` 換算 Asia/Taipei 的 `YYYY-MM-DD HH:mm`；`admin-task-item-{T-D}` 數量 0 | — | 截圖 |
 | AT-03 | AC-1.3 | admin | 點 `admin-task-item-{T-B}` | URL 為 `/admin/orders/{T-B 的 orderId}`；`admin-order-detail` 可見 | 頁面 E27 200、`status=DISPUTED` | 截圖 + API JSON |
 | AT-04 | AC-1.3、BR-4 | admin | 回 `/admin/tasks`，點 `admin-tasks-tab-resolved`；以 API 逐頁呼叫 E28 `status=RESOLVED` 找到 T-D，以 `admin-tasks-btn-next-page` 翻到該頁（每次等 `admin-tasks-page-indicator` 更新） | 切換分頁後 `admin-tasks-page-indicator` 回到「1 / {totalPages}」；`admin-task-item-{T-D}` 可見、文字含「首次付款待核對」與處理結果「平台已作廢」；`admin-task-item-{T-A}` / `-{T-B}` / `-{T-C}` 數量 0 | 頁面 E28 `status=RESOLVED`；T-D `resolution=ADMIN_VOIDED`、`resolvedAt` 有值；RESOLVED 清單 `createdAt` 非遞減 | 截圖 + API JSON |
 | AT-05 | AC-1.3、BR-4 | admin | 點 `admin-task-item-{T-D}` | 導向 `/admin/orders/{T-D 的 orderId}`；`admin-order-detail` 可見；`btn-admin-void`、`admin-mediation-btn-submit` 數量 0 | E27 200（訂單 `CANCELLED`、待辦 `RESOLVED`，「曾有待辦」範圍）；`allowedActions=[]` | 截圖 + API JSON |
@@ -280,7 +280,7 @@
 | Q-2 | **已回寫 PRD-020 2026-12-26**。原問題：AC-2.1 的 Given「O13 進入、V2 `PENDING`」與 PRD-009 O13 前置（E26 要求有效行程全部結束）矛盾 | PRD-020 AC-2.1 現為 O14 進入（原 3 天 V1–V3，V1 `DONE`、減少 V3 的變更 `AWAITING_REFUND`、退款 `UNPAID` 500、OPEN `MODIFICATION_PAYMENT_DISPUTE`），Then 補變更 `REJECTED`、退款 `VOID`（T4、T5）、`total_amount` 與調解前相同；另加 O13 入口情境（V1、V2 `DONE`、CHARGE 1000、`SERVICE_DISPUTE`、調解退款 300 → `COMPLETED`、淨額 700）。本 TS `M-O15` / AM-01 ~ AM-05、`M-O13` / AM-06 已對齊 | 已決 |
 | Q-3 | **已回寫 PRD-020 2026-12-26**。原問題：AC-2.2 範例金額（退款 800）以單價 500 造不出 | PRD-020 AC-2.2 現為 4 天 × 500、退款 `UNPAID` 1000；`M-O17` / `M-O17N` / AM-07 ~ AM-09 已對齊 | 已決 |
 | Q-4 | **已回寫 SD-ORDER §9.3 2026-12-26** | 訂單狀態用共用 `order-status-badge`（帶 `data-status`，同頁唯一，已存在）；AV-03、AV-06、AV-08、AM-20 斷言 `data-status` | 已決 |
-| Q-5 | **已回寫 SD-ORDER §9.3 2026-12-26**。原問題：`/admin/tasks` 翻頁元素未定義；E28 為全站清單，測試待辦可能不在第一頁 | `admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`（「{page+1} / {totalPages}」；空清單不渲染；切換分頁回第 1 頁）；換頁請求中下一頁鈕可能未停用，spec 每次翻頁等頁碼更新；spec 仍先以 E28 API 找頁碼。AT-02、AT-04、AU-03 已對齊（待實作，M38） | 已決 |
+| Q-5 | **已回寫 SD-ORDER §9.3 2026-12-26**。原問題：`/admin/tasks` 翻頁元素未定義；E28 為全站清單，測試待辦可能不在第一頁 | `admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`（「{page+1} / {totalPages}」；空清單不渲染；切換分頁回第 1 頁）；換頁請求中下一頁鈕可能未停用，spec 每次翻頁等頁碼更新；spec 仍先以 E28 API 找頁碼。AT-02、AT-04、AU-03 已對齊（已實作，M38） | 已決 |
 | Q-6 | **已回寫 SD-ORDER §9.3 2026-12-26** | `sitter-order-detail-cancel-result`（已存在）；AR-07 已對齊 | 已決 |
 | Q-7 | **已回寫 SD-ORDER §9.3 / §9.4 2026-12-26**。原問題：403 時是否渲染 `admin-order-detail`、錯誤顯示位置 | 載入錯誤 `admin-order-error`（403 / 404 不渲染 `admin-order-detail`、無重試鈕）→ AO-05、AO-06；調解錯誤 `admin-mediation-error`（`admin-order-detail` 內、調解區塊外，重抓後仍保留）→ AM-12、AM-15、AM-20、AU-08 ~ AU-11；作廢錯誤為 `payment-block-{paymentId}` 內 `payment-action-error`（重抓後仍保留）→ AV-06、AV-08、AU-07（待實作，M38） | 已決 |
 | Q-8 | 待辦列、調解結果區塊內的子欄位（類型、訂單編號、建立時間、處理結果；結果、時間、金額列、依據）無子 testid | 維持以容器內文字斷言；若改版面造成誤判，再補 `admin-task-item-{taskId}-type` 等子 testid | 暫不需 |
@@ -294,7 +294,7 @@
 3. FREE + 鎖定、停權保母：`sitter-setup` 的 `tier`、`subscriptionExpiresAt`、`suspended` upsert，已支援。
 4. `DISPUTED` + `SUBMITTED` 退款、`IN_PROGRESS` 行程：以真流程 + FT1 / FT2 / `SHIFT` 造出，已支援；不需新 provision 參數。
 5. 通知 `emailStatus` 與內容：`INSPECT.notifications`、C11 `?recipientUserId=`、NT1，已支援。
-6. testid 補登：Q-4 ~ Q-7 **已回寫 SD-ORDER §9.3 / §9.4 2026-12-26**。`order-status-badge`、`sitter-order-detail-cancel-result` 已存在；`admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`、`admin-order-error`、`admin-mediation-error`、`payment-action-error` 待實作，由 SD-ORDER M38 於 /e2e-write TS-020 時實作。
+6. testid 補登：Q-4 ~ Q-7 **已回寫 SD-ORDER §9.3 / §9.4 2026-12-26**。`order-status-badge`、`sitter-order-detail-cancel-result` 已存在；`admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`、`admin-order-error`、`admin-mediation-error`、`payment-action-error` 已由 SD-ORDER M38 於 /e2e-write TS-020 實作（2026-12-26）。
 
 ## 6. 本測試發現並修復的真實 bug
 
@@ -308,3 +308,5 @@
 | 2026-12-26 | 依 PRD-020（Approved 2026-12-25）全文重寫：旅程 §2.1–§2.6 + §3（AN 5、AT 7、AO 6、AV 8、AM 26、AR 8、AE 10，共 70 步）、mock §2.7（AU 11 步）；PRD-020 21 條 AC 全數有步驟；舊「內部信用指標」情境移出至 PRD-029 / TS-029；列 Q-1 ~ Q-10 待釐清；狀態 In Review | PRD-020 改寫（CQ-1、CQ-11 ~ 14）；SD-ORDER Approved 2026-12-25（§1.10、§9、M35、M37） |
 | 2026-12-26 | 同步 PRD-020 與 SD-ORDER 回寫（步驟數不變，旅程 70 + mock 11）：§5 Q-2、Q-3、Q-9 標已回寫 PRD-020，Q-4 ~ Q-7 標已回寫 SD-ORDER §9.3 / §9.4，Q-1 改「暫用現行 `provisionAndLogin`，待 SD-IDENTITY（R2）決定」；`M-O15` 前置補 O14 進入描述、AM-05 補 T4 / T5、AM-06 補 O13 情境前置（CHARGE 1000、淨額 1000）；AR-01 / AR-04 補 C11 前應寄者 `PENDING`；AT-06 以 `size=51` 為邊界；testid 改 SD 登記值：`order-status-badge` `data-status`（AV-03、AV-06、AV-08、AM-20）、`admin-tasks-btn-prev-page` / `-next-page` / `-page-indicator`（AT-02、AT-04、AU-03）、`sitter-order-detail-cancel-result`（AR-07）、`admin-order-error` 與 `admin-order-detail` 數量 0（AO-05、AO-06）、`admin-mediation-error`（AM-12、AM-15、AM-20、AU-08 ~ AU-11）、`payment-action-error`（AV-06、AV-08、AU-07）；待實作 testid 由 SD-ORDER M38 實作。狀態維持 In Review | 使用者 2026-12-26 決定；PRD-020、SD-ORDER 回寫 |
 | 2026-12-26 | 狀態 In Review → Approved；對應 PRD-020、SD-ORDER 同批再核准 | 使用者 2026-12-26「核准 PRD-020、SD-ORDER、TS-020」 |
+| 2026-12-26 | AT-02（狀態 Approved → In Review）：待辦列訂單斷言由「含該 `orderId`」改為「含『訂單 {`orderId` 前 8 碼大寫}』」，完整 `orderId` 由 AT-03 / AT-05 URL 驗；同步 SD-ORDER §9.1。§6 前置第 6 點 M38 testid 標已實作 | `/e2e-write TS-020` 發現畫面只顯示前 8 碼；使用者 2026-12-26 決定改 TS / SD 配合畫面 |
+| 2026-12-26 | 狀態 In Review → Approved；SD-ORDER 同批再核准 | 使用者 2026-12-26「核准 SD-ORDER、TS-020」 |

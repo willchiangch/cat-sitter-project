@@ -266,7 +266,12 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   if (error || !detail)
     return (
       <PageContainer>
-        <QueryErrorBlock error={error} context="adminOrder" onRetry={() => refetch()} />
+        <QueryErrorBlock
+          error={error}
+          context="adminOrder"
+          onRetry={() => refetch()}
+          testId="admin-order-error"
+        />
       </PageContainer>
     );
 
@@ -329,7 +334,7 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       {actions.includes('MEDIATE') && !mediated && (
         <MediationBlock detail={detail} action={mediation} onSettled={onMediationSettled} />
       )}
-      <ErrorText error={mediation.error} context="adminMediation" />
+      <ErrorText error={mediation.error} context="adminMediation" testId="admin-mediation-error" />
 
       {modifications.length > 0 && (
         <SectionCard title="變更紀錄">

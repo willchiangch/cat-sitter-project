@@ -476,7 +476,7 @@ const PaymentBlock: React.FC<{
       )}
 
       {error ? (
-        <p role="alert" className="field-error">
+        <p role="alert" className="field-error" data-testid="payment-action-error">
           {typeof error === 'string' ? error : errorMessage(getApiError(error), errorCtx)}
         </p>
       ) : null}
