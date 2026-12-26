@@ -1,53 +1,310 @@
-# TS-020: 系統管理後台 — 內部信用指標管理 (Admin Dashboard: Trust Score)
+# TS-020: ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解
 
 | 項目 | 內容 |
-| :--- | :--- |
-| **對應需求** | PRD-020（主流程 E） / SD-020 |
-| **測試類型** | ✅ 功能測試 / ✅ 隱私測試 / ✅ 冪等測試 |
-| **優先級** | P2 (Medium) |
-| **自動化狀態** | 🟢 已實作 (3/3 Scenarios) |
+|------|------|
+| 狀態 | Approved |
+| 對應 PRD | PRD-020（Approved 2026-12-26；依本 TS Q-2 / Q-3 / Q-9 回寫 AC-1.3、AC-2.1、AC-2.2、AC-3.1、AC-3.2 後重新核准）；前置資料與沿途斷言另用到 PRD-007（O16 後端規則、C4 待辦）、PRD-009（O11 / O13、`COMPLETED` 畫面）、PRD-016 / PRD-023（變更、補款、退款）、PRD-024（O14、`DISPUTED` 凍結）、PRD-008（行程開始）、PRD-014（通知偏好、不可關閉類別）、PRD-000 主流程 G（ADMIN 帳號） |
+| 對應 SD | SD-ORDER（Approved 2026-12-26；§9.3 / §9.4 / M38 補登 testid 後重新核准）：§1.10 AC 對應、§3.5 `admin_tasks` 與唯讀範圍、§4.5 E29 時序、§6.3 E2 / E10 / E12 / E13 / E16 / E24 / E26 / E27 / E28 / E29、§7.1 `order_logs` payload、§7.2 通知、§9.1 路由與 testid、§9.2 確認框與調解結果區塊、§9.3 補定 testid（含 2026-12-26 依本 TS Q-4 ~ Q-7 補登者）、§9.4 ADMIN 錯誤文案與顯示位置、§10.3 後端測試類別、§10.4 test-data、§12 CQ-53 / CQ-54、§8.4.2 M35–M38；SD-FULFILL F1、F3、FT1、FT2；SD-NOTIFY NT1、C11；SD-FRONTEND-SPEC §2.13（ADMIN 預設頁、`/admin/sitters` 過渡轉址）、§4、§4.1、§6.4.1 |
+| 類型 | 旅程（打真後端）：§2.1–§2.6、§3（狀態轉移、權限、冪等、跨角色、通知）；模組（mock 後端，`assertNoUnmockedApi`）：§2.7（固定時間顯示、空狀態、無法在正式站造出的錯誤回應與舊資料） |
+| 自動化路徑 | `frontend/e2e/journeys/admin-dashboard.spec.ts`（§2.1–§2.6、§3，新建）；`frontend/e2e/admin-dashboard-ui.spec.ts`（§2.7，mock，新建） |
+| 自動化狀態 | ⬜ 未自動化 |
 
-> [!NOTE]
-> 本文件僅涵蓋 PRD-020 主流程 E（信用指標管理）。B/C/D 流程的測試情境分別隨附於 [TS-017](TS-017-sitter-kyc.md)（KYC/停權）與 [TS-009](TS-009-order-completion.md)（爭議結案）。
+> TS 只依 PRD-020、DOMAIN-BASELINE 與 Approved SD 撰寫，**未參考程式碼**（`frontend/src`、`backend/src`、`frontend/e2e` 皆未開啟）。SD 沒定義 testid 的元素以畫面業務名稱描述，列 §5 待釐清，交 e2e-author 對應。
+> 本檔全文重寫，取代舊版「SD-020 內部信用指標管理」（舊 Scenario 1–3、驗證矩陣 1–4）。
 
----
+**移出範圍（舊 TS-020 內容的歸屬）**
 
-## 0. 前置條件 (Prerequisites)
-- 管理員帳號已登入；至少 1 位保母帳號（`trust_score` 預設 100）。
+| 舊內容 | 新歸屬 | 說明 |
+|-------|-------|------|
+| Scenario 1 手動調整信用指標並寫稽核、Scenario 2 原因空白 400、Scenario 3 低於 60 標高風險、矩陣 2 冪等、矩陣 3 前台不可見 | PRD-029 / TS-029（尚未建立）；SD-TRUST | PRD-020 CQ-1、CQ-6：信用指標另立 PRD-029。本卡只保留 `/admin/sitters` 導覽入口（AN-02） |
+| 既有 `frontend/e2e/admin-trust-scores.spec.ts` | TS-029 | `/admin/trust-scores` 為 PRD-029 頁面；`/admin/sitters` 在 P29-6 前轉址至此（SD-FRONTEND-SPEC §2.13），本 TS 只斷言入口落地 URL |
+| 既有 `frontend/e2e/admin-kyc-detail.spec.ts` | TS-017（PRD-017） | KYC 審核與停權頁；本 TS 只斷言 `admin-nav-kyc` 入口 |
+| 舊 PRD-020 主流程 B / C / D（KYC、停權、爭議結案） | TS-017；本 TS §2.5（調解改寫） | — |
+| 訂閱人工開通 / 展期 | PRD-012 / TS-012（PRD-012 仍 Draft） | 本 TS 只斷言 `admin-nav-subscription` 入口 |
 
-## Scenario 1: 手動調整信用指標並寫入稽核日誌
-* **Given**: 保母目前 `trust_score = 100`。
-* **When**: 管理員送出 `delta=-10`，`reason="訂單爭議判賠"`。
-* **Then**: 保母分數變為 90，且產生一筆 `ADMIN_TRUST_SCORE_ADJUST` 稽核日誌，內容包含異動前後分數與原因。
-* **自動化對應**: `KycTrustScoreTest.should_AdjustTrustScore_AndWriteAuditLog()`
+**既有自動化對照**（依 TS-JOURNEY-04 記載；本 TS 未開啟 spec 內容）
 
-## Scenario 2: 異動原因為空應被拒絕
-* **Given**: 管理員欲調整某保母分數。
-* **When**: `reason` 為空白字串。
-* **Then**: 系統回傳 400，分數不變。
-* **自動化對應**: `KycTrustScoreTest.should_RejectAdjustTrustScore_When_ReasonBlank()`
-
-## Scenario 3: 低於門檻標註高風險
-* **Given**: 保母分數經多次扣點後低於 60。
-* **When**: 管理員查詢信用指標清單。
-* **Then**: 該保母項目 `highRisk=true`。
-* **自動化對應**: `KycTrustScoreTest.should_MarkHighRisk_When_ScoreBelowThreshold()`
-
----
-
-## 驗證矩陣
-| 步驟 | 動作 | 預期功能結果 | 技術校驗 (DB/NFR) |
-| :--- | :--- | :--- | :--- |
-| 1 | 調整點數 | 分數正確加減 | `profiles.trust_score` UPDATE |
-| 2 | 重複送出同一 Idempotency-Key | 第二次不重複扣點 | `IdempotencyService.checkAndConsume` |
-| 3 | 飼主/保母嘗試查詢自己的信用指標 | 無此 API 可呼叫（403 或 404，視路由而定） | 隱私規則驗證：僅 `/api/admin/**` 有此端點 |
-| 4 | 分數低於 60 | 清單標記高風險 | Service 層計算 `highRisk`，非資料庫欄位 |
+| 既有步驟 | 涵蓋本 TS | 差異 / 仍需 /e2e-write |
+|---------|----------|----------------------|
+| TS-JOURNEY-04 J4-29（`/admin/tasks` 出現 `admin-task-item-{id}`） | AT-02 的部分 | 未驗分頁、排序、類型文案、已處理分頁 |
+| TS-JOURNEY-04 J4-31（E27 + 開 `/admin/orders/{order}`） | AO-01 的部分 | 未驗 §9.1 各區 testid、`allowedActions` 對應入口 |
+| TS-JOURNEY-04 J4-32（API 呼叫 E29 O17、E27 調解後 200） | AM-06 的 API 部分、AO-04 | 只走 API，未驗調解區塊、確認框、調解結果區塊、通知文案 |
+| TS-JOURNEY-04 J4-E10（從未有待辦 E27 403） | AO-05 的 API 部分 | 未驗畫面「無權限檢視此訂單」 |
+| TS-007 PS-22、PS-26（`btn-admin-void` UI 作廢、舊畫面 403） | AV-02、AV-06 | TS-007 自身是否已自動化以該 TS 表頭為準；本 TS 補原因停用、201 字、雙 ADMIN |
+| `admin-trust-scores.spec.ts`、`admin-kyc-detail.spec.ts` | 無（移出範圍） | — |
 
 ---
 
-## 自動化實作追溯 (Traceability)
-- **測試專案**: `backend`
-- **測試類別**: [KycTrustScoreTest](file:///Users/will_chiang/Widget_home/cat-sitter-project/backend/src/test/java/com/petsitter/application/service/KycTrustScoreTest.java)
-- **E2E 對應**: [admin-trust-scores.spec.ts](file:///Users/will_chiang/Widget_home/cat-sitter-project/frontend/e2e/admin-trust-scores.spec.ts)
-- **執行指令**: `mvn test -Dtest=KycTrustScoreTest`
-- **最後驗證日期**: 2026-07-18
+## 0. 共用約定
+
+| 項目 | 約定 |
+|------|------|
+| 帳號 | 一律 `{代號}-{runId}@e2e-journey.test`，以 `POST /api/internal/test-data/provision-account`（`roles[]`、`displayName`）建立（SD-ORDER §10.4）。OWNER / SITTER 走真實登入取 token |
+| ADMIN session | `admin`、`admin2` 以 `provision-account roles=[ADMIN]` 建立，session 暫用現行 journey helper `provisionAndLogin`（對 provision 出的 ADMIN 帳號走密碼登入取 token，TS-JOURNEY-04 J4-32 已以此方式在正式站通過；主流程 2026-12-26 查證）。此做法與 PRD-000 AC-6（以密碼登入 ADMIN 一律 401）衝突，待 SD-IDENTITY（R2）決定，見 §5 Q-1；真實 WebAuthn 登入後導向 `/admin/tasks` 另列 AN-01 / §4 |
+| 內部端點 | `/api/internal/test-data/**`、`/api/internal/cron/**` 帶 `X-Internal-Secret`（值取自 CI 環境變數，不得寫入檔案、證據或 log） |
+| 日期記號 | `D` = E2 `serverTime` 換算的 Asia/Taipei 日期；`D+n` 由 spec 計算；Asia/Taipei 23:50–00:10 之間不執行（spec 等到 00:10 或 `test.skip` 並註記） |
+| 字數 | 依 SD-GLOBAL-SPEC §2.7 strip（含 U+3000、U+00A0）後以 Unicode code point 計；長字串以「貓」重複產生（例 `貓×201`） |
+| 金額 / 時間顯示 | `$ 1,800`（`$` 後為 U+00A0，SD-FRONTEND-SPEC §6.4.1）；時間 Asia/Taipei `YYYY-MM-DD HH:mm` |
+| 計數基準 | 「新增 n 筆」= 步驟前後各讀一次 `INSPECT` 的差值 |
+| 「資料不變」 | 步驟前後 `INSPECT` 的 `status`、`totalAmount`、`payments[]`（`status`、`amount`）、`adminTasks[]`（`status`、`resolution`）、`orderLogs` 列數、`notifications` 列數、`fulfill.visits[].status` 完全相同；變更另以 E18 / E19 比對 |
+| 錯誤回應 | 依 SD-GLOBAL-SPEC §2.6（`code`、`message`、`payload`、`traceId`），斷言 `code` 與 `payload` |
+| 頁面送出的請求 | 以 `page.waitForRequest` / `waitForResponse` 攔截頁面發出的 E16 / E29，斷言恰 1 次（或指定次數）、`Idempotency-Key` 標頭存在，並記錄回應 |
+
+**端點代號**（SD-ORDER §6.3 / SD-FULFILL / SD-NOTIFY）
+
+| 代號 | 路徑 |
+|------|------|
+| E2 | `GET /api/orders/{orderId}` |
+| E10 / E12 / E13 | `GET /api/orders/{orderId}/payments`、`GET .../payments/{paymentId}/submissions`、`GET .../submissions/{submissionId}/proof-url` |
+| E14 | `POST /api/orders/{orderId}/payments/{paymentId}/verify` |
+| E16 | `POST /api/admin/orders/{orderId}/payments/{paymentId}/void`（body `reason`） |
+| E18 / E19 | `GET /api/orders/{orderId}/modifications`、`GET .../modifications/{modificationId}` |
+| E25 / E26 | `POST /api/orders/{orderId}/complete`、`POST /api/orders/{orderId}/service-disputes` |
+| E27 | `GET /api/admin/orders/{orderId}` |
+| E28 | `GET /api/admin/tasks?status=&type=&page=&size=` |
+| E29 | `POST /api/admin/orders/{orderId}/mediation`（body `basis`、`refundDecisions[]`、`adjustment.amount`） |
+| F1 / F3 | `GET /api/orders/{orderId}/visits`、`POST /api/orders/{orderId}/visits/{visitId}/start` |
+| FT1 / FT2 | `POST /api/internal/test-data/visits/{visitId}/force-status`、`POST /api/internal/test-data/visits/{visitId}/shift-time`（`target=SERVICE_DATE`、`days`） |
+| `INSPECT` | `GET /api/internal/test-data/orders/{orderId}/inspect`（`status`、`totalAmount`、`orderLogs`、`notifications`、`adminTasks`、`payments`、`fulfill.visits`） |
+| `SHIFT` | `POST /api/internal/test-data/orders/{orderId}/shift-time`（`target`、`paymentId` / `submissionId`、`minutes`） |
+| C4 | `POST /api/internal/cron/payments/escalation?orderId=` |
+| C11 | `POST /api/internal/cron/notifications/email-dispatch?recipientUserId=` |
+| NT1 | `GET /api/internal/test-data/notifications?recipientUserId=&recipientRole=`（`content[].title` / `content` / `type` / `linkPath`） |
+
+## 1. 前置資料
+
+> 不寫死 UUID。每個 test 自己 provision 帳號與訂單、可獨立重跑；行程 id 由 F1 依 `serviceDate` 排序取 V1、V2…；方案 / 毛孩 id 以 setup 回應的 `key` 對應。
+
+### 1.1 帳號
+
+| 代號 | 角色 | 建立方式 | 狀態 |
+|------|------|---------|------|
+| `ownerA` | OWNER | `roles=[OWNER]`；`owner-setup`：`pets` key M1、M2（CAT）、`emailPreferences.ORDER_AFFAIR=關` | AC-3.1 飼主 Email 關 |
+| `sitterA` | SITTER | `roles=[SITTER]`；`sitter-setup`：`tier=ULTIMATE`、`subscriptionExpiresAt=now+30 天`、`suspended=false`、`kycStatus=VERIFIED`、`profileVisible=true`、`payoutAccount` 四欄、`plans` key P（單價 500、CAT、無區間、`active=true`）、`questions=[]`、`emailPreferences.ORDER_AFFAIR=開` | AC-1.8 的 ULTIMATE 對照組 |
+| `ownerQ`、`sitterQ` | OWNER、SITTER | 同 `ownerA`、`sitterA`，但兩者 `emailPreferences.ORDER_AFFAIR=關` | AC-3.2 |
+| `sitterL` | SITTER | 同 `sitterA`；訂單到達前置狀態後 upsert `tier=FREE`、`subscriptionExpiresAt=now−1 天` | FREE 且訂閱逾期鎖定 |
+| `sitterU` | SITTER | 同 `sitterA`；訂單到達前置狀態後 upsert `suspended=true` | 停權 |
+| `ownerB` | OWNER | `roles=[OWNER]`；一隻毛孩 | 越權用第三人 |
+| `admin`、`admin2` | ADMIN | `provision-account roles=[ADMIN]` 各一 | 兩位 ADMIN（AC-1.7、AC-2.6） |
+
+### 1.2 造單程序（皆走真 API，每次新 `Idempotency-Key`）
+
+| 程序 | 步驟 | 結果 |
+|------|------|------|
+| `MK-CONFIRMED(o, s, n)` | o E1 方案 P、日期 D+3 起連續 n 天、每日 1 次、`petIds=[M1]`、`expectedAmount=500×n` → s E6 原價 → o E11 INITIAL（`disclaimerAgreed=true`、`lastFive=12345`、PNG fixture）→ s E14 | `CONFIRMED`；`netPaid=500×n`；n 個 `PENDING` 行程 |
+| `MK-ESC(o, s)` | o E1（n=2）→ s E6 → o E11 INITIAL（`SUBMITTED`）→ `SHIFT`（`target=ESCALATE_AT`、`paymentId`=INITIAL、`minutes` 使其已過）→ C4 `?orderId` | `PENDING_PAYMENT`；INITIAL `SUBMITTED`；`INSPECT.adminTasks` 1 筆 `INITIAL_PAYMENT_UNVERIFIED` `OPEN` |
+| `DONE+LOG(V)` | FT1 `status=DONE`、`careLogSubmitted=true` | 行程 `DONE`、日誌已送出；訂單 `IN_PROGRESS` |
+| `TODAY(V)` | FT2 `target=SERVICE_DATE`，`days` 使 V 的 `serviceDate = D` | V 可於今天開始 |
+| `REFUND_WAIT(o, s, Vs)` | s E17 `type=CHANGE`、減少 Vs、`reason=測試`、不加減 → o E23 | 變更 `AWAITING_REFUND`；退款 R `UNPAID`（500 × Vs 數）；Vs `CANCELLED` |
+| `REFUND_SUB` | 接 `REFUND_WAIT`；s E11 對 R（`lastFive=33333`、PNG） | R `SUBMITTED` |
+| `SUP_SUB(o, s)` | o E17 新增 D+7 一次 → s E20 不加減 → o E23 → o E11 對補款 S（`lastFive=54321`）→ `SHIFT`（`target=SUBMISSION_AT`、`minutes=-(72*60+1)`） | 變更 `AWAITING_SUPPLEMENT`；S 500 `SUBMITTED` 已滿 72h |
+| `DISPUTE(role, text)` | 該角色 E24 `description=text` | `DISPUTED`；1 筆 `MODIFICATION_PAYMENT_DISPUTE` `OPEN` |
+| `SVC_DISPUTE(o, text)` | o E26 `description=text` | `DISPUTED`；1 筆 `SERVICE_DISPUTE` `OPEN` |
+| `ADMIN_OPEN(order)` | ADMIN 開 `/admin/orders/{order}`，等待 `admin-order-detail` 可見且 E27 回應已收到 | 記下此次 E27 回應 |
+
+### 1.3 各段訂單
+
+| 代號 | owner / sitter | 建立 | 前置狀態 | 用於 |
+|------|---------------|------|---------|------|
+| `O-ESC`、`O-ESC2`、`O-ESC3`、`O-ESC4` | ownerA / sitterA | 各自 `MK-ESC` | `PENDING_PAYMENT`、INITIAL `SUBMITTED`、OPEN 待辦 | AC-1.6、AC-1.7 |
+| `M-REF` | ownerA / sitterA | `MK-CONFIRMED`（n=3）→ `DONE+LOG(V1)` → `REFUND_WAIT(V3)` → `REFUND_SUB` → `DISPUTE(sitter, 飼主遲未確認退款)` | `DISPUTED`；CHARGE 1500 `VERIFIED`；R 500 `SUBMITTED`；V1 `DONE`、V2 `PENDING` | AC-1.4、AC-2.3 |
+| `M-O15` | ownerA / sitterA | `MK-CONFIRMED`（n=3）→ `DONE+LOG(V1)` → `REFUND_WAIT(V3)` → `DISPUTE(owner, 保母遲未退款)` | `DISPUTED`（O14 進入，PRD-020 AC-2.1 Given）；CHARGE INITIAL 1500 `VERIFIED`、已收淨額 1500；R 500 `UNPAID`；V1 `DONE`、V2 `PENDING`；1 筆 OPEN `MODIFICATION_PAYMENT_DISPUTE` | AC-2.1、AC-2.6、AC-3.1、AC-3.3、AC-1.5（X） |
+| `M-O13` | ownerA / sitterA | `MK-CONFIRMED`（n=2）→ `DONE+LOG(V1)`、`DONE+LOG(V2)` → `SVC_DISPUTE(服務品質爭議)` | `DISPUTED`；`SERVICE_DISPUTE` `OPEN`；無 `PENDING` 行程 | AC-2.1（O13 入口情境，PRD-020 2026-12-26 回寫） |
+| `M-O17`、`M-O17N` | ownerA / sitterA | 各自 `MK-CONFIRMED`（n=4）→ `REFUND_WAIT(V3, V4)` → `DISPUTE(owner, 保母遲未退款)` | `DISPUTED`（O14 於 `CONFIRMED`）；CHARGE 2000；R 1000 `UNPAID`；V1、V2 `PENDING`，無 `DONE` / `CLOSED_BY_SYSTEM` | AC-2.2、AC-3.1（O17）、AC-3.4 |
+| `M-VAL`、`M-IDEM` | ownerA / sitterA | 同 `M-O15` | 同 `M-O15` | AC-2.5、AC-2.7 |
+| `M-INP` | ownerA / sitterA | `MK-CONFIRMED`（n=3）→ `REFUND_WAIT(V3)` → `DISPUTE(owner, 測試)` → `TODAY(V1)` → sitter F3 開始 V1 | `DISPUTED`；V1 `IN_PROGRESS` | AC-2.4 |
+| `M-RACE`、`M-SEQ` | ownerA / sitterA | `MK-CONFIRMED`（n=3）→ `DONE+LOG(V1)` → `REFUND_WAIT(V3)` → `DISPUTE(owner, 測試)` → `TODAY(V2)` | `DISPUTED`；V1 `DONE`、V2 `PENDING` 且為今天 | AC-2.8 |
+| `M-SUP` | ownerQ / sitterQ | `MK-CONFIRMED`（n=3）→ `DONE+LOG(V1)` → `SUP_SUB` → `DISPUTE(owner, 保母未核對補款)` | `DISPUTED`；S 500 `SUBMITTED` | AC-3.2 |
+| `O-CONF` | ownerA / sitterA | `MK-CONFIRMED`（n=2） | `CONFIRMED`、`INSPECT.adminTasks=[]` | AC-1.5（Y） |
+| `O-O11` | ownerA / sitterA | `MK-CONFIRMED`（n=1）→ `DONE+LOG(V1)` → ownerA E25 | `COMPLETED`（O11） | AC-3.3（無調解區塊） |
+| `O-ESC-L`、`M-L` | ownerA / sitterL | 各自依 `MK-ESC`、`M-O15` 造到前置狀態後，sitterL upsert FREE + 逾期 | 保母 FREE 且鎖定 | AC-1.8 |
+| `O-ESC-U`、`M-U` | ownerA / sitterU | 同上，sitterU upsert `suspended=true` | 保母停權 | AC-1.8 |
+| `T-A`、`T-B`、`T-C`、`T-D` | ownerA / sitterA | 依序建立：`T-A` = `MK-ESC`；`T-B` = 同 `M-O13`；`T-C` = 同 `M-O15`；`T-D` = `MK-ESC` 後 admin E16（`reason=待辦清單測試`） | 待辦 T-A `INITIAL_PAYMENT_UNVERIFIED` OPEN、T-B `SERVICE_DISPUTE` OPEN、T-C `MODIFICATION_PAYMENT_DISPUTE` OPEN、T-D `RESOLVED`（`ADMIN_VOIDED`） | AC-1.3 |
+
+清除：`cleanup-e2e-journeys`（SD-ORDER §10.4：訂單全套含 `payments` / `ADMIN_ADJUSTMENT`（先刪帶 `source_payment_id` 的列）/ `payment_submissions` / GCS 憑證、`modification_requests`、`admin_tasks`、`order_logs`、`visits`、通知、帳號與 WebAuthn 憑證）。本 TS 無 cleanup 清不掉的新資料型態。
+
+## 2. 測試步驟
+
+### 2.1 導覽與角色（AC-1.1）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AN-01 | AC-1.1 | admin | 取得 ADMIN session 後 `goto('/')` | URL 以 `replace` 變為 `/admin/tasks`（不經 `/demo`，SD-FRONTEND-SPEC §2.13）；`admin-tasks-tab-open` 為選取狀態 | 頁面發出 E28 `status=OPEN`、`size=20` | 截圖 |
+| AN-02 | AC-1.1 | admin | 在 `/admin/tasks` 讀 `admin-nav` 內的 5 個入口文字；依序點 `admin-nav-tasks`、`admin-nav-kyc`、`admin-nav-forbidden-keywords`、`admin-nav-subscription`、`admin-nav-sitters`，每次點擊後讀 URL 並 `goBack` | `admin-nav` 內恰有 `admin-nav-tasks`「待辦」、`admin-nav-kyc`「實名認證審核」、`admin-nav-forbidden-keywords`「敏感詞庫」、`admin-nav-subscription`「訂閱開通」、`admin-nav-sitters`「保母管理」；點擊後 URL 依序為 `/admin/tasks`、`/admin/kyc`、`/admin/forbidden-keywords`、`/admin/subscription`；`admin-nav-sitters` 點擊後 URL 為 `/admin/sitters` 或（P29-6 上線前過渡）被轉址為 `/admin/trust-scores`；`nav-bottom-notifications` 數量 0（ADMIN 不渲染 BottomNav） | 各目的頁內容不斷言（屬 PRD-017 / 018 / 012 / 029） | 截圖 ×5 |
+| AN-03 | AC-1.1 | admin | `ADMIN_OPEN(M-O15)` | 頁面同樣有 `admin-nav` 與 5 個 `admin-nav-*` | — | 截圖 |
+| AN-04 | AC-1.1、EX-2 | ownerA | ownerA 登入後在 `/demo`；再 `goto('/admin/tasks')`、`goto('/admin/orders/{M-O15}')` | `/demo` 上 `admin-nav` 與任何 `[data-testid^="admin-nav-"]` 數量 0；兩次 `goto` 後 URL 皆被導回 `/demo`（CQ-53），畫面無「無權限」文字、無 `admin-order-detail`、無 `admin-task-item-*` | 期間無任何 `/api/admin/**` 請求回 200（若有請求，必為 403 `ROLE_MISMATCH`） | 截圖 |
+| AN-05 | AC-1.1、EX-2 | sitterA | 同 AN-04，以 sitterA | 同 AN-04 | 同 AN-04 | 截圖 |
+
+### 2.2 待辦清單（AC-1.3）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AT-01 | AC-1.3 | admin | 建立 `T-A`、`T-B`、`T-C`、`T-D`（§1.3 順序）；以 API 逐頁呼叫 E28 `status=OPEN&size=20`（`page=0..`）直到找到三筆，記下各自所在頁與位置 | — | 三筆皆出現；依 (頁, 位置) 排序為 T-A < T-B < T-C；三筆 `createdAt` 遞增；每列 `type` 分別為 `INITIAL_PAYMENT_UNVERIFIED`、`SERVICE_DISPUTE`、`MODIFICATION_PAYMENT_DISPUTE`；`orderId` 對應；T-A 的 `paymentId` = 該單 INITIAL；`resolution`、`resolvedAt` 不輸出；T-D 不出現在任何 OPEN 頁；整個清單 `createdAt` 非遞減 | API JSON |
+| AT-02 | AC-1.3 | admin | 開 `/admin/tasks`，以 `admin-tasks-btn-next-page` 翻到 AT-01 記下的頁；每次點擊後等待 `admin-tasks-page-indicator` 文字變為「{page+1} / {totalPages}」再繼續（換頁請求中下一頁鈕可能未停用，不得連點） | 第 1 頁 `admin-tasks-btn-prev-page` 為 disabled；`admin-tasks-page-indicator` 的 totalPages = `ceil(E28 totalElements / 20)`；到達目標頁後`admin-task-item-{T-A}`、`-{T-B}`、`-{T-C}` 依 DOM 順序 T-A 在 T-B 前、T-B 在 T-C 前；各列文字分別含「首次付款待核對」「服務爭議」「款項爭議」、含該 `orderId`、建立時間為 E28 `createdAt` 換算 Asia/Taipei 的 `YYYY-MM-DD HH:mm`；`admin-task-item-{T-D}` 數量 0 | — | 截圖 |
+| AT-03 | AC-1.3 | admin | 點 `admin-task-item-{T-B}` | URL 為 `/admin/orders/{T-B 的 orderId}`；`admin-order-detail` 可見 | 頁面 E27 200、`status=DISPUTED` | 截圖 + API JSON |
+| AT-04 | AC-1.3、BR-4 | admin | 回 `/admin/tasks`，點 `admin-tasks-tab-resolved`；以 API 逐頁呼叫 E28 `status=RESOLVED` 找到 T-D，以 `admin-tasks-btn-next-page` 翻到該頁（每次等 `admin-tasks-page-indicator` 更新） | 切換分頁後 `admin-tasks-page-indicator` 回到「1 / {totalPages}」；`admin-task-item-{T-D}` 可見、文字含「首次付款待核對」與處理結果「平台已作廢」；`admin-task-item-{T-A}` / `-{T-B}` / `-{T-C}` 數量 0 | 頁面 E28 `status=RESOLVED`；T-D `resolution=ADMIN_VOIDED`、`resolvedAt` 有值；RESOLVED 清單 `createdAt` 非遞減 | 截圖 + API JSON |
+| AT-05 | AC-1.3、BR-4 | admin | 點 `admin-task-item-{T-D}` | 導向 `/admin/orders/{T-D 的 orderId}`；`admin-order-detail` 可見；`btn-admin-void`、`admin-mediation-btn-submit` 數量 0 | E27 200（訂單 `CANCELLED`、待辦 `RESOLVED`，「曾有待辦」範圍）；`allowedActions=[]` | 截圖 + API JSON |
+| AT-06 | AC-1.3、EX-17 | admin | API：E28 `size=51`；E28 `size=50`；E28 `size=101` | — | `size=51`（AC-1.3 邊界）與 `size=101` 皆 400 `VALIDATION_FAILED`、`payload.field=size`、`payload.max=50`；`size=50` 200 | API JSON |
+| AT-07 | AC-1.3 | admin | API：E28 `status=FOO`；E28 `type=FOO` | — | 皆 400 `VALIDATION_FAILED`，`payload.field` 分別為 `status`、`type`（SD-ORDER E28） | API JSON |
+
+> AC-1.3 的固定建立時間（2026-12-01T02:00:00Z →「2026-12-01 10:00」）與兩種空狀態在正式站無法保證（E28 為全站清單、無法改 `created_at`），由 §2.7 AU-01 ~ AU-03 以 mock 覆蓋。
+
+### 2.3 訂單唯讀頁與唯讀範圍（AC-1.4、AC-1.5）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AO-01 | AC-1.4、BR-5 | admin | `ADMIN_OPEN(M-REF)` | `admin-order-detail` 內可見：報價明細 `order-detail-quote-original-total`、`order-detail-quote-current-total`；行程列 `admin-order-visit-{V1}`、`-{V2}`、`-{V3}`（各含日期、方案名稱、狀態文字），`admin-order-visit-{V1}-care-log-link`「查看照護日誌」存在且 `href=/orders/{M-REF}/visits/{V1}/care-log`，V2、V3 無此連結；`payment-account-snapshot`（INITIAL CHARGE）；`submission-history`（含 INITIAL 與 R 各自的 `submission-history-item-{submissionId}`）；`modification-history-item-{modificationId}`；待辦列 `admin-order-task-{taskId}` 文字含「款項爭議」「待處理」與建立時間；`admin-order-logs` 內 `admin-order-log-0`…`admin-order-log-{n-1}` 共 n 列（n = E27 `logs` 長度），各列動作與時間順序與 E27 `logs[]` 一致 | E27 200：`status=DISPUTED`；`payments` INITIAL `accountSnapshot` 四欄、R `accountSnapshot` 不輸出；`modifications` 含該變更 `AWAITING_REFUND`；`adminTasks` 1 筆 `MODIFICATION_PAYMENT_DISPUTE` `OPEN`；`logs` 依 `createdAt` 正序且含 `ORDER_CREATED` … `PAYMENT_DISPUTE_OPENED`；`allowedActions=["MEDIATE"]` | 截圖 + API JSON |
+| AO-02 | AC-1.4、BR-5、BR-6 | admin | 同頁計數寫入元素 | `admin-mediation-btn-submit` 可見；`btn-admin-void` 數量 0；`btn-verify-payment`、`btn-reject-payment`、`reject-submit-btn`、`proof-submit-btn`、`owner-order-detail-btn-modify`、`sitter-order-detail-btn-modify`、`modification-btn-*` 數量皆 0；行程區塊內無 `button`、`input`（連結除外）；調解區塊外無 `input` / `textarea` | — | 截圖 |
+| AO-03 | AC-1.4 | admin | 點 `admin-order-visit-{V1}-care-log-link` | 導向 `/orders/{M-REF}/visits/{V1}/care-log`，日誌內容唯讀顯示（頁面規格屬 PRD-022） | — | 截圖 |
+| AO-04 | AC-1.5、BR-4 | admin | 接 AM-04（`M-O15` 已 `COMPLETED`、待辦 `RESOLVED`）：`ADMIN_OPEN(M-O15)`；API 以新 key 呼叫 E29（`basis=再次調解`） | 頁面唯讀，`admin-mediation-btn-submit`、`btn-admin-void` 數量 0；`admin-order-mediation-result` 可見 | E27 200、`allowedActions=[]`；E29 409 `ORDER_STATE_CONFLICT`、`payload.currentStatus=COMPLETED`；`INSPECT` 資料不變 | 截圖 + API JSON |
+| AO-05 | AC-1.5、EX-3 | admin | `O-CONF`：`INSPECT` 確認 `adminTasks=[]`；開 `/admin/orders/{O-CONF}`；API E27；API E29 body `{}`（新 key）；API E29 body `{ "basis": "測試" }`（新 key） | `admin-order-error` 顯示「無權限檢視此訂單」、其內無重試按鈕；`admin-order-detail` 數量 0；不渲染任何訂單區塊（無 `admin-order-visit-*`、`payment-account-snapshot`、`submission-history`、`admin-order-logs`） | E27 403 `FORBIDDEN`，回應 JSON 不含 `status`、`payments`、`visits`、`quote` 鍵；兩次 E29 皆 403 `FORBIDDEN`（空 body 也回 403，證明 G5 先於欄位驗證）；`INSPECT(O-CONF)` 資料不變、仍 `CONFIRMED` | 截圖 + API JSON |
+| AO-06 | AC-1.5、EX-4 | admin | 以 `crypto.randomUUID()` 開 `/admin/orders/{random}`；API E27 同 id | `admin-order-error` 顯示「找不到此訂單」、其內無重試按鈕；`admin-order-detail` 數量 0 | E27 404 `NOT_FOUND` | 截圖 + API JSON |
+
+### 2.4 O16 作廢畫面（AC-1.6、AC-1.7）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AV-01 | AC-1.6 | admin | `ADMIN_OPEN(O-ESC)` | `btn-admin-void` 可見；`admin-mediation-btn-submit` 數量 0；`btn-verify-payment` 與任何文字為「確認收款」的按鈕數量 0；`submission-history-item-{sub}` 可見 | E27 `allowedActions=["VOID_INITIAL_PAYMENT"]`；`adminTasks` 1 筆 `INITIAL_PAYMENT_UNVERIFIED` `OPEN` | 截圖 + API JSON |
+| AV-02 | AC-1.6、EX-7 | admin | 點 `btn-admin-void`；`admin-void-input-reason` 依序：留空、填全形空白 `　　`、填 `貓×201`、填 `貓×200`、填「飼主與保母均未回應，雙方自行處理」 | 前三者 `admin-void-btn-confirm` 為 disabled；`貓×200` 與正式原因時 enabled；全程頁面未送出 E16 | 無 E16 請求 | 截圖 ×3 |
+| AV-03 | AC-1.6、T1、BR-16 | admin | 點 `admin-void-btn-confirm` | 頁面重新載入後：`order-status-badge` 文字「已取消」且 `data-status=CANCELLED`（點擊前為 `PENDING_PAYMENT`）；`btn-admin-void` 數量 0；`submission-history-item-{sub}` 標示「已作廢」 | 頁面 E16 恰 1 次、帶 `Idempotency-Key`，200 `{ orderId, status: "CANCELLED", cancelledBy: "ADMIN", paymentStatus: "VOID" }`；之後頁面重抓 E27；E12 該 submission `voided=true` | 截圖 + API JSON |
+| AV-04 | AC-1.6（PRD-007 AC-3.6） | — | `INSPECT(O-ESC)`；NT1 對 ownerA、sitterA | — | `status=CANCELLED`；INITIAL `VOID`、`voidedAt` 有值；待辦 `RESOLVED`、`resolution=ADMIN_VOIDED`；`orderLogs` 新增 1 筆 `PAYMENT_VOIDED_BY_ADMIN`（`operatorRole=ADMIN`、`payload.reason=飼主與保母均未回應，雙方自行處理`、`submissionId`、`adminTaskId`）；`notifications` 新增 `PAYMENT_VOIDED_BY_ADMIN` 2 筆（雙方、`mandatory=true`）；NT1 內容含「平台已作廢此筆付款，款項請由雙方自行處理」；E2（ownerA）`cancellation.cancelledBy=ADMIN`、`reasonCode=ADMIN_VOIDED` | API JSON |
+| AV-05 | BR-16、EX-15 | admin | 以 AV-03 攔截到的同一 `Idempotency-Key` 與同 body 再 API 呼叫 E16 | — | 200、body 與 AV-03 相同；`INSPECT` `PAYMENT_VOIDED_BY_ADMIN` 仍 1 筆、通知仍 2 筆 | API JSON |
+| AV-06 | AC-1.7、EX-5 | admin、sitterA | `ADMIN_OPEN(O-ESC2)`，不重新整理；sitterA API E14（目前 submission）；admin 在舊畫面點 `btn-admin-void` → 填「測試作廢」→ `admin-void-btn-confirm` | INITIAL 的 `payment-block-{paymentId}` 內 `payment-action-error` 顯示「此待辦已處理，無法作廢」，頁面重抓 E27 後仍保留；`order-status-badge` 文字「已確認」且 `data-status=CONFIRMED`；`btn-admin-void` 數量 0 | E14 200；頁面 E16 403 `FORBIDDEN`；之後 E27 200（曾有待辦）、`status=CONFIRMED`、`allowedActions=[]`；`INSPECT` 待辦 `resolution=SITTER_VERIFIED`、無 `PAYMENT_VOIDED_BY_ADMIN` | 截圖 + API JSON |
+| AV-07 | AC-1.7、EX-6 | admin、sitterA | `O-ESC3`：`Promise.all` 同時送 sitterA E14 與 admin E16（`reason=競爭測試`）；重複 3 次（每次新 `MK-ESC`），記錄勝方 | — | 每次恰一方 200：保母勝 → E2 `CONFIRMED`、payment `VERIFIED`，admin 得 409 `PAYMENT_STATE_CONFLICT`（ADMIN 授權檢查晚於保母提交時為 403 `FORBIDDEN`，兩者皆接受）；ADMIN 勝 → E2 `CANCELLED`、sitterA 409 `PAYMENT_STATE_CONFLICT`；`INSPECT.orderLogs` 的 `PAYMENT_VERIFIED` 與 `PAYMENT_VOIDED_BY_ADMIN` 恰出現其一。保母先取鎖時「409 + 畫面『此訂單目前不可作廢』」的確定性分支見 AU-07 與 §4 | API JSON |
+| AV-08 | AC-1.7 | admin、admin2 | `O-ESC4`：admin 與 admin2 各自 `ADMIN_OPEN`；admin UI 作廢成功；admin2 在舊畫面填「第二位作廢」並確認；另以新 `O-ESC4'` 做 `Promise.all`（admin、admin2 各自 E16，不同 key） | admin2 舊畫面 INITIAL 的 `payment-block-{paymentId}` 內 `payment-action-error`「此待辦已處理，無法作廢」；重抓後 `order-status-badge` `data-status=CANCELLED` | 依序：admin 200、admin2 403 `FORBIDDEN`；並行：恰一方 200、另一方 403 `FORBIDDEN` 或 409 `PAYMENT_STATE_CONFLICT`；兩張單 `INSPECT` 皆 `PAYMENT_VOIDED_BY_ADMIN` 恰 1 筆、`PAYMENT_VOIDED_BY_ADMIN` 通知恰 2 筆（每方 1） | 截圖 + API JSON |
+
+### 2.5 調解結案（AC-2.1 ~ AC-2.8）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AM-01 | AC-2.1 | admin | 記下 `INSPECT(M-O15).totalAmount` 為 T0；`ADMIN_OPEN(M-O15)` | 調解區塊可見：`admin-mediation-input-amount`、`admin-mediation-input-basis`、`admin-mediation-btn-submit`；R 為 `UNPAID`，無 `admin-mediation-refund-*`；`btn-admin-void` 數量 0；依據空白時 `admin-mediation-btn-submit` disabled | E27 `allowedActions=["MEDIATE"]`；`visits` 含 V1 `DONE`、V2 `PENDING`、V3 `CANCELLED` | 截圖 |
+| AM-02 | AC-2.1、BR-7 | admin | `admin-mediation-input-amount` 填 `500`、`admin-mediation-input-basis` 填「雙方同意退還第二天費用」；點 `admin-mediation-btn-submit` | `admin-mediation-confirm-dialog` 出現；`admin-mediation-confirm-dialog-outcome` 文字「依目前行程，送出後訂單將結案」；`admin-mediation-confirm-dialog-amount`「調解退款 $ 500」 | 至此頁面未送出 E29 | 截圖 |
+| AM-03 | AC-2.1、BR-7 | admin | 點 `admin-mediation-confirm-dialog-btn-cancel` | 確認框關閉；金額 `500` 與依據文字仍保留在欄位中 | 無 E29 請求；E2 仍 `DISPUTED`；`INSPECT` 資料不變 | 截圖 + API JSON |
+| AM-04 | AC-2.1、T2、T6、T7、T8、BR-8、BR-11 | admin | 再點 `admin-mediation-btn-submit` → `admin-mediation-confirm-dialog-btn-confirm` | 頁面重抓後調解區塊消失；`admin-order-mediation-result` 顯示「已結案」與「$ 500」、依據全文 | 頁面 E29 恰 1 次、帶 `Idempotency-Key`、body 含頂層 `basis=雙方同意退還第二天費用`、`adjustment.amount=500`、不含任何終態欄位；200 `status=COMPLETED`、`adjustmentPaymentIds` 長度 1 | 截圖 + API JSON |
+| AM-05 | AC-2.1、T4、T5、BR-8、BR-11 | — | `INSPECT(M-O15)`；ownerA E2、E10、E19；F1 | — | `status=COMPLETED`；`totalAmount=T0`；`fulfill.visits` V1 `DONE`、V2 `CANCELLED`；E10 R `VOID`，新增 1 筆 `direction=REFUND`、`method=ADMIN_ADJUSTMENT`、`amount=500`、`status=VERIFIED`；E2 `netPaid=1000`；E19 `REJECTED`、`endedAt` 有值；`adminTasks` 該筆 `RESOLVED`、`resolution=ADMIN_MEDIATED`；`orderLogs` 新增恰 1 筆 `ORDER_MEDIATED`（`operatorRole=ADMIN`、`payload.outcome=COMPLETED`、`adjustmentAmount=500`、`basis=雙方同意退還第二天費用`、`cancelledVisitIds=[V2]`、`rejectedModificationIds` 含該變更、`resolvedAdminTaskIds` 含該待辦、`adjustmentPaymentIds` = AM-04 回應） | API JSON |
+| AM-06 | AC-2.1（O13 入口情境）、T8 | admin | `M-O13`（V1、V2 皆 `DONE`；CHARGE 1000、E2 `netPaid=1000`；1 筆 OPEN `SERVICE_DISPUTE`）：`ADMIN_OPEN`；填依據「平台查證後部分退款」、金額 `300`；送出並確認 | 確認框「…將結案」「調解退款 $ 300」；成功後 `admin-order-mediation-result`「已結案」「$ 300」 | E29 200 `COMPLETED`；`INSPECT` `SERVICE_DISPUTE` 待辦 `RESOLVED`（`ADMIN_MEDIATED`）；`ORDER_MEDIATED.payload.cancelledVisitIds=[]`；新增 `ADMIN_ADJUSTMENT` 300；E2 `netPaid=700` | 截圖 + API JSON |
+| AM-07 | AC-2.2、T3、BR-7 | admin | `M-O17`：`ADMIN_OPEN`；依據「服務未開始，雙方同意取消並全額退款」、金額 `2000`；送出 | `admin-mediation-confirm-dialog-outcome`「依目前行程，送出後訂單將取消」；`-amount`「調解退款 $ 2,000」 | 無 E29 請求 | 截圖 |
+| AM-08 | AC-2.2、T3、T5、T6、T7 | admin | 點 `-btn-confirm`；`INSPECT(M-O17)`；ownerA E2、E10、E19 | 結果區塊「已取消」「$ 2,000」 | E29 200 `status=CANCELLED`；E2 `cancellation.cancelledBy=ADMIN`、`reasonCode=ADMIN_MEDIATED`；`fulfill.visits` V1–V4 皆 `CANCELLED`；E19 `REJECTED`；E10 R `VOID`、新增 `ADMIN_ADJUSTMENT` 2000 `VERIFIED`；E2 `netPaid=0`；`ORDER_MEDIATED.payload.outcome=CANCELLED`、`cancelledVisitIds=[V1, V2]` | 截圖 + API JSON |
+| AM-09 | AC-2.2 | admin | `M-O17N`：只填依據「服務未開始，雙方同意取消」，金額留空；送出 → 確認 | 確認框「…將取消」，`admin-mediation-confirm-dialog-amount` 數量 0 | E29 body 無 `adjustment`（或 `adjustment=null`）；200 `CANCELLED`、`adjustmentPaymentIds=[]`；E10 無 `ADMIN_ADJUSTMENT`；E2 `netPaid=2000`；`ORDER_MEDIATED.payload.adjustmentAmount` 為 null | 截圖 + API JSON |
+| AM-10 | AC-2.3、EX-10 | admin | `ADMIN_OPEN(M-REF)` | 調解區塊有 `admin-mediation-refund-{R}-exported` 與 `admin-mediation-refund-{R}-not-exported`，文字含「退款 $ 500 是否已實際匯出？」；填依據後兩者皆未選時 `admin-mediation-btn-submit` disabled | — | 截圖 |
+| AM-11 | AC-2.3、EX-10 | admin | API：E29 `{ basis: "測試", refundDecisions: [] }`（新 key）；再 E29 `{ basis: "測試", refundDecisions: [{ paymentId: 隨機 UUID, exported: true }] }`（新 key） | — | 兩次皆 400 `VALIDATION_FAILED`、`payload.field=refundDecisions`、`payload.paymentIds=[R]`（第二次：非本訂單 id 被忽略，仍缺 R）；`INSPECT(M-REF)` 資料不變（訂單 `DISPUTED`、R `SUBMITTED`、變更 `AWAITING_REFUND`、待辦 `OPEN`） | API JSON |
+| AM-12 | AC-2.3、EX-12 | admin | UI 選 `admin-mediation-refund-{R}-exported`、金額 `1001`、依據「已匯出部分退款，另補退」；送出 → 確認 | `admin-mediation-error` 顯示「調解退款不得超過 $ 1,000」；調解區塊仍在 | 頁面 E29 422 `INVALID_ADJUSTMENT_AMOUNT`、`payload.maxAmount=1000`；`INSPECT` 資料不變 | 截圖 + API JSON |
+| AM-13 | AC-2.3、T4、T5、T6、BR-10 | admin | 金額改 `1000`，送出 → 確認 | 結果區塊 `admin-order-mediation-result` 依序列出「$ 500（已匯出退款補登）」、「$ 1,000」（後者無加註） | E29 200 `COMPLETED`、`adjustmentPaymentIds` 長度 2（先補登、後手動）；E10 R `VOID`；新增兩筆 `ADMIN_ADJUSTMENT` `VERIFIED`：500（補登）、1000（手動）；E2 `netPaid=0`；E19 `REJECTED`；`ORDER_MEDIATED.payload.refundDecisions=[{paymentId: R, exported: true}]`、`adjustmentAmount=1000` | 截圖 + API JSON |
+| AM-14 | AC-2.3、§4.6、M37 | ownerA | ownerA 開 `/owner/orders/{M-REF}`；E2 | `owner-order-detail-mediation-result` 內依序「$ 500（已匯出退款補登）」、「$ 1,000」 | E2 `mediation.adjustments` 依序 `[{amount: 500, source: EXPORTED_REFUND}, {amount: 1000, source: MANUAL}]`，`paymentId` 與 AM-13 `adjustmentPaymentIds` 同序 | 截圖 + API JSON |
+| AM-15 | AC-2.4、EX-9 | admin | `ADMIN_OPEN(M-INP)`；填依據「測試」送出 → 確認 | 確認框「…將取消」（V1 為 `IN_PROGRESS`，無 `DONE` / `CLOSED_BY_SYSTEM`）；送出後 `admin-mediation-error` 顯示「仍有進行中的行程，請待行程結束後再調解」，調解區塊仍在、未重抓 E27 | 頁面 E29 409 `VISITS_NOT_FINISHED`、`payload.visitIds=[V1]`；`INSPECT(M-INP)` 資料不變（`DISPUTED`、V1 `IN_PROGRESS`、變更 `AWAITING_REFUND`、R `UNPAID`、待辦 `OPEN`、`orderLogs` 無新增） | 截圖 + API JSON |
+| AM-16 | AC-2.5、EX-11 | admin | `ADMIN_OPEN(M-VAL)`；`admin-mediation-input-basis` 依序：留空、`　　`（全形空白）、`貓×501`；每次皆不填金額 | 三者 `admin-mediation-btn-submit` 皆 disabled | 無 E29 請求 | 截圖 ×3 |
+| AM-17 | AC-2.5、EX-11 | admin | 依據填「測試」，`admin-mediation-input-amount` 依序 `0`、`1000000`、`1.5`、`-1` | 每次顯示 `admin-mediation-input-amount-error`「調解退款須為 1 至 999,999 的整數」，`admin-mediation-btn-submit` disabled | 無 E29 請求 | 截圖 ×4 |
+| AM-18 | AC-2.5、EX-11 | admin | API（各新 key）：`{ basis: "" }`、`{ basis: "　" }`、`{ basis: 貓×501 }`、無 `basis` 鍵、`{ basis: "測試", adjustment: { amount: 0 } }`、`amount: 1000000`、`amount: 1.5` | — | 前四者 400 `VALIDATION_FAILED`、`payload.field=basis`；後三者 400、`payload.field=adjustment.amount`；每次後 `INSPECT(M-VAL)` 資料不變 | API JSON |
+| AM-19 | AC-2.5 | admin | UI：依據 `貓×500`、金額 `1`；送出 → 確認 | 結果區塊「已結案」「$ 1」、依據 500 字全文 | E29 200 `COMPLETED`；`ORDER_MEDIATED.payload.basis` 長度 500 code point | 截圖 + API JSON |
+| AM-20 | AC-2.6、EX-8 | admin、admin2 | 另建 `M-O15'`（同 `M-O15`）；admin、admin2 各自 `ADMIN_OPEN`；admin UI 調解（金額 500、依據「ADMIN-1 調解」）成功；admin2 在舊畫面填金額 `300`、依據「ADMIN-2 調解」送出 → 確認 | admin2 的 `admin-mediation-error` 顯示「此訂單已不在爭議處理中，請重新整理」，之後頁面重抓 E27：調解區塊消失但 `admin-mediation-error` 仍保留、`order-status-badge` `data-status=COMPLETED`、`admin-order-mediation-result` 顯示 ADMIN-1 的內容（$ 500） | admin2 的 E29 409 `ORDER_STATE_CONFLICT`、`payload.currentStatus=COMPLETED`；`INSPECT` `ORDER_MEDIATED` 恰 1 筆（`basis=ADMIN-1 調解`）、`ADMIN_ADJUSTMENT` 恰 1 筆 500 | 截圖 + API JSON |
+| AM-21 | AC-2.6 | admin、admin2 | 另建 `M-O15''`；admin 與 admin2 以 `Promise.all` 各送 E29（不同 key，金額 500 / 300） | — | 恰一方 200 `COMPLETED`、另一方 409 `ORDER_STATE_CONFLICT`（`currentStatus=COMPLETED`）；`ORDER_MEDIATED` 恰 1 筆、`ADMIN_ADJUSTMENT` 恰 1 筆且金額等於勝方送出值 | API JSON |
+| AM-22 | AC-2.7、EX-11 | admin | `M-IDEM`：API E29 不帶 `Idempotency-Key`（body `{ basis: "冪等測試", adjustment: { amount: 500 } }`） | — | 400 `VALIDATION_FAILED`、`payload.field=Idempotency-Key`；`INSPECT` 資料不變 | API JSON |
+| AM-23 | AC-2.7、BR-16、EX-15 | admin | 以 key K 送同一 body 兩次（第二次在第一次回應後） | — | 兩次皆 200、body 完全相同（含 `adjustmentPaymentIds`）；`INSPECT` `ADMIN_ADJUSTMENT` 1 筆、`ORDER_MEDIATED` 1 筆、`ORDER_MEDIATED` 通知 2 筆（每方 1） | API JSON |
+| AM-24 | AC-2.7、EX-16 | admin | 以 key K 送 `adjustment.amount=400`（其餘同） | — | 422 `IDEMPOTENCY_KEY_REUSED`；`INSPECT` 與 AM-23 後相同 | API JSON |
+| AM-25 | AC-2.8、EX-13 | sitterA、admin | `M-RACE`：`Promise.all` 同時送 sitterA F3 開始 V2 與 admin E29（`basis=競爭測試`、無金額）；重複 3 次（每次新 `M-RACE`），記錄勝方 | — | 每次恰一方成功：保母勝 → F3 200（V2 `IN_PROGRESS`）、E29 409 `VISITS_NOT_FINISHED`（`visitIds=[V2]`）、訂單仍 `DISPUTED`；ADMIN 勝 → E29 200 `COMPLETED`、V2 `CANCELLED`、F3 409 `ORDER_STATE_CONFLICT`（`currentStatus=COMPLETED`）；兩者不同時成功 | API JSON |
+| AM-26 | AC-2.8 | admin、sitterA | `M-SEQ`：admin E29 先完成（200 `COMPLETED`）；之後 sitterA 開 `/sitter/orders/{M-SEQ}` 行程並 API F3 開始 V2 | 保母頁無開始 V2 的入口 | F3 409 `ORDER_STATE_CONFLICT`、`payload.currentStatus=COMPLETED`；`INSPECT` V2 `CANCELLED` | 截圖 + API JSON |
+
+> 「保母先取得鎖 → 調解 409」的確定性版本即 AM-15（行程已 `IN_PROGRESS` 後調解）。
+
+### 2.6 調解結果呈現與通知（AC-3.1 ~ AC-3.4）
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AR-01 | AC-3.1、BR-13 | — | 接 AM-05（尚未呼叫任何 C11）：`INSPECT(M-O15).notifications`；C11 對 ownerA、對 sitterA 各一次；再 `INSPECT`；NT1 對 ownerA（`recipientRole=OWNER`）、sitterA（`SITTER`） | — | AM-04 新增 `ORDER_MEDIATED` 恰 2 筆（ownerA、sitterA 各 1）、`category=ORDER_AFFAIR`、`mandatory=false`；C11 前 sitterA 那筆 `emailStatus=PENDING`（應寄送）；C11 後 sitterA 那筆 `SUPPRESSED_TEST`（測試網域，PRD-014 BR-22）、ownerA 那筆 `SKIPPED_PREFERENCE`（偏好關閉）；以「應寄 vs 偏好關閉」區分；NT1 兩人內容皆「平台已完成此訂單的調解，結果：已結案」 | API JSON |
+| AR-02 | AC-3.1 | — | 接 AM-08：`INSPECT(M-O17)`；NT1 雙方 | — | `ORDER_MEDIATED` 2 筆，內容「平台已完成此訂單的調解，結果：已取消」 | API JSON |
+| AR-03 | AC-3.2、BR-10、BR-14 | admin | `ADMIN_OPEN(M-SUP)`（補款 S 為 `SUBMITTED`，不出現 `admin-mediation-refund-{S}-*`）；填依據「補款爭議由雙方自行處理」送出 → 確認 | 確認框「…將結案」（V1 `DONE`）；成功後結果區塊「無調解退款」 | E29 200 `COMPLETED`、`adjustmentPaymentIds=[]`；E10 S `VOID`、無新 payment；E19 `REJECTED` | 截圖 + API JSON |
+| AR-04 | AC-3.2、BR-14 | — | 接 AR-03（尚未呼叫 C11）：`INSPECT(M-SUP).notifications`；C11 對 ownerQ、sitterQ；再 `INSPECT`；NT1 雙方 | — | 新增 `ORDER_MEDIATED` 2 筆（`mandatory=false`，C11 後 `emailStatus=SKIPPED_PREFERENCE`）與 `SUPPLEMENT_VOIDED_BY_ADMIN` 2 筆（`mandatory=true`，C11 前 `PENDING`（應寄送，不可關閉）、C11 後 `SUPPRESSED_TEST`）；NT1 後者內容含「此筆補款由雙方自行處理」 | API JSON |
+| AR-05 | AC-3.3、BR-15 | ownerA、sitterA | 接 AM-05：ownerA 開 `/owner/orders/{M-O15}`；sitterA 開 `/sitter/orders/{M-O15}`；雙方 E2 | `owner-order-detail-mediation-result` 與 `sitter-order-detail-mediation-result` 皆含標題「平台調解結果」、結果「已結案」、調解時間 = E2 `mediation.mediatedAt` 換算 Asia/Taipei `YYYY-MM-DD HH:mm`、「$ 500」（無加註）、依據「雙方同意退還第二天費用」；區塊內 `button` 數量 0；頁面其餘依 PRD-009 `COMPLETED` 列，無 `owner-order-detail-btn-modify`、`owner-order-detail-btn-report-issue`、付款操作按鈕 | 雙方 E2 `mediation` 完全相同：`outcome=COMPLETED`、`basis=雙方同意退還第二天費用`、`adjustments=[{paymentId, amount: 500, source: MANUAL}]`；`mediatedAt` = E2 `completedAt` | 截圖 ×2 + API JSON |
+| AR-06 | AC-3.3 | ownerA、sitterA | `O-O11`：雙方開訂單頁；E2 | `owner-order-detail-mediation-result`、`sitter-order-detail-mediation-result` 數量 0 | E2 不含 `mediation` 鍵 | 截圖 + API JSON |
+| AR-07 | AC-3.4、BR-15 | ownerA、sitterA | 接 AM-09：雙方開 `M-O17N` 訂單頁；E2 | 飼主 `owner-order-detail-cancel-result` 顯示「平台調解後取消」；保母 `sitter-order-detail-cancel-result` 顯示「平台調解後取消」；雙方調解結果區塊「已取消」「無調解退款」、依據「服務未開始，雙方同意取消」全文；調解時間 = `mediatedAt` 換算 | E2 `cancellation.reasonCode=ADMIN_MEDIATED`；`mediation.outcome=CANCELLED`、`adjustments=[]`、`mediatedAt` = `cancellation.cancelledAt` | 截圖 ×2 + API JSON |
+| AR-08 | AC-3.4 | admin | `ADMIN_OPEN(M-O17N)` | `admin-order-mediation-result` 內容與 AR-07 相同；`admin-mediation-btn-submit`、`btn-admin-void` 數量 0 | E27 `mediation` 與 E2 相同；`allowedActions=[]` | 截圖 + API JSON |
+
+### 2.7 模組（mock 後端，`frontend/e2e/admin-dashboard-ui.spec.ts`）
+
+> 以 `mockDemoSession(page, <ADMIN 或 OWNER 角色>)`（SD-FRONTEND-SPEC §4.1）進站，所有 `/api/**` 皆以 `page.route` mock，`afterEach` 呼叫 `assertNoUnmockedApi`。mock 回應格式依 SD-ORDER §6.1 / §6.3。截圖前先斷言業務內容已渲染。
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| AU-01 | AC-1.3 | admin | mock E28 `status=OPEN` 回 T-A（`INITIAL_PAYMENT_UNVERIFIED`、`createdAt=2026-12-01T02:00:00Z`）、T-B（`SERVICE_DISPUTE`、2026-12-02T02:00:00Z）、T-C（`MODIFICATION_PAYMENT_DISPUTE`、2026-12-03T02:00:00Z）；`status=RESOLVED` 回 T-D（`resolution=ADMIN_VOIDED`）；開 `/admin/tasks` | 依序 `admin-task-item-{T-A}`、`-{T-B}`、`-{T-C}`，類型「首次付款待核對」「服務爭議」「款項爭議」；T-A 建立時間「2026-12-01 10:00」；無 T-D | 頁面 E28 請求 `status=OPEN`、`size=20` | 截圖 |
+| AU-02 | AC-1.3 | admin | 點 `admin-tasks-tab-resolved` | 只有 `admin-task-item-{T-D}`，含「平台已作廢」；另 mock 三筆 `SITTER_VERIFIED` / `SITTER_REJECTED` / `ADMIN_MEDIATED` 時分別顯示「保母已確認」「保母已駁回」「平台已調解」 | 請求 `status=RESOLVED` | 截圖 |
+| AU-03 | AC-1.3、BR-3 | admin | mock E28 兩種 `status` 皆回空 `content` | 「待處理」顯示 `admin-tasks-empty`「目前沒有待辦」；切「已處理」顯示 `admin-tasks-empty`「目前沒有已處理的待辦」；兩者 `admin-tasks-page-indicator`、`admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page` 數量 0 | — | 截圖 ×2 |
+| AU-04 | AC-2.1、AC-2.2、BR-7 | admin | mock E27（`DISPUTED`、`allowedActions=["MEDIATE"]`）三種 `visits[]`：(a) 只有 `CLOSED_BY_SYSTEM` + `PENDING`、(b) 只有 `PENDING` + `CANCELLED`、(c) `DONE`；各自填依據送出 | (a)、(c) `admin-mediation-confirm-dialog-outcome`「…將結案」；(b)「…將取消」；按 `-btn-cancel` 後確認框關閉 | 全程 E29 呼叫次數 0 | 截圖 ×3 |
+| AU-05 | CQ-54、BR-15 | owner | mock E2：`COMPLETED`、`mediation` 有 `outcome`、`mediatedAt`、`adjustments`，**不含** `basis` 鍵；開 `/owner/orders/{id}` | `owner-order-detail-mediation-result` 依據處顯示「（未記錄）」 | — | 截圖 |
+| AU-06 | EX-18 | admin | mock E27（含 submission）、E13 回 503 `STORAGE_UNAVAILABLE` | 憑證圖片位置顯示「憑證圖片暫時無法載入，請稍後再試」；`admin-order-detail` 其餘區塊與調解區塊照常 | — | 截圖 |
+| AU-07 | AC-1.7、EX-6 | admin | mock E27（O16 可作廢）；E16 回 409 `PAYMENT_STATE_CONFLICT`；作廢送出 | 該 payment 的 `payment-block-{paymentId}` 內 `payment-action-error`「此訂單目前不可作廢」；重抓 E27 後仍保留 | E27 被呼叫第 2 次 | 截圖 |
+| AU-08 | EX-14 | admin | mock E29 連續兩次回 409 `ORDER_BUSY` + `Retry-After: 1`；調解送出 → 確認 | 第二次失敗後 `admin-mediation-error` 顯示「系統忙碌，請稍後再試」 | E29 恰 2 次、兩次 `Idempotency-Key` 相同；第二次距第一次 ≥ 1 秒 | 截圖 |
+| AU-09 | EX-16 | admin | mock E29 第一次 409 `IDEMPOTENCY_IN_PROGRESS`、第二次 200；另一案例回 422 `IDEMPOTENCY_KEY_REUSED` | 前者 `admin-mediation-error` 數量 0、直接進入成功後狀態；後者 `admin-mediation-error` 顯示「請重新送出」，下次送出 `Idempotency-Key` 為新值 | 前者 E29 2 次同 key | 截圖 |
+| AU-10 | AC-3.5、EX-19 | admin | mock E29 回 500 `INTERNAL_ERROR` | `admin-mediation-error`「系統錯誤，請稍後再試」；調解區塊仍在、不重抓 E27 | E27 只被呼叫 1 次 | 截圖 |
+| AU-11 | EX-3 | admin | mock E29 回 403 `FORBIDDEN` | `admin-mediation-error`「無權限檢視此訂單」；`admin-order-detail` 仍在（寫入錯誤不改為載入錯誤畫面） | — | 截圖 |
+
+## 3. 權限與例外
+
+> 越權一律用另一個真實帳號打 API（旅程 spec）。
+
+| 步驟 | EX / AC | 操作 | 預期 |
+|------|---------|------|------|
+| AE-01 | AC-1.2、EX-2（BOLA） | `M-REF` 前置後：ownerA 以 OWNER token 呼叫 E27（`M-REF`，本人訂單）、E28、E16（`O-ESC2` 的 INITIAL，須在 AV-06 之前、`reason=越權`）、E29（`M-REF`，`{ basis: "越權" }`），E16 / E29 帶新 key | 4 次皆 403 `ROLE_MISMATCH`；回應 JSON 只有 `code` / `message` / `payload` / `traceId`，不含 `status`、`payments`、`content` 等資料鍵；`INSPECT(M-REF)`、`INSPECT(O-ESC2)` 資料不變 |
+| AE-02 | AC-1.2、EX-2 | 同 AE-01，以 sitterA（SITTER token） | 同 AE-01 |
+| AE-03 | AC-1.2、EX-1 | 無 token 呼叫 E27、E28、E16、E29（同上 id） | 4 次皆 401 `UNAUTHENTICATED`；資料不變 |
+| AE-04 | AC-1.2、EX-2 | ownerB（第三人）以 OWNER token 呼叫 E27（`M-REF`） | 403 `ROLE_MISMATCH`（角色檢查先於歸屬） |
+| AE-05 | EX-3（E16 範圍外） | admin 對 `O-CONF` 的 INITIAL（`VERIFIED`、從未有待辦）呼叫 E16 | 403 `FORBIDDEN`；`INSPECT(O-CONF)` 不變 |
+| AE-06 | EX-7 | `O-ESC2`（尚未處理時）：admin API E16 `reason=""`、`reason=貓×201`、不帶 `Idempotency-Key`（`reason=測試`） | 皆 400 `VALIDATION_FAILED`（`payload.field` 分別為 `reason`、`reason`、`Idempotency-Key`）；INITIAL 仍 `SUBMITTED`、待辦仍 `OPEN` |
+| AE-07 | AC-1.8、EX-21 | `O-ESC-L`（sitterL FREE + 逾期鎖定）：admin UI 作廢；`M-L`：admin UI 調解（金額 500、依據「鎖定保母調解」） | E16 200、E29 200 `COMPLETED`；回應形狀與 AV-03 / AM-04（ULTIMATE 的 sitterA）相同；`INSPECT` 副作用相同（INITIAL `VOID`、待辦 `RESOLVED`；`ADMIN_ADJUSTMENT` 500、V2 `CANCELLED`）；全程無 403 `SUBSCRIPTION_LOCKED` / `PLAN_REQUIRED` |
+| AE-08 | AC-1.8、EX-21 | `O-ESC-U`、`M-U`（sitterU 停權）同 AE-07 | 同 AE-07 |
+| AE-09 | EX-9（缺漏防呆） | admin 對 `M-INP` 以 API 送 E29 並帶 `adjustment.amount=999999` | 409 `VISITS_NOT_FINISHED`（行程檢查先於金額上限 422） |
+| AE-10 | EX-8 | 接 AM-13（`M-REF` 已 `COMPLETED`）：admin 以新 key 送 E29 含 `refundDecisions=[{paymentId: R, exported: true}]` | 409 `ORDER_STATE_CONFLICT`、`currentStatus=COMPLETED`；`ADMIN_ADJUSTMENT` 仍 2 筆 |
+
+## 4. 不在 E2E 覆蓋的項目
+
+| AC / EX | 原因 | 由誰覆蓋 |
+|---------|------|---------|
+| AC-1.1「以 WebAuthn 登入成功後進入 `/admin/tasks`」的真實 WebAuthn 儀式 | ADMIN 只能 WebAuthn 登入，正式站測試 ADMIN 無已註冊憑證，註冊需一次性註冊連結（NFR-003 CQ-11，agent 不經手明文）；Playwright 虛擬驗證器需後端配合（§5 Q-1） | AN-01 以「已登入 ADMIN 開 `/` → `/admin/tasks`」替代；登入後導向的路由邏輯由前端元件測試覆蓋；真實儀式手動驗證：使用者以自己的 ADMIN 帳號在桌機瀏覽器以 WebAuthn 登入，確認落地 `/admin/tasks` |
+| AC-1.7 兩種確定性分支（保母先取鎖 → ADMIN 409；兩位 ADMIN 已通過授權後 → 409） | 正式站無法控制鎖的交錯；AV-07 / AV-08 只接受「恰一方成功」 | `AdminVoidConcurrencyIntegrationTest`（`@MockitoSpyBean OrderLockService` + `CountDownLatch`）；畫面文案 AU-07 |
+| AC-2.6、AC-2.8 的嚴格並行（同時取鎖） | 同上；AM-20 / AM-26 以依序版本確定性驗證，AM-21 / AM-25 接受任一勝方 | `MediationConcurrencyIntegrationTest` |
+| AC-3.5、EX-19（通知 outbox 寫入失敗整筆回滾） | 正式站無法注入例外 | `MediationIntegrationTest`（`@MockitoSpyBean NotificationService`）；畫面文案 AU-10 |
+| EX-14（`ORDER_BUSY` 鎖等待逾時） | 正式站無法持鎖 3 秒 | `OrderLockServiceTest`、`LockFreshnessIntegrationTest`；前端自動重試 AU-08 |
+| EX-16 `IDEMPOTENCY_IN_PROGRESS` | 無法在正式站讓同 key 停在處理中 | §10.2 冪等共通必測（`MediationIntegrationTest`）；前端 AU-09 |
+| EX-18（E13 簽名失敗） | 正式站無法注入 GCS 故障 | `PaymentQueryIntegrationTest`；畫面 AU-06 |
+| EX-20（Resend 寄信失敗）、真實 Email 內容 | Resend 為測試模式，只能寄給專案擁有者信箱；測試帳號收件者不呼叫 Resend（`SUPPRESSED_TEST`） | SD-NOTIFY 投遞整合測試；手動驗證：以專案擁有者信箱建立一組非測試網域的 OWNER / SITTER，走一次 O14 → 調解，人工確認收到「平台已完成此訂單的調解，結果：已結案」 |
+| CQ-54 舊資料（payload `basis` 為 null / 缺鍵 → 退回 `adjustment_basis` → 「（未記錄）」）的後端退回邏輯 | 現行 E29 一律寫 `basis`，正式站無法造出舊格式 log；無 test-data 端點可寫舊 payload | `OrderDetailMediationIntegrationTest`（`"basis": null` 與缺鍵兩案例）；畫面 AU-05 |
+| M37 同一 `created_at` 時 `EXPORTED_REFUND` 先於 `MANUAL`、再依 `id` | 正式站時鐘無法讓兩筆同時間；AM-13 / AM-14 只驗一般順序 | `OrderDetailMediationIntegrationTest`（刻意讓 `MANUAL` UUID 較小） |
+| `mediatedAt` 精確等於 `completed_at` / `cancelled_at`（而非 log `created_at`）的毫秒差 | E2E 只比對 E2 同次回應的兩欄（AR-05、AR-07） | `OrderDetailMediationIntegrationTest` |
+| AC-1.3 固定時間 2026-12-01T02:00:00Z 與空狀態 | E28 為全站清單、無法改 `created_at`、無法保證為空 | AU-01 ~ AU-03（mock）；`AdminTaskListIntegrationTest` |
+| E29 過渡相容（只帶 `adjustment.basis` 當 `basis`，M35 / M36） | 過渡行為，M36 後移除；不屬 PRD-020 AC | `MediationIntegrationTest` |
+
+## 5. 已知限制 / 待釐清
+
+| # | 問題 | 建議預設值 | 需要誰 |
+|---|------|-----------|-------|
+| Q-1 | ADMIN E2E session：PRD-000 AC-6 規定以密碼登入 ADMIN 一律 401、只能 WebAuthn；SD-ORDER §10.4 `provision-account` 只寫 `roles[]` 含 `ADMIN`，未定義測試 ADMIN 如何取得 session。主流程 2026-12-26 查證：現行 `frontend/e2e/journeys/helpers.ts` 的 `provisionAndLogin` 對 provision 出的 ADMIN 帳號走密碼登入取 token，TS-JOURNEY-04 J4-32 已以此方式在正式站通過，與 PRD-000 AC-6 衝突 | **暫用現行 helper，待 SD-IDENTITY（R2）決定**。選項 (a)：在 SD-IDENTITY / SD-ORDER §10.4 明文登記「僅 `@e2e-journey.test` 的 ADMIN 例外」，並由 `OrderIdentitySecurityTest` 守護非測試網域仍 401；選項 (b)：改用虛擬驗證器，新增 test-data 端點（例 `provision-account` 選項 `webauthnPublicKey`，或 `POST /api/internal/test-data/accounts/{userId}/webauthn-credential` 寫入虛擬驗證器公鑰），spec 以 Playwright CDP `WebAuthn.addVirtualAuthenticator` 登入，同時可在 E2E 驗 AC-1.1 前半 | 暫用現行 helper，待 SD-IDENTITY（R2）決定 |
+| Q-2 | **已回寫 PRD-020 2026-12-26**。原問題：AC-2.1 的 Given「O13 進入、V2 `PENDING`」與 PRD-009 O13 前置（E26 要求有效行程全部結束）矛盾 | PRD-020 AC-2.1 現為 O14 進入（原 3 天 V1–V3，V1 `DONE`、減少 V3 的變更 `AWAITING_REFUND`、退款 `UNPAID` 500、OPEN `MODIFICATION_PAYMENT_DISPUTE`），Then 補變更 `REJECTED`、退款 `VOID`（T4、T5）、`total_amount` 與調解前相同；另加 O13 入口情境（V1、V2 `DONE`、CHARGE 1000、`SERVICE_DISPUTE`、調解退款 300 → `COMPLETED`、淨額 700）。本 TS `M-O15` / AM-01 ~ AM-05、`M-O13` / AM-06 已對齊 | 已決 |
+| Q-3 | **已回寫 PRD-020 2026-12-26**。原問題：AC-2.2 範例金額（退款 800）以單價 500 造不出 | PRD-020 AC-2.2 現為 4 天 × 500、退款 `UNPAID` 1000；`M-O17` / `M-O17N` / AM-07 ~ AM-09 已對齊 | 已決 |
+| Q-4 | **已回寫 SD-ORDER §9.3 2026-12-26** | 訂單狀態用共用 `order-status-badge`（帶 `data-status`，同頁唯一，已存在）；AV-03、AV-06、AV-08、AM-20 斷言 `data-status` | 已決 |
+| Q-5 | **已回寫 SD-ORDER §9.3 2026-12-26**。原問題：`/admin/tasks` 翻頁元素未定義；E28 為全站清單，測試待辦可能不在第一頁 | `admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`（「{page+1} / {totalPages}」；空清單不渲染；切換分頁回第 1 頁）；換頁請求中下一頁鈕可能未停用，spec 每次翻頁等頁碼更新；spec 仍先以 E28 API 找頁碼。AT-02、AT-04、AU-03 已對齊（待實作，M38） | 已決 |
+| Q-6 | **已回寫 SD-ORDER §9.3 2026-12-26** | `sitter-order-detail-cancel-result`（已存在）；AR-07 已對齊 | 已決 |
+| Q-7 | **已回寫 SD-ORDER §9.3 / §9.4 2026-12-26**。原問題：403 時是否渲染 `admin-order-detail`、錯誤顯示位置 | 載入錯誤 `admin-order-error`（403 / 404 不渲染 `admin-order-detail`、無重試鈕）→ AO-05、AO-06；調解錯誤 `admin-mediation-error`（`admin-order-detail` 內、調解區塊外，重抓後仍保留）→ AM-12、AM-15、AM-20、AU-08 ~ AU-11；作廢錯誤為 `payment-block-{paymentId}` 內 `payment-action-error`（重抓後仍保留）→ AV-06、AV-08、AU-07（待實作，M38） | 已決 |
+| Q-8 | 待辦列、調解結果區塊內的子欄位（類型、訂單編號、建立時間、處理結果；結果、時間、金額列、依據）無子 testid | 維持以容器內文字斷言；若改版面造成誤判，再補 `admin-task-item-{taskId}-type` 等子 testid | 暫不需 |
+| Q-9 | **已回寫 PRD-020 2026-12-26**。原問題：AC-3.1 / AC-3.2「Email 為待寄送」，測試帳號在 C11 後為 `SUPPRESSED_TEST`，不會停在待寄送 | PRD-020 AC-3.1 / AC-3.2 現為「應寄送（寫入時 `PENDING`，測試網域 C11 後 `SUPPRESSED_TEST`）vs `SKIPPED_PREFERENCE`」；AR-01、AR-04 已改為 C11 前斷言應寄者 `PENDING`、C11 後 `SUPPRESSED_TEST` 對 `SKIPPED_PREFERENCE` | 已決 |
+| Q-10 | AN-02 `admin-nav-subscription` 的目的頁屬 SD-BILLING（PRD-012 仍 Draft，路由可能尚未存在） | 只斷言點擊後 URL 為 `/admin/subscription`，不斷言頁面內容；若路由未登記導致其他轉址，記為 PRD-012 缺口，不算本 TS 失敗 | e2e-author 執行時確認 |
+
+需要後端配合的前置（彙整）：
+
+1. Q-1 ADMIN session：暫用現行 `provisionAndLogin`（密碼登入測試 ADMIN），待 SD-IDENTITY（R2）決定明文登記測試網域例外或改虛擬驗證器（後者需新 test-data 端點）。
+2. 第二個 ADMIN 帳號：`provision-account roles=[ADMIN]` 呼叫兩次即可，SD-ORDER §10.4 已支援。
+3. FREE + 鎖定、停權保母：`sitter-setup` 的 `tier`、`subscriptionExpiresAt`、`suspended` upsert，已支援。
+4. `DISPUTED` + `SUBMITTED` 退款、`IN_PROGRESS` 行程：以真流程 + FT1 / FT2 / `SHIFT` 造出，已支援；不需新 provision 參數。
+5. 通知 `emailStatus` 與內容：`INSPECT.notifications`、C11 `?recipientUserId=`、NT1，已支援。
+6. testid 補登：Q-4 ~ Q-7 **已回寫 SD-ORDER §9.3 / §9.4 2026-12-26**。`order-status-badge`、`sitter-order-detail-cancel-result` 已存在；`admin-tasks-btn-prev-page`、`admin-tasks-btn-next-page`、`admin-tasks-page-indicator`、`admin-order-error`、`admin-mediation-error`、`payment-action-error` 待實作，由 SD-ORDER M38 於 /e2e-write TS-020 時實作。
+
+## 6. 本測試發現並修復的真實 bug
+
+| 日期 | 步驟 | 現象 | 修正 commit |
+|------|------|------|------------|
+
+## 7. 變更紀錄
+
+| 日期 | 變更 | 原因 |
+|------|------|------|
+| 2026-12-26 | 依 PRD-020（Approved 2026-12-25）全文重寫：旅程 §2.1–§2.6 + §3（AN 5、AT 7、AO 6、AV 8、AM 26、AR 8、AE 10，共 70 步）、mock §2.7（AU 11 步）；PRD-020 21 條 AC 全數有步驟；舊「內部信用指標」情境移出至 PRD-029 / TS-029；列 Q-1 ~ Q-10 待釐清；狀態 In Review | PRD-020 改寫（CQ-1、CQ-11 ~ 14）；SD-ORDER Approved 2026-12-25（§1.10、§9、M35、M37） |
+| 2026-12-26 | 同步 PRD-020 與 SD-ORDER 回寫（步驟數不變，旅程 70 + mock 11）：§5 Q-2、Q-3、Q-9 標已回寫 PRD-020，Q-4 ~ Q-7 標已回寫 SD-ORDER §9.3 / §9.4，Q-1 改「暫用現行 `provisionAndLogin`，待 SD-IDENTITY（R2）決定」；`M-O15` 前置補 O14 進入描述、AM-05 補 T4 / T5、AM-06 補 O13 情境前置（CHARGE 1000、淨額 1000）；AR-01 / AR-04 補 C11 前應寄者 `PENDING`；AT-06 以 `size=51` 為邊界；testid 改 SD 登記值：`order-status-badge` `data-status`（AV-03、AV-06、AV-08、AM-20）、`admin-tasks-btn-prev-page` / `-next-page` / `-page-indicator`（AT-02、AT-04、AU-03）、`sitter-order-detail-cancel-result`（AR-07）、`admin-order-error` 與 `admin-order-detail` 數量 0（AO-05、AO-06）、`admin-mediation-error`（AM-12、AM-15、AM-20、AU-08 ~ AU-11）、`payment-action-error`（AV-06、AV-08、AU-07）；待實作 testid 由 SD-ORDER M38 實作。狀態維持 In Review | 使用者 2026-12-26 決定；PRD-020、SD-ORDER 回寫 |
+| 2026-12-26 | 狀態 In Review → Approved；對應 PRD-020、SD-ORDER 同批再核准 | 使用者 2026-12-26「核准 PRD-020、SD-ORDER、TS-020」 |
