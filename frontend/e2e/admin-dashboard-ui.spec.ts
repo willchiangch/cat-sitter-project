@@ -296,10 +296,11 @@ test.describe('TS-020 §2.7 ADMIN 後台（mock）', () => {
         outcome: '依目前行程，送出後訂單將結案'
       },
       {
-        label: '(b) PENDING + CANCELLED → 將取消',
+        // E27 visits[] 只列有效行程、不含 CANCELLED（SD-ORDER §11.4），mock 貼近真實契約
+        label: '(b) 只有 PENDING → 將取消',
         visits: [
           buildOrderVisitItem({ visitId: 'v-1', serviceDate: '2026-12-04', status: 'PENDING' }),
-          buildOrderVisitItem({ visitId: 'v-2', serviceDate: '2026-12-05', status: 'CANCELLED' })
+          buildOrderVisitItem({ visitId: 'v-2', serviceDate: '2026-12-05', status: 'PENDING' })
         ],
         outcome: '依目前行程，送出後訂單將取消'
       },

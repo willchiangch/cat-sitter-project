@@ -477,8 +477,10 @@ const ADMIN_NAV = [
   { id: 'admin-nav-kyc', label: '實名認證審核', paths: ['/admin/kyc'] },
   { id: 'admin-nav-forbidden-keywords', label: '敏感詞庫', paths: ['/admin/forbidden-keywords'] },
   { id: 'admin-nav-subscription', label: '訂閱開通', paths: ['/admin/subscription'] },
-  // P29-6 上線前 /admin/sitters 過渡轉址至 /admin/trust-scores（SD-FRONTEND-SPEC §2.13）
-  { id: 'admin-nav-sitters', label: '保母管理', paths: ['/admin/sitters', '/admin/trust-scores'] }
+  // P29-6 上線前 /admin/sitters 以 <Navigate replace> 過渡轉址至 /admin/trust-scores（SD-FRONTEND-SPEC §2.13）。
+  // 只認轉址後網址：若接受過渡中的 /admin/sitters，goBack 會與 replace 搶時間，把回到的 /admin/tasks
+  // 那筆歷史換成 /admin/trust-scores（e2e-cycle 20261227-0001 F1）。P29-6 反轉時改成 ['/admin/sitters']
+  { id: 'admin-nav-sitters', label: '保母管理', paths: ['/admin/trust-scores'] }
 ];
 
 /** AN-04 / AN-05：非 ADMIN 角色看不到也進不去 /admin/* */
@@ -618,20 +620,27 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       await expect(adminPage.getByTestId('nav-bottom-notifications')).toHaveCount(0);
       return ADMIN_NAV.map((n) => n.label);
     });
+    // 「點擊 → 落地頁」與「goBack → 待辦」拆兩個 step，各自截圖：合在同一步時截圖在 goBack 之後，
+    // 只看得到 /admin/tasks（e2e-cycle 20261227-0001 證據 WRONG_STAGE）
     for (const n of ADMIN_NAV) {
-      await step(`AN-02 點 ${n.id} → ${n.paths.join(' 或 ')}`, adminPage, async () => {
-        await adminPage.getByTestId(n.id).click();
-        await expect(adminPage).toHaveURL((u) => n.paths.includes(u.pathname));
-        await expect(adminPage.getByTestId('admin-nav')).toBeVisible();
-        const landed = new URL(adminPage.url()).pathname;
-        // 點「待辦」時已在 /admin/tasks：React Router 對同一位置以 replace 導覽，goBack 會離開後台，故不 goBack
-        if (landed !== '/admin/tasks') {
+      const { landed } = await step(
+        `AN-02 點 ${n.id} → ${n.paths.join(' 或 ')}`,
+        adminPage,
+        async () => {
+          await adminPage.getByTestId(n.id).click();
+          await expect(adminPage).toHaveURL((u) => n.paths.includes(u.pathname));
+          await expect(adminPage.getByTestId('admin-nav')).toBeVisible();
+          return { landed: new URL(adminPage.url()).pathname };
+        }
+      );
+      // 點「待辦」時已在 /admin/tasks：React Router 對同一位置以 replace 導覽，goBack 會離開後台，故不 goBack
+      if (landed !== '/admin/tasks') {
+        await step(`AN-02 自 ${landed} goBack → /admin/tasks`, adminPage, async () => {
           await adminPage.goBack();
           await expect(adminPage).toHaveURL((u) => u.pathname === '/admin/tasks');
           await expect(adminPage.getByTestId('admin-tasks-tab-open')).toBeVisible();
-        }
-        return { landed };
-      });
+        });
+      }
     }
 
     await step('AN-03 ADMIN_OPEN(M-O15)：同樣有 admin-nav 與 5 個入口', adminPage, async () => {
@@ -665,9 +674,17 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         await expect(adminPage.locator('[data-testid^="admin-mediation-refund-"]')).toHaveCount(0);
         await expect(adminPage.getByTestId('btn-admin-void')).toHaveCount(0);
         expect(detail.allowedActions).toEqual(['MEDIATE']);
+        // E27 visits[] 只列有效行程（SD-ORDER §11.4），被變更取消的 V3 不在其中、畫面也無該列；
+        // V3 CANCELLED 改由 INSPECT.fulfill.visits 驗（e2e-cycle 20261227-0001 F1）
         const vs = Object.fromEntries((detail.visits ?? []).map((v) => [v.visitId, v.status]));
-        expect(vs).toMatchObject({ [V1]: 'DONE', [V2]: 'PENDING', [V3]: 'CANCELLED' });
-        return { T0, allowedActions: detail.allowedActions, visits: vs };
+        expect(vs).toEqual({ [V1]: 'DONE', [V2]: 'PENDING' });
+        await expect(adminPage.getByTestId(`admin-order-visit-${V1}`)).toBeVisible();
+        await expect(adminPage.getByTestId(`admin-order-visit-${V2}`)).toBeVisible();
+        await expect(adminPage.getByTestId(`admin-order-visit-${V3}`)).toHaveCount(0);
+        const ins = await inspectOrder(request, o.orderId);
+        const v3 = ins.fulfill.visits.find((v) => v.visitId === V3)?.status;
+        expect(v3).toBe('CANCELLED');
+        return { T0, allowedActions: detail.allowedActions, visits: vs, inspectV3: v3 };
       }
     );
 
@@ -2546,24 +2563,43 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
     );
 
     const o2 = await apiStep("前置：M-O15''（同 M-O15）", () => mkO15(request, p));
-    await apiStep(
-      "AM-21 M-O15'' admin（500）與 admin2（300）Promise.all E29 → 恰一方 200、另一方 409 ORDER_STATE_CONFLICT；調整款等於勝方金額",
+    // 正式站 E29 持鎖時間可能超過 lock_timeout 3s：輸家依 SD-ORDER E29 錯誤順序可能先得 409 ORDER_BUSY
+    // （PRD-020 EX-14），此時比照前端以同一把 key 等 Retry-After 1s 重送一次（e2e-cycle 20261227-0001 F2）。
+    // 嚴格並行下的 ORDER_STATE_CONFLICT 由 MediationConcurrencyIntegrationTest 負責。
+    const bodyA: MediationRequest = { basis: 'ADMIN-1 並行', adjustment: { amount: 500 } };
+    const bodyB: MediationRequest = { basis: 'ADMIN-2 並行', adjustment: { amount: 300 } };
+    const kA = newIdempotencyKey();
+    const kB = newIdempotencyKey();
+    const am21 = await apiStep(
+      "AM-21 M-O15'' admin（500）與 admin2（300）Promise.all E29 → 記錄兩方狀態碼與 code",
       async () => {
         const [a, b] = await Promise.all([
-          orderApi.adminMediate(request, admin, o2.orderId, {
-            basis: 'ADMIN-1 並行',
-            adjustment: { amount: 500 }
-          }),
-          orderApi.adminMediate(request, admin2, o2.orderId, {
-            basis: 'ADMIN-2 並行',
-            adjustment: { amount: 300 }
-          })
+          orderApi.adminMediate(request, admin, o2.orderId, bodyA, kA),
+          orderApi.adminMediate(request, admin2, o2.orderId, bodyB, kB)
         ]);
+        // 斷言前先落地兩方狀態碼與 code，失敗時才看得到勝負（e2e-cycle 20261227-0001 證據稽核）
+        return { summary: { a: statusAndCode(a), b: statusAndCode(b) }, a, b };
+      }
+    );
+    await apiStep(
+      'AM-21 恰一方 200 COMPLETED；另一方 409 ORDER_STATE_CONFLICT（ORDER_BUSY 時同 key 重送一次後）；調整款等於勝方金額',
+      async () => {
+        const { a, b } = am21;
         expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
         const win = a.ok ? a : b;
-        const lose = a.ok ? b : a;
+        let lose = a.ok ? b : a;
         const amt = a.ok ? 500 : 300;
         expect(win.body).toMatchObject({ status: 'COMPLETED' });
+        const firstLose = statusAndCode(lose);
+        let busyRetried = false;
+        if (lose.status === 409 && lose.error?.code === 'ORDER_BUSY') {
+          // 對應 Retry-After: 1，與前端 EX-14 自動重試行為一致；不是用 sleep 等一致性
+          await new Promise((r) => setTimeout(r, 1000));
+          lose = a.ok
+            ? await orderApi.adminMediate(request, admin2, o2.orderId, bodyB, kB)
+            : await orderApi.adminMediate(request, admin, o2.orderId, bodyA, kA);
+          busyRetried = true;
+        }
         expectApiError(lose, 409, 'ORDER_STATE_CONFLICT', { currentStatus: 'COMPLETED' });
         const ins = await awaitInspect(
           request,
@@ -2576,6 +2612,9 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
           winner: a.ok ? 'admin' : 'admin2',
           a: statusAndCode(a),
           b: statusAndCode(b),
+          firstLose,
+          busyRetried,
+          finalLose: statusAndCode(lose),
           adjustments: adj
         };
       }
@@ -2674,11 +2713,25 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       await apiStep(
         `AM-25 第 ${round} 次：Promise.all sitter F3(V2) vs admin E29（競爭測試）→ 恰一方成功`,
         async () => {
-          const [f3, e29] = await Promise.all([
-            fulfillApi.startVisit(request, p.sitter, r.orderId, r.V[1]),
-            orderApi.adminMediate(request, admin, r.orderId, { basis: '競爭測試' })
-          ]);
+          const kF3 = newIdempotencyKey();
+          const kE29 = newIdempotencyKey();
+          const sendF3 = () => fulfillApi.startVisit(request, p.sitter, r.orderId, r.V[1], kF3);
+          const sendE29 = () =>
+            orderApi.adminMediate(request, admin, r.orderId, { basis: '競爭測試' }, kE29);
+          let [f3, e29] = await Promise.all([sendF3(), sendE29()]);
+          const first = { f3: statusAndCode(f3), e29: statusAndCode(e29) };
           expect([f3.ok, e29.ok].filter(Boolean), '恰一方成功').toHaveLength(1);
+          // 正式站勝方持鎖可能超過 lock_timeout 3s，輸家先得 409 ORDER_BUSY（PRD-020 EX-14）：
+          // 比照前端以同一把 key 等 Retry-After 1s 重送一次（e2e-cycle 20261227-0001 F2）
+          let busyRetried: 'F3' | 'E29' | null = null;
+          const loser = f3.ok ? e29 : f3;
+          if (loser.status === 409 && loser.error?.code === 'ORDER_BUSY') {
+            await new Promise((res) => setTimeout(res, 1000)); // Retry-After: 1，非等待一致性
+            if (f3.ok) e29 = await sendE29();
+            else f3 = await sendF3();
+            busyRetried = f3.ok ? 'E29' : 'F3';
+            expect([f3.ok, e29.ok].filter(Boolean), '重送後仍恰一方成功').toHaveLength(1);
+          }
           const ins = await stableInspect(request, r.orderId);
           const v2 = ins.fulfill.visits.find((v) => v.visitId === r.V[1])?.status;
           if (f3.ok) {
@@ -2693,6 +2746,8 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
           }
           return {
             winner: f3.ok ? 'SITTER' : 'ADMIN',
+            first,
+            busyRetried,
             f3: statusAndCode(f3),
             e29: statusAndCode(e29),
             orderStatus: ins.status,
