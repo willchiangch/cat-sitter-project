@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 對應 PRD | PRD-020（Approved 2026-12-26；依本 TS Q-2 / Q-3 / Q-9 回寫 AC-1.3、AC-2.1、AC-2.2、AC-3.1、AC-3.2 後重新核准）；前置資料與沿途斷言另用到 PRD-007（O16 後端規則、C4 待辦）、PRD-009（O11 / O13、`COMPLETED` 畫面）、PRD-016 / PRD-023（變更、補款、退款）、PRD-024（O14、`DISPUTED` 凍結）、PRD-008（行程開始）、PRD-014（通知偏好、不可關閉類別）、PRD-000 主流程 G（ADMIN 帳號） |
 | 對應 SD | SD-ORDER（Approved 2026-12-26；§9.3 / §9.4 / M38 補登 testid 後重新核准）：§1.10 AC 對應、§3.5 `admin_tasks` 與唯讀範圍、§4.5 E29 時序、§6.3 E2 / E10 / E12 / E13 / E16 / E24 / E26 / E27 / E28 / E29、§7.1 `order_logs` payload、§7.2 通知、§9.1 路由與 testid、§9.2 確認框與調解結果區塊、§9.3 補定 testid（含 2026-12-26 依本 TS Q-4 ~ Q-7 補登者）、§9.4 ADMIN 錯誤文案與顯示位置、§10.3 後端測試類別、§10.4 test-data、§12 CQ-53 / CQ-54、§8.4.2 M35–M38；SD-FULFILL F1、F3、FT1、FT2；SD-NOTIFY NT1、C11；SD-FRONTEND-SPEC §2.13（ADMIN 預設頁、`/admin/sitters` 過渡轉址）、§4、§4.1、§6.4.1 |
 | 類型 | 旅程（打真後端）：§2.1–§2.6、§3（狀態轉移、權限、冪等、跨角色、通知）；模組（mock 後端，`assertNoUnmockedApi`）：§2.7（固定時間顯示、空狀態、無法在正式站造出的錯誤回應與舊資料） |
@@ -311,3 +311,4 @@
 | 2026-12-26 | AT-02（狀態 Approved → In Review）：待辦列訂單斷言由「含該 `orderId`」改為「含『訂單 {`orderId` 前 8 碼大寫}』」，完整 `orderId` 由 AT-03 / AT-05 URL 驗；同步 SD-ORDER §9.1。§6 前置第 6 點 M38 testid 標已實作 | `/e2e-write TS-020` 發現畫面只顯示前 8 碼；使用者 2026-12-26 決定改 TS / SD 配合畫面 |
 | 2026-12-26 | 狀態 In Review → Approved；SD-ORDER 同批再核准 | 使用者 2026-12-26「核准 SD-ORDER、TS-020」 |
 | 2026-12-27 | 狀態 Approved → In Review。AM-01：E27 `visits` 改為恰 V1 `DONE`、V2 `PENDING`（V3 依 SD-ORDER §11.4 不列入），另驗 `admin-order-visit-{V3}` 數量 0、`INSPECT.fulfill.visits` V3 `CANCELLED`；AM-21 / AM-25：輸家可能依 SD-ORDER E29 錯誤順序得 409 `ORDER_BUSY`（PRD-020 EX-14），以同一把 key 等 1 秒重送一次後再斷言，AM-21 斷言前先記錄兩方狀態碼；§4 EX-14 列刪除「正式站無法持鎖 3 秒」錯誤前提；AN-02 `admin-nav-sitters` 只認轉址後 `/admin/trust-scores`，落地頁與 goBack 分開截圖；AU-04 (b) 改為只有 `PENDING`（貼近 E27 契約）。步驟數不變（旅程 70 + mock 11） | `.e2e-runs/20261227-0001/triage.md` F1 / F2 與證據稽核；使用者 2026-12-26/27 決定「照建議，修 TS-020 和 spec」，F1 維持 ADMIN 頁不列已取消行程（不改產品） |
+| 2026-12-27 | 狀態 In Review → Approved | 使用者 2026-12-27「核准 TS-020」 |
