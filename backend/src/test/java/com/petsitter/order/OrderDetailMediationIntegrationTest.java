@@ -39,7 +39,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
     }
 
     @Test
-    @DisplayName("PRD-020 AC-3.3 O15：E2（OWNER / SITTER）與 E27 回相同 mediation：outcome=COMPLETED、basis 全文、adjustments 依 created_at / id 正序且 source（EXPORTED_REFUND 補登 / MANUAL）；mediatedAt = orders.completed_at（不是 log created_at）")
+    @DisplayName("PRD-020 AC-3.3 O15：E2（OWNER / SITTER）與 E27 回相同 mediation：outcome=COMPLETED、basis 全文、adjustments 依 created_at → EXPORTED_REFUND 先於 MANUAL → id 正序且 source（EXPORTED_REFUND 補登 / MANUAL）；mediatedAt = orders.completed_at（不是 log created_at）")
     void o15Mediation() throws Exception {
         UUID[] ids = awaitingRefund();
         finishVisit(visitIds(ids[0], "PENDING").get(0), true);
@@ -58,7 +58,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
                 OffsetDateTime.class, ids[0]);
         assertThat(OffsetDateTime.parse(m.get("mediatedAt").asString())).isNotEqualTo(logAt);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, amount, source_payment_id FROM payments WHERE order_id = ? "
-                + "AND purpose = 'ADMIN_ADJUSTMENT' ORDER BY created_at, id", ids[0]);
+                + "AND purpose = 'ADMIN_ADJUSTMENT' ORDER BY created_at, (source_payment_id IS NULL), id", ids[0]);
         assertThat(m.get("adjustments").size()).isEqualTo(2).isEqualTo(rows.size());
         for (int i = 0; i < rows.size(); i++) {
             JsonNode adj = m.get("adjustments").get(i);
@@ -70,6 +70,64 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         m.get("adjustments").forEach(adj -> sources.add(adj.get("source").asString()));
         assertThat(sources).containsExactlyInAnyOrder("MANUAL", "EXPORTED_REFUND");
         assertThat(detail(ids[0], ownerToken()).get("allowedActions").size()).isZero();
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.3 M37 adjustments 排序：同一 created_at 的 1 筆 MANUAL（UUID 最小）+ 2 筆 EXPORTED_REFUND → 補登在前（彼此依 id，無號序）、MANUAL 最後；不同 created_at 時依時間（MANUAL 較早即排第一）；E2（OWNER / SITTER）與 E27 相同")
+    void adjustmentOrder() throws Exception {
+        UUID[] ids = awaitingRefund();
+        finishVisit(visitIds(ids[0], "PENDING").get(0), true);
+        submitProof(ids[0], ids[1], sitterToken());
+        paymentDispute(ids[0], ownerToken(), "x").andExpect(status().isOk());
+        mediate(ids[0], Map.of("basis", "排序", "refundDecisions", List.of(Map.of("paymentId", ids[1].toString(), "exported", true)),
+                "adjustment", Map.of("amount", 1000))).andExpect(status().isOk());
+        UUID manual = UUID.fromString("00000000-0000-4000-8000-000000000000");
+        // 第一筆補登 id 改為 1000…、另造一筆以 INITIAL 為來源的補登 id = ffff…（UUID.compareTo 有號比較會把 ffff… 排在前，藉此驗無號序）
+        UUID exportedLow = UUID.fromString("10000000-0000-4000-8000-000000000000");
+        UUID exportedHigh = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
+        jdbc.update("UPDATE payments SET id = ? WHERE order_id = ? AND purpose = 'ADMIN_ADJUSTMENT' AND source_payment_id IS NULL", manual, ids[0]);
+        jdbc.update("UPDATE payments SET id = ? WHERE order_id = ? AND purpose = 'ADMIN_ADJUSTMENT' AND source_payment_id IS NOT NULL",
+                exportedLow, ids[0]);
+        jdbc.update("INSERT INTO payments (id, order_id, source_payment_id, direction, purpose, method, amount, status, adjustment_basis, "
+                + "verified_at, verified_by, created_by, created_at, updated_at) SELECT ?, order_id, "
+                + "(SELECT id FROM payments WHERE order_id = ? AND purpose = 'INITIAL'), direction, purpose, method, 200, status, "
+                + "adjustment_basis, verified_at, verified_by, created_by, created_at, updated_at FROM payments WHERE id = ?",
+                exportedHigh, ids[0], exportedLow);
+        OffsetDateTime at = OffsetDateTime.parse("2026-12-20T10:00:00Z");
+        jdbc.update("UPDATE payments SET created_at = ? WHERE order_id = ? AND purpose = 'ADMIN_ADJUSTMENT'", at, ids[0]);
+        assertThat(adjustmentIds(sameMediation(ids[0]))).containsExactly(exportedLow.toString(), exportedHigh.toString(), manual.toString());
+        assertThat(adjustmentSources(sameMediation(ids[0]))).containsExactly("EXPORTED_REFUND", "EXPORTED_REFUND", "MANUAL");
+        // E2 payments[] 維持原查詢順序（created_at → id）：同一 created_at 時 manual(0000) → exportedLow(1000) → exportedHigh(ffff)，
+        // 與 adjustments 順序不同，證明排序只套在 adjustments 副本、沒漏到 paymentRows
+        List<String> e2Adjustments = new java.util.ArrayList<>();
+        detail(ids[0], ownerToken()).get("payments").forEach(p -> {
+            if ("ADMIN_ADJUSTMENT".equals(p.get("purpose").asString())) {
+                e2Adjustments.add(p.get("paymentId").asString());
+            }
+        });
+        assertThat(e2Adjustments).containsExactly(manual.toString(), exportedLow.toString(), exportedHigh.toString());
+        List<String> paymentOrder = jdbc.queryForList("SELECT id::text FROM payments WHERE order_id = ? ORDER BY created_at, id",
+                String.class, ids[0]);
+        List<String> e2Payments = new java.util.ArrayList<>();
+        detail(ids[0], ownerToken()).get("payments").forEach(p -> e2Payments.add(p.get("paymentId").asString()));
+        assertThat(e2Payments).containsExactlyElementsOf(paymentOrder);
+
+        // 不同 created_at：時間優先於 source / id
+        jdbc.update("UPDATE payments SET created_at = ? WHERE id = ?", at.minusSeconds(1), manual);
+        jdbc.update("UPDATE payments SET created_at = ? WHERE id = ?", at.plusSeconds(1), exportedLow);
+        assertThat(adjustmentIds(sameMediation(ids[0]))).containsExactly(manual.toString(), exportedHigh.toString(), exportedLow.toString());
+    }
+
+    private static List<String> adjustmentIds(JsonNode mediation) {
+        List<String> out = new java.util.ArrayList<>();
+        mediation.get("adjustments").forEach(adj -> out.add(adj.get("paymentId").asString()));
+        return out;
+    }
+
+    private static List<String> adjustmentSources(JsonNode mediation) {
+        List<String> out = new java.util.ArrayList<>();
+        mediation.get("adjustments").forEach(adj -> out.add(adj.get("source").asString()));
+        return out;
     }
 
     @Test
