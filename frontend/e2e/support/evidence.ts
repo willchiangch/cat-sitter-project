@@ -128,7 +128,12 @@ async function waitForImages(page: Page): Promise<ImageStatus> {
 async function settle(page: Page): Promise<ImageStatus> {
   await page.waitForLoadState('domcontentloaded');
   await waitForNetworkQuiet(page);
-  await expect(page.getByText(BUSY_TEXT).and(page.locator(`:not(#${ECHO_ID})`)))
+  // 訂單狀態徽章 DISPUTED 的文字「爭議處理中」符合 BUSY_TEXT，不排除的話 DISPUTED 頁每張截圖都白等 10 秒（TS-020 /e2e-write）
+  await expect(
+    page
+      .getByText(BUSY_TEXT)
+      .and(page.locator(`:not(#${ECHO_ID}):not([data-testid="order-status-badge"])`))
+  )
     .toHaveCount(0, { timeout: 10000 })
     .catch(() => {});
   const images = await waitForImages(page);

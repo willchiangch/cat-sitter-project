@@ -15,11 +15,15 @@ import AdminOrderPage from './AdminOrderPage';
 const { state } = vi.hoisted(() => ({
   state: {
     detail: null as unknown,
+    error: null as unknown,
     payments: [] as unknown[],
     submissions: [] as unknown[],
     proofUrl: null as unknown as Mock<() => Promise<unknown>>,
     mediate: null as unknown as Mock<
       (orderId: string, body: unknown, key: string) => Promise<unknown>
+    >,
+    voidPayment: null as unknown as Mock<
+      (orderId: string, paymentId: string, reason: string, key: string) => Promise<unknown>
     >,
     invalidate: null as unknown as Mock<(orderId: string) => Promise<unknown>>
   }
@@ -28,9 +32,9 @@ const { state } = vi.hoisted(() => ({
 vi.mock('../../hooks/useOrders', () => ({
   adminTaskKeys: { all: ['admin-tasks'] },
   useAdminOrderQuery: () => ({
-    data: state.detail,
+    data: state.error ? undefined : state.detail,
     isLoading: false,
-    error: null,
+    error: state.error,
     refetch: vi.fn()
   }),
   useInvalidateOrder: () => state.invalidate,
@@ -54,7 +58,9 @@ vi.mock('../../components/orders/OrderSections', () => ({
 vi.mock('../../api/orderApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/orderApi')>()),
   getProofUrl: () => state.proofUrl(),
-  adminMediate: (orderId: string, body: unknown, key: string) => state.mediate(orderId, body, key)
+  adminMediate: (orderId: string, body: unknown, key: string) => state.mediate(orderId, body, key),
+  adminVoidPayment: (orderId: string, paymentId: string, reason: string, key: string) =>
+    state.voidPayment(orderId, paymentId, reason, key)
 }));
 
 const ORDER = 'order-1';
@@ -161,10 +167,13 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   state.detail = detailOf();
+  state.error = null;
   state.payments = [];
   state.submissions = [];
   state.proofUrl = vi.fn<() => Promise<unknown>>();
   state.mediate = vi.fn<(orderId: string, body: unknown, key: string) => Promise<unknown>>();
+  state.voidPayment =
+    vi.fn<(orderId: string, paymentId: string, reason: string, key: string) => Promise<unknown>>();
   state.invalidate = vi.fn<(orderId: string) => Promise<unknown>>(() => Promise.resolve());
 });
 
@@ -374,7 +383,8 @@ describe('調解確認框（SD-ORDER §9.2、PRD-020 AC-2.1 / 2.2 / 2.5）', () 
     await act(async () => {
       q('admin-mediation-confirm-dialog-btn-confirm')!.click();
     });
-    expect(q('admin-order-detail')?.textContent).toContain('此訂單已不在爭議處理中，請重新整理');
+    expect(q('admin-mediation-error')?.textContent).toBe('此訂單已不在爭議處理中，請重新整理');
+    expect(q('admin-order-detail')?.contains(q('admin-mediation-error'))).toBe(true);
     expect(state.invalidate).toHaveBeenCalledWith(ORDER);
   });
 
@@ -393,9 +403,7 @@ describe('調解確認框（SD-ORDER §9.2、PRD-020 AC-2.1 / 2.2 / 2.5）', () 
     await act(async () => {
       q('admin-mediation-confirm-dialog-btn-confirm')!.click();
     });
-    expect(q('admin-order-detail')?.textContent).toContain(
-      '仍有進行中的行程，請待行程結束後再調解'
-    );
+    expect(q('admin-mediation-error')?.textContent).toBe('仍有進行中的行程，請待行程結束後再調解');
     expect(state.invalidate).not.toHaveBeenCalled();
   });
 });
@@ -488,5 +496,47 @@ describe('E29 200 後、E27 重抓完成前（code-review high）', () => {
       q('admin-mediation-confirm-dialog-btn-confirm')!.click();
     });
     expect(submitBtn()).not.toBeNull();
+  });
+});
+
+describe('M38 錯誤顯示位置 testid（SD-ORDER §9.3、§9.4）', () => {
+  it.each([
+    [403, 'FORBIDDEN', '無權限檢視此訂單'],
+    [404, 'NOT_FOUND', '找不到此訂單']
+  ])(
+    'E27 %s → admin-order-error「%s」、無重試、不渲染 admin-order-detail',
+    (status, code, text) => {
+      state.error = {
+        isAxiosError: true,
+        response: { status, data: { code, payload: {} }, headers: {} }
+      };
+      render();
+      const block = q('admin-order-error')!;
+      expect(block.textContent).toBe(text);
+      expect(block.querySelector('button')).toBeNull();
+      expect(q('admin-order-detail')).toBeNull();
+    }
+  );
+
+  it('E16 403 FORBIDDEN → payment-block 內 payment-action-error「此待辦已處理，無法作廢」', async () => {
+    state.detail = detailOf({
+      status: 'PENDING_PAYMENT',
+      allowedActions: ['VOID_INITIAL_PAYMENT']
+    });
+    state.payments = [payment({ status: 'SUBMITTED', currentSubmissionId: 's-1' })];
+    state.voidPayment.mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 403, data: { code: 'FORBIDDEN', payload: {} }, headers: {} }
+    });
+    render();
+    click(q('btn-admin-void'));
+    setValue(q('admin-void-input-reason')!, '測試作廢');
+    await act(async () => {
+      q('admin-void-btn-confirm')!.click();
+    });
+    const err = q('payment-action-error')!;
+    expect(err.textContent).toBe('此待辦已處理，無法作廢');
+    expect(q('payment-block-p-1')?.contains(err)).toBe(true);
+    expect(state.invalidate).toHaveBeenCalledWith(ORDER);
   });
 });

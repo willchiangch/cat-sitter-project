@@ -131,5 +131,36 @@ describe('AdminTasksPage', () => {
     render();
     act(() => q(`admin-tasks-tab-${tab}`)!.click());
     expect(q('admin-tasks-empty')?.textContent).toBe(text);
+    expect(q('admin-tasks-page-indicator')).toBeNull();
+    expect(q('admin-tasks-btn-prev-page')).toBeNull();
+    expect(q('admin-tasks-btn-next-page')).toBeNull();
+  });
+
+  it('翻頁：第 1 頁上一頁停用、頁碼「1 / 3」；下一頁 → page=1；最後一頁下一頁停用；切分頁回第 1 頁', () => {
+    const item: AdminTaskItem = {
+      taskId: 'T-A',
+      type: 'INITIAL_PAYMENT_UNVERIFIED',
+      orderId: 'aaaaaaaa-0000',
+      status: 'OPEN',
+      createdAt: '2026-12-01T02:00:00Z'
+    };
+    state.pages.OPEN = { content: [item], page: 0, size: 20, totalElements: 41 };
+    state.pages.RESOLVED = { content: [item], page: 0, size: 20, totalElements: 1 };
+    render();
+    const prev = () => q('admin-tasks-btn-prev-page') as HTMLButtonElement;
+    const next = () => q('admin-tasks-btn-next-page') as HTMLButtonElement;
+    expect(q('admin-tasks-page-indicator')?.textContent).toBe('1 / 3');
+    expect(prev().disabled).toBe(true);
+    expect(next().disabled).toBe(false);
+    act(() => next().click());
+    expect(state.calls.at(-1)).toEqual(['OPEN', 1]);
+    expect(q('admin-tasks-page-indicator')?.textContent).toBe('2 / 3');
+    expect(prev().disabled).toBe(false);
+    act(() => next().click());
+    expect(q('admin-tasks-page-indicator')?.textContent).toBe('3 / 3');
+    expect(next().disabled).toBe(true);
+    act(() => q('admin-tasks-tab-resolved')!.click());
+    expect(state.calls.at(-1)).toEqual(['RESOLVED', 0]);
+    expect(q('admin-tasks-page-indicator')?.textContent).toBe('1 / 1');
   });
 });
