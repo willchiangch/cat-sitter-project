@@ -1270,23 +1270,26 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         const view = adminPage.getByTestId('admin-order-detail');
         await expect(view.getByTestId('order-detail-quote-original-total')).toBeVisible();
         await expect(view.getByTestId('order-detail-quote-current-total')).toBeVisible();
-        const visitState: Record<string, string> = {
-          [V1]: 'DONE',
-          [V2]: 'PENDING',
-          [V3]: 'CANCELLED'
-        };
-        for (const v of detail.visits ?? []) {
-          const row = view.getByTestId(`admin-order-visit-${v.visitId}`);
-          await expect(row).toContainText(v.serviceDate);
+        // E27 visits[] 只列有效行程（SD-ORDER §11.4）：明確斷言集合恰為 V1、V2，被變更取消的 V3
+        // 不列、畫面無該列。不能走訪 detail.visits「回什麼驗什麼」（e2e-cycle 20261227-0347 A1 假陽性）
+        expect((detail.visits ?? []).map((v) => v.visitId).sort()).toEqual([V1, V2].sort());
+        for (const [id, st] of [
+          [V1, 'DONE'],
+          [V2, 'PENDING']
+        ] as const) {
+          const visit = (detail.visits ?? []).find((v) => v.visitId === id);
+          expect(visit?.status).toBe(st);
+          const row = view.getByTestId(`admin-order-visit-${id}`);
+          await expect(row).toBeVisible();
+          await expect(row).toContainText(visit?.serviceDate ?? '');
           await expect(row).toContainText(PLAN_TITLE);
-          await expect(row).toContainText(VISIT_LABEL[visitState[v.visitId]]);
+          await expect(row).toContainText(VISIT_LABEL[st]);
         }
+        await expect(view.getByTestId(`admin-order-visit-${V3}`)).toHaveCount(0);
         const link = view.getByTestId(`admin-order-visit-${V1}-care-log-link`);
         await expect(link).toHaveText('查看照護日誌');
         await expect(link).toHaveAttribute('href', `/orders/${ref.orderId}/visits/${V1}/care-log`);
-        for (const v of [V2, V3]) {
-          await expect(view.getByTestId(`admin-order-visit-${v}-care-log-link`)).toHaveCount(0);
-        }
+        await expect(view.getByTestId(`admin-order-visit-${V2}-care-log-link`)).toHaveCount(0);
         await expect(
           view.getByTestId(`payment-block-${ref.initialId}`).getByTestId('payment-account-snapshot')
         ).toBeVisible();
@@ -1758,20 +1761,20 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       await reason.fill('　　');
       await expect(confirm).toBeDisabled();
     });
-    await step(
-      'AV-02 原因 貓×201 → 停用；貓×200、正式原因 → 啟用；全程無 E16',
-      adminPage,
-      async () => {
-        await reason.fill(cats(201));
-        await expect(confirm).toBeDisabled();
-        await reason.fill(cats(200));
-        await expect(confirm).toBeEnabled();
-        await reason.fill('飼主與保母均未回應，雙方自行處理');
-        await expect(confirm).toBeEnabled();
-        expect(e16).toHaveLength(0);
-        return { e16Calls: e16.length };
-      }
-    );
+    // 201 字停用獨立一步，截圖停在超長狀態（e2e-cycle 20261227-0347 A2 WRONG_STAGE）
+    await step('AV-02 原因 貓×201 → 確定停用', adminPage, async () => {
+      await reason.fill(cats(201));
+      await expect(reason).toHaveValue(cats(201));
+      await expect(confirm).toBeDisabled();
+    });
+    await step('AV-02 原因 貓×200、正式原因 → 啟用；全程無 E16', adminPage, async () => {
+      await reason.fill(cats(200));
+      await expect(confirm).toBeEnabled();
+      await reason.fill('飼主與保母均未回應，雙方自行處理');
+      await expect(confirm).toBeEnabled();
+      expect(e16).toHaveLength(0);
+      return { e16Calls: e16.length };
+    });
     const beforeVoid = await stableInspect(request, esc.orderId);
     await step(
       'AV-03 點確定：徽章 PENDING_PAYMENT → 已取消 CANCELLED、無作廢鈕、憑證標示已作廢',
@@ -2592,9 +2595,13 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         expect(win.body).toMatchObject({ status: 'COMPLETED' });
         const firstLose = statusAndCode(lose);
         let busyRetried = false;
+        let retryAfter: string | undefined;
         if (lose.status === 409 && lose.error?.code === 'ORDER_BUSY') {
-          // 對應 Retry-After: 1，與前端 EX-14 自動重試行為一致；不是用 sleep 等一致性
-          await new Promise((r) => setTimeout(r, 1000));
+          // EX-14：ORDER_BUSY 帶 Retry-After: 1；依回應秒數等待後同 key 重送，與前端自動重試一致，
+          // 不是用 sleep 等一致性（e2e-cycle 20261227-0347 A4）
+          retryAfter = lose.retryAfter;
+          expect(retryAfter, 'ORDER_BUSY 的 Retry-After').toBe('1');
+          await new Promise((r) => setTimeout(r, Number(retryAfter) * 1000));
           lose = a.ok
             ? await orderApi.adminMediate(request, admin2, o2.orderId, bodyB, kB)
             : await orderApi.adminMediate(request, admin, o2.orderId, bodyA, kA);
@@ -2614,6 +2621,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
           b: statusAndCode(b),
           firstLose,
           busyRetried,
+          retryAfter,
           finalLose: statusAndCode(lose),
           adjustments: adj
         };
@@ -2724,9 +2732,13 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
           // 正式站勝方持鎖可能超過 lock_timeout 3s，輸家先得 409 ORDER_BUSY（PRD-020 EX-14）：
           // 比照前端以同一把 key 等 Retry-After 1s 重送一次（e2e-cycle 20261227-0001 F2）
           let busyRetried: 'F3' | 'E29' | null = null;
+          let retryAfter: string | undefined;
           const loser = f3.ok ? e29 : f3;
           if (loser.status === 409 && loser.error?.code === 'ORDER_BUSY') {
-            await new Promise((res) => setTimeout(res, 1000)); // Retry-After: 1，非等待一致性
+            // 依回應 Retry-After 秒數等待，非等待一致性（e2e-cycle 20261227-0347 A4）
+            retryAfter = loser.retryAfter;
+            expect(retryAfter, 'ORDER_BUSY 的 Retry-After').toBe('1');
+            await new Promise((res) => setTimeout(res, Number(retryAfter) * 1000));
             if (f3.ok) e29 = await sendE29();
             else f3 = await sendF3();
             busyRetried = f3.ok ? 'E29' : 'F3';
@@ -2748,6 +2760,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
             winner: f3.ok ? 'SITTER' : 'ADMIN',
             first,
             busyRetried,
+            retryAfter,
             f3: statusAndCode(f3),
             e29: statusAndCode(e29),
             orderStatus: ins.status,

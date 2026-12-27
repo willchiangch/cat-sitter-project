@@ -314,13 +314,17 @@ test.describe('TS-020 §2.7 ADMIN 後台（mock）', () => {
     ];
     for (const c of cases) {
       s.detail = disputedDetail({ visits: c.visits });
-      await step(`AU-04 ${c.label}；按取消後確認框關閉`, page, async () => {
+      // 開確認框斷言預估文案與按取消拆兩步，截圖才看得到 outcome（e2e-cycle 20261227-0347 A3 WRONG_STAGE）
+      await step(`AU-04 ${c.label}：確認框預估文案`, page, async () => {
         await openAdminOrder(page);
         await openMediationDialog(page, '測試');
         await expect(page.getByTestId('admin-mediation-confirm-dialog-outcome')).toHaveText(
           c.outcome
         );
         await expect(page.getByTestId('admin-mediation-confirm-dialog-amount')).toHaveCount(0);
+        expect(e29).toHaveLength(0);
+      });
+      await step(`AU-04 ${c.label}：按取消後確認框關閉、未呼叫 E29`, page, async () => {
         await page.getByTestId('admin-mediation-confirm-dialog-btn-cancel').click();
         await expect(page.getByTestId('admin-mediation-confirm-dialog-btn-confirm')).toHaveCount(0);
         await expect(page.getByTestId('admin-mediation-input-basis')).toHaveValue('測試');
