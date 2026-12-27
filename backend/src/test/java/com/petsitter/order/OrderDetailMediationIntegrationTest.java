@@ -246,14 +246,24 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         assertThat(n.get("endedReason").asString()).isEqualTo("ADMIN_MEDIATED");
     }
 
-    /** E18（OWNER / SITTER / ADMIN）與 E27 modifications[] 中該筆皆不含 endedReason 鍵，E19（OWNER）亦同。 */
-    private void assertNoEndedReasonAnywhere(UUID orderId, UUID modId, boolean admin) throws Exception {
-        assertThat(row(e18(orderId, ownerToken()), modId).has("endedReason")).isFalse();
-        assertThat(row(e18(orderId, sitterToken()), modId).has("endedReason")).isFalse();
-        assertThat(e19(orderId, modId, ownerToken()).has("endedReason")).isFalse();
-        if (admin) {
-            assertThat(row(adminDetail(orderId).get("modifications"), modId).has("endedReason")).isFalse();
+    /**
+     * 對照案讓 ADMIN 可讀（AdminOrderAccessPolicy：DISPUTED 或曾有待辦）：以 SQL 補一筆已 RESOLVED 的待辦，不改訂單 / 變更狀態，
+     * 也不產生 OPEN 待辦（不影響 allowedActions）。
+     */
+    private void makeAdminReadable(UUID orderId) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        jdbc.update("INSERT INTO admin_tasks (id, type, order_id, status, resolution, resolved_at, opened_by, opened_by_role) "
+                + "VALUES (?, 'SERVICE_DISPUTE', ?, 'RESOLVED', 'SITTER_VERIFIED', ?, ?, 'OWNER')", UUID.randomUUID(), orderId, now, owner);
+    }
+
+    /** E18（OWNER / SITTER / ADMIN）、E19（OWNER / SITTER / ADMIN）與 E27 modifications[] 中該筆皆不含 endedReason 鍵。 */
+    private void assertNoEndedReasonAnywhere(UUID orderId, UUID modId) throws Exception {
+        makeAdminReadable(orderId);
+        for (String token : List.of(ownerToken(), sitterToken(), adminToken())) {
+            assertThat(row(e18(orderId, token), modId).has("endedReason")).isFalse();
+            assertThat(e19(orderId, modId, token).has("endedReason")).isFalse();
         }
+        assertThat(row(adminDetail(orderId).get("modifications"), modId).has("endedReason")).isFalse();
     }
 
     @Test
@@ -317,7 +327,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
     }
 
     @Test
-    @DisplayName("PRD-020 AC-3.6 對照：飼主 E21 拒絕 QUOTED、SETTLED（退款確認）、AWAITING_SUPPLEMENT → EXPIRED（C6）皆不含 endedReason 鍵（E18 OWNER / SITTER、E19、E27）")
+    @DisplayName("PRD-020 AC-3.6 對照：飼主 E21 拒絕 QUOTED、SETTLED（退款確認）、AWAITING_SUPPLEMENT → EXPIRED（C6）皆不含 endedReason 鍵（E18 / E19 各以 OWNER / SITTER / ADMIN token、E27；以 RESOLVED 待辦讓 ADMIN 可讀）")
     void endedReasonControls() throws Exception {
         // 飼主 E21 拒絕 QUOTED（T4 OWNER）
         UUID a = confirmedOrder(d1(), d1().plusDays(1));
@@ -325,7 +335,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
                 "removeVisitIds", List.of(visitIds(a, "PENDING").get(0).toString()))).andExpect(status().isCreated()));
         rejectMod(a, quoted, ownerToken(), Map.of()).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT status FROM modification_requests WHERE id = ?", String.class, quoted)).isEqualTo("REJECTED");
-        assertNoEndedReasonAnywhere(a, quoted, false);
+        assertNoEndedReasonAnywhere(a, quoted);
 
         // SETTLED：減少一天 → AWAITING_REFUND → 保母上傳、飼主確認 → SETTLED（agreed_at 非 null 但非 REJECTED）
         UUID[] b = awaitingRefund();
@@ -334,7 +344,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         verify(b[0], b[1], sub, ownerToken()).andExpect(status().isOk());
         assertThat(jdbc.queryForMap("SELECT status, agreed_at IS NOT NULL AS agreed FROM modification_requests WHERE id = ?", settled))
                 .containsEntry("status", "SETTLED").containsEntry("agreed", true);
-        assertNoEndedReasonAnywhere(b[0], settled, false);
+        assertNoEndedReasonAnywhere(b[0], settled);
 
         // C6：AWAITING_SUPPLEMENT 補款 UNPAID 逾時 → EXPIRED（agreed_at 非 null 但非 REJECTED）
         UUID[] c = awaitingSupplement();
@@ -343,7 +353,7 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         supplementExpiryCron();
         assertThat(jdbc.queryForMap("SELECT status, agreed_at IS NOT NULL AS agreed FROM modification_requests WHERE id = ?", expired))
                 .containsEntry("status", "EXPIRED").containsEntry("agreed", true);
-        assertNoEndedReasonAnywhere(c[0], expired, false);
+        assertNoEndedReasonAnywhere(c[0], expired);
     }
 
     @Test
