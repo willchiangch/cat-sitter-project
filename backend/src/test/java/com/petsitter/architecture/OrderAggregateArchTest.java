@@ -11,6 +11,8 @@ import com.petsitter.application.service.fulfill.VisitCommandService;
 import com.petsitter.application.service.order.ModificationEvaluator;
 import com.petsitter.application.service.order.ModificationPlanner;
 import com.petsitter.application.service.order.ModificationPreviewService;
+import com.petsitter.application.service.order.ModificationService;
+import com.petsitter.domain.model.order.ModificationRequest;
 import com.petsitter.application.service.order.OrderCommandSupport;
 import com.petsitter.application.service.order.OrderLockService;
 import com.petsitter.application.service.order.OrderLogWriter;
@@ -21,6 +23,7 @@ import org.springframework.data.repository.Repository;
 
 import java.util.Set;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -31,6 +34,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  *   <li>{@code VisitCommandService} 寫入方法只能由 order 套件與 SD-FULFILL 自身呼叫</li>
  *   <li>行程實體不得依賴訂單實體（SD-FULFILL §2.5 第 2 點）</li>
  *   <li>訂單服務不得依賴 SD-IDENTITY 的門禁 / 熟客名單 Repository 與實體，只能經 port（PRD-001 BR-28；SD-ORDER §10.3，2026-12-20）</li>
+ *   <li>{@code ModificationRequest.setAgreedAt} 只能由 {@code ModificationService} 呼叫（SD-ORDER M39，守 §3.3 endedReason 推導不變式）</li>
  * </ul>
  */
 @DisplayName("SD-ORDER §3.6.1 OrderAggregateArchTest（ArchUnit）")
@@ -80,6 +84,19 @@ class OrderAggregateArchTest {
         noClasses().that().resideInAPackage("com.petsitter.application.service.order..")
                 .should().dependOnClassesThat().haveFullyQualifiedName("com.petsitter.domain.repository.GatekeeperRuleRepository")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("com.petsitter.domain.model.GatekeeperRule")
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.6 SD-ORDER M39：ModificationRequest.setAgreedAt 只能由 ModificationService 呼叫（E23；T9 以 builder 建列），守 §3.3 endedReason 推導不變式")
+    void agreedAtSetterOnlyFromModificationService() {
+        noClasses().that().doNotHaveFullyQualifiedName(ModificationService.class.getName())
+                .should().callMethod(ModificationRequest.class, "setAgreedAt", java.time.OffsetDateTime.class)
+                .because("endedReason=ADMIN_MEDIATED 以 status=REJECTED 且 agreed_at 非 null 推導（SD-ORDER §3.3），agreed_at 只能在 E23 同意時寫入")
+                .check(MAIN);
+        // 防空轉：setter 改名 / 移除時上面規則會永遠通過
+        classes().that().haveFullyQualifiedName(ModificationService.class.getName())
+                .should().callMethod(ModificationRequest.class, "setAgreedAt", java.time.OffsetDateTime.class)
                 .check(MAIN);
     }
 

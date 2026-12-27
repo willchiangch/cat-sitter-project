@@ -2297,10 +2297,10 @@ PRD-001 BR-30：熟客名單區塊、熟客名單 API、BR-29 遷移，與本 SD
 | 新增項目子元件 | `order-modify-add-item-{index}-date`、`order-modify-add-item-{index}-plan`、`order-modify-add-item-{index}-daily-count`、`order-modify-add-item-{index}-pet-checkbox-{petId}` | 位於 PRD-016 `order-modify-add-item-{index}` 內 |
 | 進行中變更入口 | `owner-order-detail-btn-open-modification`、`sitter-order-detail-btn-open-modification` | E2 `openModification` 非 null 時顯示，進協商頁 `/orders/:orderId/modifications/:modificationId` |
 | 變更歷史單筆 | 沿用 PRD-016 `modification-history-item-{modificationId}` | 飼主 / 保母訂單頁**可點**，進同一協商頁的唯讀明細（終態只顯示結果，PRD-016 §4.6）；ADMIN 訂單頁**不可點**（非連結容器，2026-12-27，PRD-020 CQ-16，§9.1） |
-| 變更歷史單筆狀態（2026-12-27，PRD-020 CQ-15；待實作，M39） | `modification-history-status-{modificationId}` | 刻意不以 `modification-history-item-` 為前綴：現有 E2E 以前綴選擇器 `[data-testid^="modification-history-item-"]` 數列（審查第 5 輪 R5-B1），列內子元素不得再用此前綴；位於該列內的 `StatusChip`；帶 `data-status`、`data-tone`，調解結束另帶 `data-ended-reason="ADMIN_MEDIATED"`（§9.2）；三方共用 |
-| 變更歷史調解結束說明（2026-12-27，PRD-020 CQ-15；待實作，M39） | `modification-history-mediated-note-{modificationId}` | 只在 `endedReason=ADMIN_MEDIATED` 時渲染，文字「已取消的行程維持取消，款項以平台調解結果為準」；三方共用 |
-| 協商頁狀態（2026-12-27，PRD-020 CQ-15；已存在，屬性待補，M39） | `modification-detail-status` | 頁首 `StatusChip`；已有 `data-status`，M39 補 `data-tone`、`data-ended-reason` |
-| 協商頁調解結束說明（2026-12-27，PRD-020 CQ-15；待實作，M39） | `modification-detail-mediated-note` | 只在 `endedReason=ADMIN_MEDIATED` 時渲染，文字同上；`role="status"` |
+| 變更歷史單筆狀態（2026-12-27，PRD-020 CQ-15；已實作，M39） | `modification-history-status-{modificationId}` | 刻意不以 `modification-history-item-` 為前綴：現有 E2E 以前綴選擇器 `[data-testid^="modification-history-item-"]` 數列（審查第 5 輪 R5-B1），列內子元素不得再用此前綴；位於該列內的 `StatusChip`；帶 `data-status`、`data-tone`，調解結束另帶 `data-ended-reason="ADMIN_MEDIATED"`（§9.2）；三方共用 |
+| 變更歷史調解結束說明（2026-12-27，PRD-020 CQ-15；已實作，M39） | `modification-history-mediated-note-{modificationId}` | 只在 `endedReason=ADMIN_MEDIATED` 時渲染，文字「已取消的行程維持取消，款項以平台調解結果為準」；三方共用 |
+| 協商頁狀態（2026-12-27，PRD-020 CQ-15；已存在，屬性已補，M39） | `modification-detail-status` | 頁首 `StatusChip`；已有 `data-status`，M39 補 `data-tone`、`data-ended-reason` |
+| 協商頁調解結束說明（2026-12-27，PRD-020 CQ-15；已實作，M39） | `modification-detail-mediated-note` | 只在 `endedReason=ADMIN_MEDIATED` 時渲染，文字同上；`role="status"` |
 | 變更精靈新增一列 | `order-modify-btn-add-item` | 新增一個 `order-modify-add-item-{index}` |
 | 變更精靈試算結果 | `order-modify-preview-system-amount`、`order-modify-preview-new-total`、`order-modify-preview-diff`、`order-modify-preview-loading`、`order-modify-preview-error` | 取自 E32；`-loading` 於請求中顯示，`-error` 顯示試算錯誤碼文案（使用者 2026-11-22 決定新增試算） |
 | 協商頁變更內容 | `modification-detail-requested-content`、`modification-detail-quoted-content`；減少清單 `modification-detail-requested-content-removed`、`modification-detail-quoted-content-removed` | 「期望內容」/「報價內容」；減少清單文字「減少：{serviceDate} {planTitle}」以「、」分隔，取 E19 `removeVisits`，再退回 E2 `visits[]` / `groups[]`，都解析不到顯示「已移除的行程」 |

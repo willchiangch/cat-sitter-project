@@ -6,22 +6,29 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** E2 / E27 {@code mediation}（SD-ORDER §10.3 OrderDetailMediationIntegrationTest；PRD-020 AC-3.3、AC-3.4）。 */
+/** E2 / E27 {@code mediation}、E18 / E19 / E27 {@code endedReason}（SD-ORDER §10.3 OrderDetailMediationIntegrationTest；PRD-020 AC-3.3、AC-3.4、AC-3.6）。 */
 @DisplayName("E2 / E27 OrderDetailMediationIntegrationTest")
 class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
 
     @Autowired
     private EntityManagerFactory emf;
+    @Value("${app.security.internal-secret}")
+    private String cronSecret;
 
     private OffsetDateTime col(String column, UUID orderId) {
         return jdbc.queryForObject("SELECT " + column + " FROM orders WHERE id = ?", OffsetDateTime.class, orderId);
@@ -199,5 +206,178 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         } finally {
             stats.setStatisticsEnabled(false);
         }
+    }
+
+    // ------------------------------------------------------------------ PRD-020 AC-3.6 endedReason（M39）
+
+    private JsonNode e18(UUID orderId, String token) throws Exception {
+        return body(mvc.perform(getAs("/api/orders/{o}/modifications", token, orderId)).andExpect(status().isOk()));
+    }
+
+    private JsonNode e19(UUID orderId, UUID modId, String token) throws Exception {
+        return body(mvc.perform(getAs("/api/orders/{o}/modifications/{m}", token, orderId, modId)).andExpect(status().isOk()));
+    }
+
+    private static JsonNode row(JsonNode list, UUID modId) {
+        for (JsonNode n : list) {
+            if (n.get("modificationId").asString().equals(modId.toString())) {
+                return n;
+            }
+        }
+        throw new AssertionError("modification " + modId + " 不在清單中：" + list);
+    }
+
+    private ResultActions rejectMod(UUID orderId, UUID modId, String token, Map<String, Object> body) throws Exception {
+        return mvc.perform(postJson("/api/orders/{o}/modifications/{m}/reject", token, key(), body, orderId, modId));
+    }
+
+    private JsonNode accept(UUID orderId, UUID modId) throws Exception {
+        return body(mvc.perform(postJson("/api/orders/{o}/modifications/{m}/accept", ownerToken(), key(), Map.of(), orderId, modId))
+                .andExpect(status().isOk()));
+    }
+
+    private void supplementExpiryCron() throws Exception {
+        mvc.perform(post("/api/internal/cron/modifications/supplement-expiry").header("X-Internal-Secret", cronSecret))
+                .andExpect(status().isOk());
+    }
+
+    private static void assertMediated(JsonNode n) {
+        assertThat(n.get("status").asString()).isEqualTo("REJECTED");
+        assertThat(n.get("endedReason").asString()).isEqualTo("ADMIN_MEDIATED");
+    }
+
+    /** E18（OWNER / SITTER / ADMIN）與 E27 modifications[] 中該筆皆不含 endedReason 鍵，E19（OWNER）亦同。 */
+    private void assertNoEndedReasonAnywhere(UUID orderId, UUID modId, boolean admin) throws Exception {
+        assertThat(row(e18(orderId, ownerToken()), modId).has("endedReason")).isFalse();
+        assertThat(row(e18(orderId, sitterToken()), modId).has("endedReason")).isFalse();
+        assertThat(e19(orderId, modId, ownerToken()).has("endedReason")).isFalse();
+        if (admin) {
+            assertThat(row(adminDetail(orderId).get("modifications"), modId).has("endedReason")).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.6 O15：同一訂單 M0（保母 E21 拒絕）+ M1（減少 V1、E23 同意 → AWAITING_REFUND → O14 → E29 O15）；M1 於 E18、E27、E19（OWNER / SITTER / ADMIN token）皆 status=REJECTED、endedReason=ADMIN_MEDIATED、allowedActions=[]、無 rejectReason；M0 回應不含 endedReason 鍵")
+    void endedReasonO15() throws Exception {
+        UUID orderId = confirmedOrder(d1(), d1().plusDays(1), d1().plusDays(2));
+        List<UUID> vs = visitIds(orderId, "PENDING");
+        UUID m0 = modificationId(modify(orderId, ownerToken(), Map.of("type", "CHANGE", "reason", "想取消一天",
+                "removeVisitIds", List.of(vs.get(2).toString()))).andExpect(status().isCreated()));
+        rejectMod(orderId, m0, sitterToken(), Map.of("reason", "那天可以照常服務")).andExpect(status().isOk());
+        UUID m1 = modificationId(modify(orderId, sitterToken(), Map.of("type", "CHANGE", "reason", "減少一天",
+                "removeVisitIds", List.of(vs.get(0).toString()))).andExpect(status().isCreated()));
+        UUID refund = UUID.fromString(accept(orderId, m1).get("payment").get("paymentId").asString());
+        finishVisit(vs.get(1), true);
+        submitProof(orderId, refund, sitterToken());
+        paymentDispute(orderId, ownerToken(), "退款有爭議").andExpect(status().isOk());
+        mediate(orderId, Map.of("basis", "依匯出紀錄結案", "refundDecisions", List.of(Map.of("paymentId", refund.toString(), "exported", true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertThat(jdbc.queryForMap("SELECT status, agreed_at IS NOT NULL AS agreed, reject_reason FROM modification_requests WHERE id = ?", m1))
+                .containsEntry("status", "REJECTED").containsEntry("agreed", true).containsEntry("reject_reason", null);
+
+        // E18（三種 token）與 E27
+        for (String token : List.of(ownerToken(), sitterToken(), adminToken())) {
+            JsonNode list = e18(orderId, token);
+            assertMediated(row(list, m1));
+            assertThat(row(list, m0).get("status").asString()).isEqualTo("REJECTED");
+            assertThat(row(list, m0).has("endedReason")).isFalse();
+        }
+        JsonNode e27 = adminDetail(orderId).get("modifications");
+        assertMediated(row(e27, m1));
+        assertThat(row(e27, m0).has("endedReason")).isFalse();
+        assertThat(row(e27, m1)).isEqualTo(row(e18(orderId, ownerToken()), m1));
+
+        // E19：OWNER / SITTER / ADMIN
+        for (String token : List.of(ownerToken(), sitterToken(), adminToken())) {
+            JsonNode d = e19(orderId, m1, token);
+            assertMediated(d);
+            assertThat(d.get("allowedActions").isArray()).isTrue();
+            assertThat(d.get("allowedActions").size()).isZero();
+            assertThat(d.has("rejectReason")).isFalse();
+            JsonNode d0 = e19(orderId, m0, token);
+            assertThat(d0.get("status").asString()).isEqualTo("REJECTED");
+            assertThat(d0.has("endedReason")).isFalse();
+            assertThat(d0.get("rejectReason").asString()).isEqualTo("那天可以照常服務");
+        }
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.6 O17：M2（減少 V1、AWAITING_REFUND 未付 → O14 → E29 O17 CANCELLED）E19（OWNER）與 E18 endedReason=ADMIN_MEDIATED、allowedActions=[]")
+    void endedReasonO17() throws Exception {
+        UUID[] ids = awaitingRefund();
+        UUID m2 = UUID.fromString(e18(ids[0], ownerToken()).get(0).get("modificationId").asString());
+        paymentDispute(ids[0], ownerToken(), "x").andExpect(status().isOk());
+        mediate(ids[0], Map.of("basis", "服務未開始，雙方同意取消")).andExpect(status().isOk());
+        assertThat(orderStatus(ids[0])).isEqualTo("CANCELLED");
+        JsonNode d = e19(ids[0], m2, ownerToken());
+        assertMediated(d);
+        assertThat(d.get("allowedActions").size()).isZero();
+        assertMediated(row(e18(ids[0], ownerToken()), m2));
+        assertMediated(row(adminDetail(ids[0]).get("modifications"), m2));
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.6 對照：飼主 E21 拒絕 QUOTED、SETTLED（退款確認）、AWAITING_SUPPLEMENT → EXPIRED（C6）皆不含 endedReason 鍵（E18 OWNER / SITTER、E19、E27）")
+    void endedReasonControls() throws Exception {
+        // 飼主 E21 拒絕 QUOTED（T4 OWNER）
+        UUID a = confirmedOrder(d1(), d1().plusDays(1));
+        UUID quoted = modificationId(modify(a, sitterToken(), Map.of("type", "CHANGE", "reason", "x",
+                "removeVisitIds", List.of(visitIds(a, "PENDING").get(0).toString()))).andExpect(status().isCreated()));
+        rejectMod(a, quoted, ownerToken(), Map.of()).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM modification_requests WHERE id = ?", String.class, quoted)).isEqualTo("REJECTED");
+        assertNoEndedReasonAnywhere(a, quoted, false);
+
+        // SETTLED：減少一天 → AWAITING_REFUND → 保母上傳、飼主確認 → SETTLED（agreed_at 非 null 但非 REJECTED）
+        UUID[] b = awaitingRefund();
+        UUID settled = UUID.fromString(e18(b[0], ownerToken()).get(0).get("modificationId").asString());
+        UUID sub = submitProof(b[0], b[1], sitterToken());
+        verify(b[0], b[1], sub, ownerToken()).andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT status, agreed_at IS NOT NULL AS agreed FROM modification_requests WHERE id = ?", settled))
+                .containsEntry("status", "SETTLED").containsEntry("agreed", true);
+        assertNoEndedReasonAnywhere(b[0], settled, false);
+
+        // C6：AWAITING_SUPPLEMENT 補款 UNPAID 逾時 → EXPIRED（agreed_at 非 null 但非 REJECTED）
+        UUID[] c = awaitingSupplement();
+        UUID expired = UUID.fromString(e18(c[0], ownerToken()).get(0).get("modificationId").asString());
+        advance(Duration.ofHours(72));
+        supplementExpiryCron();
+        assertThat(jdbc.queryForMap("SELECT status, agreed_at IS NOT NULL AS agreed FROM modification_requests WHERE id = ?", expired))
+                .containsEntry("status", "EXPIRED").containsEntry("agreed", true);
+        assertNoEndedReasonAnywhere(c[0], expired, false);
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.6 SYSTEM 退款列（T9）經 E29 結束亦為 ADMIN_MEDIATED；其來源 EXPIRED 變更不含 endedReason（E18、E19 OWNER / ADMIN、E27）")
+    void endedReasonSystemRefund() throws Exception {
+        UUID orderId = confirmedOrder(d1(), d1().plusDays(1), d1().plusDays(2));
+        List<UUID> vs = visitIds(orderId, "PENDING");
+        UUID source = modificationId(modify(orderId, sitterToken(), Map.of("type", "CHANGE", "reason", "x",
+                "removeVisitIds", List.of(vs.get(0).toString()),
+                "addItems", List.of(addItem(d1().plusDays(10), planA, 1, petA), addItem(d1().plusDays(11), planA, 1, petA))))
+                .andExpect(status().isCreated()));
+        accept(orderId, source);
+        advance(Duration.ofHours(72));
+        supplementExpiryCron();
+        UUID sys = jdbc.queryForObject("SELECT id FROM modification_requests WHERE source_modification_id = ? AND initiated_by = 'SYSTEM' "
+                + "AND status = 'AWAITING_REFUND'", UUID.class, source);
+        assertThat(e19(orderId, sys, ownerToken()).has("endedReason")).isFalse();
+        paymentDispute(orderId, ownerToken(), "x").andExpect(status().isOk());
+        mediate(orderId, Map.of("basis", "系統退款由平台處理")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM modification_requests WHERE id = ?", String.class, sys)).isEqualTo("REJECTED");
+
+        JsonNode list = e18(orderId, ownerToken());
+        assertMediated(row(list, sys));
+        assertThat(row(list, sys).get("initiatedBy").asString()).isEqualTo("SYSTEM");
+        assertThat(row(list, source).get("status").asString()).isEqualTo("EXPIRED");
+        assertThat(row(list, source).has("endedReason")).isFalse();
+        for (String token : List.of(ownerToken(), adminToken())) {
+            JsonNode d = e19(orderId, sys, token);
+            assertMediated(d);
+            assertThat(d.get("allowedActions").size()).isZero();
+            assertThat(e19(orderId, source, token).has("endedReason")).isFalse();
+        }
+        JsonNode e27 = adminDetail(orderId).get("modifications");
+        assertMediated(row(e27, sys));
+        assertThat(row(e27, source).has("endedReason")).isFalse();
     }
 }

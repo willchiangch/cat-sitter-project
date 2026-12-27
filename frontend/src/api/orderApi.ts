@@ -211,6 +211,12 @@ export interface CompletionHint {
   autoCompleteAt?: string;
 }
 
+/**
+ * 變更結束原因（E18 / E19 / E27 衍生欄位，SD-ORDER §3.3「`endedReason` 推導」、PRD-020 BR-19）：
+ * 只有 `status=REJECTED` 且經 E29 調解結束時為 `ADMIN_MEDIATED`，其他情況後端不輸出。
+ */
+export type ModificationEndedReason = 'ADMIN_MEDIATED';
+
 export interface ModificationSummary {
   modificationId: string;
   type: string;
@@ -220,6 +226,7 @@ export interface ModificationSummary {
   newTotalAmount?: number;
   createdAt: string;
   endedAt?: string;
+  endedReason?: ModificationEndedReason;
 }
 
 /** ADMIN 待辦類型（E28 `type`，SD-ORDER §3.5） */
@@ -540,6 +547,7 @@ export interface ModificationDetail {
   endedAt?: string;
   rejectReason?: string;
   sourceModificationId?: string;
+  endedReason?: ModificationEndedReason;
   payment?: ModificationPaymentRef;
   disputeAvailableAt?: string;
   allowedActions?: ModificationAllowedAction[];
