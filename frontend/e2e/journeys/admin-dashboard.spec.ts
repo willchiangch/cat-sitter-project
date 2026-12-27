@@ -1,5 +1,11 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import type { AdminTaskItem, MediationRequest, OrderDetail } from '../../src/api/orderApi';
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import type {
+  AdminTaskItem,
+  MediationRequest,
+  ModificationDetail,
+  ModificationSummary,
+  OrderDetail
+} from '../../src/api/orderApi';
 import { step, apiStep } from '../support/evidence';
 import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
 import {
@@ -44,8 +50,8 @@ import {
 } from './helpers';
 
 /**
- * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2026-12-26）。打真後端（CI = 正式站）。
- * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR、§3 AE（共 70 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
+ * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2026-12-27）。打真後端（CI = 正式站）。
+ * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR（含 §2.6.1 AR-09 ~ AR-21）、§3 AE（共 83 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
  *
  * - 每個 test 自己 provision 帳號與訂單（§1），可獨立重跑；清除由 cleanup-e2e-journeys 負責（§1.3 末）。
  * - ADMIN session 暫用 provisionAndLogin 密碼登入（TS §0、§5 Q-1，待 SD-IDENTITY R2）。
@@ -455,6 +461,128 @@ async function expectMediationBlock(
   await expect(block.locator('button')).toHaveCount(0);
   return (await block.innerText()).replace(/\s+/g, ' ').trim();
 }
+
+// ============================================================================
+// §2.6.1 調解結束的變更顯示（AC-3.6）共用斷言
+// ============================================================================
+
+const MEDIATED_LABEL = '平台調解結束';
+const MEDIATED_NOTE = '已取消的行程維持取消，款項以平台調解結果為準';
+
+const chipAttrs = (chip: Locator) =>
+  chip.evaluate((el) => ({
+    text: el.textContent,
+    status: el.getAttribute('data-status'),
+    endedReason: el.getAttribute('data-ended-reason'),
+    tone: el.getAttribute('data-tone')
+  }));
+
+/** 「調解結束」狀態元素 + 說明元素（TS §2.6.1 共用斷言；不斷言 computed color） */
+async function expectMediatedStatus(chip: Locator, note: Locator) {
+  await expect(chip).toHaveText(MEDIATED_LABEL);
+  await expect(chip).toHaveAttribute('data-status', 'REJECTED');
+  await expect(chip).toHaveAttribute('data-ended-reason', 'ADMIN_MEDIATED');
+  await expect(chip).toHaveAttribute('data-tone', 'neutral');
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveText(MEDIATED_NOTE);
+  return { chip: await chipAttrs(chip), note: await note.textContent() };
+}
+
+/** 「一般拒絕」狀態元素：已拒絕、danger、無 data-ended-reason；說明元素數量 0 */
+async function expectPlainRejected(chip: Locator, note: Locator) {
+  await expect(chip).toHaveText('已拒絕');
+  await expect(chip).toHaveAttribute('data-status', 'REJECTED');
+  await expect(chip).toHaveAttribute('data-tone', 'danger');
+  expect(await chip.getAttribute('data-ended-reason')).toBeNull();
+  await expect(note).toHaveCount(0);
+  return { chip: await chipAttrs(chip), noteCount: await note.count() };
+}
+
+/** 變更歷史區：mediated 列「調解結束」、列文字不含「已拒絕」；plain 列「一般拒絕」（AR-13 / AR-14 / AR-17 / AR-20） */
+async function expectHistoryRows(page: Page, mediated: string, plain?: string) {
+  const row = page.getByTestId(`modification-history-item-${mediated}`);
+  await expect(row).toBeVisible();
+  const mediatedRow = await expectMediatedStatus(
+    page.getByTestId(`modification-history-status-${mediated}`),
+    page.getByTestId(`modification-history-mediated-note-${mediated}`)
+  );
+  await expect(row).not.toContainText('已拒絕');
+  let plainRow: Awaited<ReturnType<typeof expectPlainRejected>> | undefined;
+  if (plain) {
+    await expect(page.getByTestId(`modification-history-item-${plain}`)).toBeVisible();
+    plainRow = await expectPlainRejected(
+      page.getByTestId(`modification-history-status-${plain}`),
+      page.getByTestId(`modification-history-mediated-note-${plain}`)
+    );
+  }
+  await row.scrollIntoViewIfNeeded();
+  return { mediated: mediatedRow, plain: plainRow };
+}
+
+/** 協商頁「無動作按鈕」（TS §2.6.1 共用斷言） */
+const NO_ACTION_SELECTORS = [
+  '[data-testid^="modification-btn-"]',
+  '[data-testid="modification-input-reject-reason"]',
+  '[data-testid="payment-dispute-btn-submit"]',
+  '[data-testid="payment-refund-dispute-link"]',
+  '[data-testid="proof-submit-btn"]',
+  '[data-testid="btn-verify-payment"]',
+  '[data-testid="btn-reject-payment"]'
+];
+async function expectNoModificationActions(page: Page) {
+  const counts: Record<string, number> = {};
+  for (const sel of NO_ACTION_SELECTORS) {
+    await expect(page.locator(sel), `${sel} 數量 0`).toHaveCount(0);
+    counts[sel] = await page.locator(sel).count();
+  }
+  return counts;
+}
+
+/** 頁面發出的 GET 最近一次 200 回應（E18 / E19） */
+async function okResponseOf<T>(calls: TrackedCall[], label: string): Promise<T> {
+  const done = () => calls.filter((c) => c.status === 200 && c.responseBody !== undefined);
+  await expect.poll(() => done().length, { message: `${label} 應回 200` }).toBeGreaterThan(0);
+  return done()[done().length - 1].responseBody as T;
+}
+
+/** 協商頁（AR-15 / AR-16 / AR-18 / AR-19）：點歷史列 → URL、狀態、說明、無動作按鈕、頁面 E19 回應 */
+async function openModificationFromHistory(
+  page: Page,
+  orderId: string,
+  modId: string,
+  mediated: boolean
+) {
+  const e19 = trackApiCalls(page, 'GET', `/api/orders/${orderId}/modifications/${modId}`);
+  await page.getByTestId(`modification-history-item-${modId}`).click();
+  await expect(page).toHaveURL((u) => u.pathname === `/orders/${orderId}/modifications/${modId}`);
+  const chip = page.getByTestId('modification-detail-status');
+  const note = page.getByTestId('modification-detail-mediated-note');
+  await expect(chip).toBeVisible();
+  const status = mediated
+    ? await expectMediatedStatus(chip, note)
+    : await expectPlainRejected(chip, note);
+  const buttons = await expectNoModificationActions(page);
+  const res = await okResponseOf<ModificationDetail>(e19, 'E19');
+  if (mediated) {
+    expect(res).toMatchObject({ endedReason: 'ADMIN_MEDIATED', allowedActions: [] });
+  } else {
+    expect(res).not.toHaveProperty('endedReason');
+  }
+  await chip.scrollIntoViewIfNeeded();
+  return {
+    url: new URL(page.url()).pathname,
+    status,
+    buttons,
+    e19: { status: res.status, endedReason: res.endedReason, allowedActions: res.allowedActions }
+  };
+}
+
+const pickMod = (m: ModificationSummary | undefined) =>
+  m && {
+    status: m.status,
+    endedReason: m.endedReason,
+    hasEndedReason: Object.prototype.hasOwnProperty.call(m, 'endedReason')
+  };
 
 /** OWNER / SITTER 開頁後 /api/admin/** 回應（AN-04 / AN-05：不得有 200，若有必為 403 ROLE_MISMATCH） */
 function trackAdminApi(page: Page) {
@@ -2102,7 +2230,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
   });
 
   // --------------------------------------------------------------------------
-  test('§2.5 O17 調解取消（AM-07 ~ 09）+ §2.6 AR-02、AR-07、AR-08', async ({
+  test('§2.5 O17 調解取消（AM-07 ~ 09）+ §2.6 AR-02、AR-07、AR-20、AR-08', async ({
     request,
     browser
   }) => {
@@ -2292,6 +2420,29 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         expect(e2n.mediation).toMatchObject({ outcome: 'CANCELLED', adjustments: [] });
         expect(e2n.mediation?.mediatedAt).toBe(e2n.cancellation?.cancelledAt);
         return { cancellation: e2n.cancellation, mediation: e2n.mediation };
+      }
+    );
+    // AR-20（TS Q-12）：M-O17 / M-O17N 同在本 test，ownerA 仍在 /owner/orders/{M-O17N}；M2 = REFUND_WAIT 的 E17 modificationId
+    await apiStep(
+      'AR-20 ownerA E19（M2）→ 200 REJECTED、endedReason=ADMIN_MEDIATED、allowedActions=[]、無 rejectReason 鍵',
+      async () => {
+        const r = await orderApi.getModification(request, p.owner, o17n.orderId, o17n.mod);
+        expect(r.status).toBe(200);
+        expect(r.body).toMatchObject({
+          status: 'REJECTED',
+          endedReason: 'ADMIN_MEDIATED',
+          allowedActions: []
+        });
+        expect(r.body).not.toHaveProperty('rejectReason');
+        return { status: r.status, M2: o17n.mod, body: r.body };
+      }
+    );
+    await step(
+      'AR-20 飼主 M-O17N 變更歷史 M2 列：平台調解結束（neutral）與說明、不含已拒絕',
+      ownerPage,
+      async () => {
+        await expect(ownerPage).toHaveURL((u) => u.pathname === `/owner/orders/${o17n.orderId}`);
+        return expectHistoryRows(ownerPage, o17n.mod);
       }
     );
     await step(
@@ -2800,7 +2951,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
   });
 
   // --------------------------------------------------------------------------
-  test('§2.6 補款爭議調解與通知（AR-03、AR-04：M-SUP，ownerQ / sitterQ）', async ({
+  test('§2.6 補款爭議調解與通知（AR-03、AR-04、AR-21：M-SUP，ownerQ / sitterQ）', async ({
     request,
     browser
   }) => {
@@ -2964,8 +3115,358 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         };
       }
     );
+    await apiStep(
+      'AR-21 ownerQ E19（MS，純新增補款變更）→ 200 REJECTED、endedReason=ADMIN_MEDIATED、allowedActions=[]',
+      async () => {
+        const r = await orderApi.getModification(request, p.owner, sup.orderId, sup.mod);
+        expect(r.status).toBe(200);
+        expect(r.body).toMatchObject({
+          status: 'REJECTED',
+          endedReason: 'ADMIN_MEDIATED',
+          allowedActions: []
+        });
+        return { status: r.status, MS: sup.mod, body: r.body };
+      }
+    );
 
     await adminPage.context().close();
+  });
+
+  // --------------------------------------------------------------------------
+  test('§2.6.1 調解結束的變更顯示（AR-09 ~ AR-19：M-END，M0 對照組）', async ({
+    request,
+    browser
+  }) => {
+    const p = await apiStep('前置：provision ownerA / sitterA', () =>
+      setupParties(request, {
+        owner: 'owner',
+        sitter: 'sitter',
+        ownerEmail: false,
+        sitterEmail: true
+      })
+    );
+    guardTaipeiMidnight(p.serverTime);
+    const admin = await apiStep('前置：provision admin', () => provisionAdmin(request, 'admin'));
+
+    // ---- AR-09 造 M-END（§1.3）：MK-CONFIRMED(3) → OWNER_REJ(V2) → DONE+LOG(V1) → REFUND_WAIT(V3) → DISPUTE(owner) ----
+    const end = await apiStep(
+      'AR-09 造 M-END：OWNER_REJ(V2)=M0（E17 201 REQUESTED / E21 200 REJECTED）→ DONE+LOG(V1) → REFUND_WAIT(V3)=M1（E17 201 / E23 200 AWAITING_REFUND）→ E24 200 DISPUTED',
+      async () => {
+        const o = await mkConfirmed(request, p, 3);
+        const [V1, V2, V3] = o.V;
+        const total0 = (await inspectOrder(request, o.orderId)).totalAmount;
+        // OWNER_REJ(o, s, V2)
+        const e17m0 = await orderApi.initiateModification(request, p.owner, o.orderId, {
+          type: 'CHANGE',
+          removeVisitIds: [V2],
+          reason: 'M0 對照組'
+        });
+        expect(e17m0.status).toBe(201);
+        expect(e17m0.body).toMatchObject({ status: 'REQUESTED', initiatedBy: 'OWNER' });
+        const M0 = e17m0.body.modificationId;
+        const e21 = await orderApi.rejectModification(
+          request,
+          p.sitter,
+          o.orderId,
+          M0,
+          '當週無法服務'
+        );
+        expect(e21.status).toBe(200);
+        expect(e21.body.status).toBe('REJECTED');
+        expect(e21.body.endedAt).toBeTruthy();
+        const afterRej = await inspectOrder(request, o.orderId);
+        expect(afterRej.fulfill.visits.find((v) => v.visitId === V2)?.status).toBe('PENDING');
+        expect(afterRej.totalAmount).toBe(total0);
+        // DONE+LOG(V1)
+        await doneLog(request, V1);
+        // REFUND_WAIT(o, s, [V3])
+        const e17m1 = await orderApi.initiateModification(request, p.sitter, o.orderId, {
+          type: 'CHANGE',
+          removeVisitIds: [V3],
+          reason: '測試'
+        });
+        expect(e17m1.status).toBe(201);
+        const M1 = e17m1.body.modificationId;
+        const e23 = await orderApi.acceptModification(request, p.owner, o.orderId, M1);
+        expect(e23.status).toBe(200);
+        expect(e23.body.status).toBe('AWAITING_REFUND');
+        expect(e23.body.payment).toMatchObject({ direction: 'REFUND', amount: 500 });
+        // DISPUTE(owner, 保母遲未退款)
+        const e24 = await orderApi.openPaymentDispute(request, p.owner, o.orderId, '保母遲未退款');
+        expect(e24.status).toBe(200);
+        expect(e24.body.status).toBe('DISPUTED');
+        await awaitOrderStatus(request, p.owner, o.orderId, ['DISPUTED']);
+        return {
+          ...o,
+          M0,
+          M1,
+          R: e23.body.payment?.paymentId ?? '',
+          taskId: e24.body.adminTaskId,
+          e21EndedAt: e21.body.endedAt,
+          responses: {
+            e17m0: { status: e17m0.status, body: e17m0.body },
+            e21: { status: e21.status, body: e21.body },
+            e17m1: { status: e17m1.status, body: e17m1.body },
+            e23: { status: e23.status, body: e23.body },
+            e24: { status: e24.status, body: e24.body }
+          }
+        };
+      }
+    );
+    const [V1, V2, V3] = end.V;
+    const { M0, M1 } = end;
+
+    const before = await apiStep(
+      'AR-09 調解前基準：ownerA E18 恰 2 筆（M1、M0）皆無 endedReason 鍵；E19（M0）rejectReason、allowedActions=[]；INSPECT DISPUTED、V1 DONE / V2 PENDING / V3 CANCELLED、1 筆 OPEN 待辦',
+      async () => {
+        const list = unwrap(await orderApi.listModifications(request, p.owner, end.orderId), 'E18');
+        expect(list.map((m) => m.modificationId)).toEqual([M1, M0]);
+        expect(list[0].status).toBe('AWAITING_REFUND');
+        expect(list[0]).not.toHaveProperty('endedReason');
+        expect(list[1].status).toBe('REJECTED');
+        expect(list[1]).not.toHaveProperty('endedReason');
+        const m0 = unwrap(await orderApi.getModification(request, p.owner, end.orderId, M0), 'E19');
+        expect(m0).toMatchObject({ rejectReason: '當週無法服務', allowedActions: [] });
+        expect(m0).not.toHaveProperty('endedReason');
+        const m1 = unwrap(await orderApi.getModification(request, p.owner, end.orderId, M1), 'E19');
+        expect(m1.status).toBe('AWAITING_REFUND');
+        expect(m1).not.toHaveProperty('endedReason');
+        const ins = await stableInspect(request, end.orderId);
+        expect(ins.status).toBe('DISPUTED');
+        const vs = Object.fromEntries(ins.fulfill.visits.map((v) => [v.visitId, v.status]));
+        expect(vs).toEqual({ [V1]: 'DONE', [V2]: 'PENDING', [V3]: 'CANCELLED' });
+        expect(ins.adminTasks.map((t) => [t.type, t.status])).toEqual([
+          ['MODIFICATION_PAYMENT_DISPUTE', 'OPEN']
+        ]);
+        return { inspect: ins, e18: list, e19M0: m0, e19M1: m1 };
+      }
+    );
+
+    await apiStep(
+      'AR-10 admin E29（basis=雙方同意退還第二天費用、adjustment 500）→ 200 COMPLETED；INSPECT V2 CANCELLED、待辦 RESOLVED / ADMIN_MEDIATED、ORDER_MEDIATED rejectedModificationIds=[M1]',
+      async () => {
+        const r = await orderApi.adminMediate(request, admin, end.orderId, {
+          basis: '雙方同意退還第二天費用',
+          adjustment: { amount: 500 }
+        });
+        expect(r.status).toBe(200);
+        expect(r.body.status).toBe('COMPLETED');
+        expect(r.body.adjustmentPaymentIds).toHaveLength(1);
+        const after = await awaitInspect(
+          request,
+          end.orderId,
+          (i) => i.status === 'COMPLETED' && logDelta(before.inspect, i, 'ORDER_MEDIATED') >= 1
+        );
+        const vs = Object.fromEntries(after.fulfill.visits.map((v) => [v.visitId, v.status]));
+        expect(vs).toEqual({ [V1]: 'DONE', [V2]: 'CANCELLED', [V3]: 'CANCELLED' });
+        expect(after.adminTasks.find((t) => t.taskId === end.taskId)).toMatchObject({
+          status: 'RESOLVED',
+          resolution: 'ADMIN_MEDIATED'
+        });
+        expect(logDelta(before.inspect, after, 'ORDER_MEDIATED')).toBe(1);
+        const log = lastLog(after, 'ORDER_MEDIATED');
+        expect(log?.payload?.rejectedModificationIds).toEqual([M1]);
+        return {
+          e29: { status: r.status, body: r.body, idempotencyKey: !!r.idempotencyKey },
+          visits: vs,
+          adminTasks: after.adminTasks,
+          log
+        };
+      }
+    );
+
+    await apiStep(
+      'AR-11 OWNER / SITTER / ADMIN 各 E19（M1）與 E19（M0）共 6 次：M1 ADMIN_MEDIATED、無 rejectReason；M0 無 endedReason、rejectReason 與 endedAt 不變',
+      async () => {
+        const who = { OWNER: p.owner, SITTER: p.sitter, ADMIN: admin };
+        const out: Record<string, { status: number; body: ModificationDetail }> = {};
+        for (const [role, acct] of Object.entries(who)) {
+          for (const [name, id] of [
+            ['M1', M1],
+            ['M0', M0]
+          ]) {
+            const r = await orderApi.getModification(request, acct, end.orderId, id);
+            expect(r.status, `${role} E19 ${name}`).toBe(200);
+            out[`${role}-${name}`] = { status: r.status, body: r.body };
+          }
+        }
+        const m1s = Object.keys(who).map((role) => out[`${role}-M1`].body);
+        for (const m of m1s) {
+          expect(m).toMatchObject({
+            status: 'REJECTED',
+            endedReason: 'ADMIN_MEDIATED',
+            allowedActions: []
+          });
+          expect(m.endedAt).toBeTruthy();
+          expect(m).not.toHaveProperty('rejectReason');
+        }
+        const triple = (m: ModificationDetail) => [m.status, m.endedReason, m.endedAt];
+        expect(triple(m1s[1])).toEqual(triple(m1s[0]));
+        expect(triple(m1s[2])).toEqual(triple(m1s[0]));
+        for (const role of Object.keys(who)) {
+          const m = out[`${role}-M0`].body;
+          expect(m.status).toBe('REJECTED');
+          expect(m).not.toHaveProperty('endedReason');
+          expect(m.rejectReason).toBe('當週無法服務');
+          // E21 回應（寫入時）與 E19（讀 DB）的時間字串精度可能不同，以同一瞬間（ms）比對，原值附於證據
+          expect(Date.parse(m.endedAt ?? ''), `${role} M0 endedAt = AR-09 E21`).toBe(
+            Date.parse(end.e21EndedAt)
+          );
+        }
+        return { e21EndedAt: end.e21EndedAt, responses: out };
+      }
+    );
+
+    const ar12 = await apiStep(
+      'AR-12 OWNER / SITTER / ADMIN E18 皆 [M1, M0] 且完全相同；E27 modifications[] 與 E18 相同、allowedActions=[]',
+      async () => {
+        const lists: ModificationSummary[][] = [];
+        for (const acct of [p.owner, p.sitter, admin]) {
+          lists.push(unwrap(await orderApi.listModifications(request, acct, end.orderId), 'E18'));
+        }
+        const [own] = lists;
+        expect(own.map((m) => m.modificationId)).toEqual([M1, M0]);
+        expect(own[0]).toMatchObject({ status: 'REJECTED', endedReason: 'ADMIN_MEDIATED' });
+        expect(own[1].status).toBe('REJECTED');
+        expect(own[1]).not.toHaveProperty('endedReason');
+        expect(lists[1]).toEqual(own);
+        expect(lists[2]).toEqual(own);
+        const e27 = unwrap(await orderApi.getAdminOrder(request, admin, end.orderId), 'E27');
+        const byId = (xs: ModificationSummary[] | undefined, id: string) =>
+          (xs ?? []).find((m) => m.modificationId === id);
+        expect(pickMod(byId(e27.modifications, M1))).toEqual(pickMod(own[0]));
+        expect(pickMod(byId(e27.modifications, M0))).toEqual(pickMod(own[1]));
+        expect(byId(e27.modifications, M0)).not.toHaveProperty('endedReason');
+        expect(e27.allowedActions ?? []).toEqual([]);
+        return {
+          e18: own,
+          e18Equal: true,
+          e27Modifications: e27.modifications,
+          e27AllowedActions: e27.allowedActions ?? []
+        };
+      }
+    );
+
+    // ---- AR-13 ADMIN 變更歷史列（不可點） ----
+    const adminPage = await openBrowserAs(browser, admin);
+    await step(
+      'AR-13 ADMIN_OPEN(M-END) 變更歷史：M1 平台調解結束（neutral）+ 說明、M0 已拒絕（danger）；兩列非連結',
+      adminPage,
+      async () => {
+        const { detail } = await adminOpen(adminPage, end.orderId);
+        const byId = (id: string) => detail.modifications?.find((m) => m.modificationId === id);
+        expect(pickMod(byId(M1))).toEqual(pickMod(ar12.e18[0]));
+        expect(pickMod(byId(M0))).toEqual(pickMod(ar12.e18[1]));
+        const rows = await expectHistoryRows(adminPage, M1, M0);
+        const clickable: Record<string, unknown> = {};
+        for (const id of [M1, M0]) {
+          const row = adminPage.getByTestId(`modification-history-item-${id}`);
+          await expect(row.locator('a[href]')).toHaveCount(0);
+          const tag = await row.evaluate((el) => el.tagName);
+          expect(tag).not.toBe('A');
+          const role = await row.getAttribute('role');
+          expect(['link', 'button']).not.toContain(role);
+          clickable[id] = { anchors: await row.locator('a[href]').count(), tag, role };
+        }
+        await adminPage.getByTestId(`modification-history-item-${M1}`).scrollIntoViewIfNeeded();
+        return { rows, clickable, e27AllowedActions: detail.allowedActions ?? [] };
+      }
+    );
+    await step(
+      'AR-13 點 M1 列本身：500 ms 內無導覽、無 E19 請求，URL 仍為 /admin/orders/{M-END}',
+      adminPage,
+      async () => {
+        const navs: string[] = [];
+        adminPage.on('framenavigated', (f) => {
+          if (f === adminPage.mainFrame()) navs.push(new URL(f.url()).pathname);
+        });
+        const e19Reqs: string[] = [];
+        adminPage.on('request', (r) => {
+          const path = new URL(r.url()).pathname;
+          if (path.startsWith(`/api/orders/${end.orderId}/modifications/`)) e19Reqs.push(path);
+        });
+        await adminPage.getByTestId(`modification-history-item-${M1}`).click();
+        // 「等 500 ms」以有界的導覽等待實作：500 ms 內離開 /admin/orders/{M-END} 即失敗
+        const navigated = await adminPage
+          .waitForURL((u) => u.pathname !== `/admin/orders/${end.orderId}`, { timeout: 500 })
+          .then(
+            () => true,
+            () => false
+          );
+        expect(navigated).toBe(false);
+        await expect(adminPage).toHaveURL((u) => u.pathname === `/admin/orders/${end.orderId}`);
+        await expect(adminPage.getByTestId('admin-order-detail')).toBeVisible();
+        expect(navs.filter((n) => n.startsWith(`/orders/${end.orderId}/modifications`))).toEqual(
+          []
+        );
+        expect(e19Reqs).toEqual([]);
+        return { url: new URL(adminPage.url()).pathname, navs, e19Reqs };
+      }
+    );
+
+    // ---- AR-14 ~ AR-16 飼主 ----
+    const ownerPage = await openBrowserAs(browser, p.owner);
+    await step(
+      'AR-14 飼主 /owner/orders/{M-END} 變更歷史：M1 平台調解結束 + 說明、M0 已拒絕；頁面 E18 同 AR-12',
+      ownerPage,
+      async () => {
+        const e18 = trackApiCalls(ownerPage, 'GET', `/api/orders/${end.orderId}/modifications`);
+        await ownerPage.goto(`/owner/orders/${end.orderId}`);
+        await expect(ownerPage.getByTestId('order-status-badge')).toHaveText('已結案');
+        const res = await okResponseOf<ModificationSummary[]>(e18, 'E18');
+        expect(res).toEqual(ar12.e18);
+        return expectHistoryRows(ownerPage, M1, M0);
+      }
+    );
+    await step(
+      'AR-15 飼主點 M1 列 → /orders/{M-END}/modifications/{M1}：平台調解結束 + 說明、無動作按鈕；E19 ADMIN_MEDIATED',
+      ownerPage,
+      () => openModificationFromHistory(ownerPage, end.orderId, M1, true)
+    );
+    await step(
+      'AR-16 飼主 goBack → 點 M0 列 → /orders/{M-END}/modifications/{M0}：已拒絕、無說明、無動作按鈕；E19 無 endedReason 鍵',
+      ownerPage,
+      async () => {
+        await ownerPage.goBack();
+        await expect(ownerPage).toHaveURL((u) => u.pathname === `/owner/orders/${end.orderId}`);
+        await expect(ownerPage.getByTestId(`modification-history-item-${M0}`)).toBeVisible();
+        return openModificationFromHistory(ownerPage, end.orderId, M0, false);
+      }
+    );
+
+    // ---- AR-17 ~ AR-19 保母 ----
+    const sitterPage = await openBrowserAs(browser, p.sitter);
+    await step(
+      'AR-17 保母 /sitter/orders/{M-END} 變更歷史：同 AR-14；頁面 E18 同 AR-12',
+      sitterPage,
+      async () => {
+        const e18 = trackApiCalls(sitterPage, 'GET', `/api/orders/${end.orderId}/modifications`);
+        await sitterPage.goto(`/sitter/orders/${end.orderId}`);
+        await expect(sitterPage.getByTestId('order-status-badge')).toHaveText('已結案');
+        const res = await okResponseOf<ModificationSummary[]>(e18, 'E18');
+        expect(res).toEqual(ar12.e18);
+        return expectHistoryRows(sitterPage, M1, M0);
+      }
+    );
+    await step(
+      'AR-18 保母點 M1 列 → /orders/{M-END}/modifications/{M1}：同 AR-15',
+      sitterPage,
+      () => openModificationFromHistory(sitterPage, end.orderId, M1, true)
+    );
+    await step(
+      'AR-19 保母 goBack → 點 M0 列 → /orders/{M-END}/modifications/{M0}：同 AR-16',
+      sitterPage,
+      async () => {
+        await sitterPage.goBack();
+        await expect(sitterPage).toHaveURL((u) => u.pathname === `/sitter/orders/${end.orderId}`);
+        await expect(sitterPage.getByTestId(`modification-history-item-${M0}`)).toBeVisible();
+        return openModificationFromHistory(sitterPage, end.orderId, M0, false);
+      }
+    );
+
+    await adminPage.context().close();
+    await ownerPage.context().close();
+    await sitterPage.context().close();
   });
 
   // --------------------------------------------------------------------------
