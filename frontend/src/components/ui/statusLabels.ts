@@ -6,7 +6,7 @@
  * 行程移除舊值 CONFIRMED；新增付款、憑證、變更、照護日誌子流程狀態。
  */
 
-import type { QuestionnaireExemptReason } from '../../api/orderApi';
+import type { ModificationEndedReason, QuestionnaireExemptReason } from '../../api/orderApi';
 const UNKNOWN = '未知狀態';
 
 /** 訂單 orders.status（baseline §3.1） */
@@ -171,6 +171,37 @@ export const adminTaskResolutionLabel = (s: string | null | undefined) =>
   label(ADMIN_TASK_RESOLUTION_LABELS, s);
 export const mediationOutcomeLabel = (s: string | null | undefined) =>
   label(MEDIATION_OUTCOME_LABELS, s);
+
+/**
+ * 調解結束的變更（PRD-020 BR-19、SD-ORDER §9.2）：`REJECTED` 且 `endedReason=ADMIN_MEDIATED`。
+ * 不是新狀態碼（`data-status` 仍為 `REJECTED`）；三個頁面一律經此判斷，不得各自寫條件。
+ */
+export const isMediatedModification = (
+  status: string | null | undefined,
+  endedReason?: ModificationEndedReason | null
+): boolean => status === 'REJECTED' && endedReason === 'ADMIN_MEDIATED';
+
+export const MODIFICATION_MEDIATED_LABEL = '平台調解結束';
+/** 調解結束說明：一律同一句，不依變更內容分流（SD-ORDER §9.2） */
+export const MODIFICATION_MEDIATED_NOTE = '已取消的行程維持取消，款項以平台調解結果為準';
+
+/** 變更狀態顯示文字（狀態碼, 衍生 `endedReason`）；非調解結束沿用 `modificationStatusLabel` */
+export const modificationDisplayLabel = (
+  status: string | null | undefined,
+  endedReason?: ModificationEndedReason | null
+): string =>
+  isMediatedModification(status, endedReason)
+    ? MODIFICATION_MEDIATED_LABEL
+    : modificationStatusLabel(status);
+
+/** 變更狀態 chip 的衍生屬性（`StatusChip` `dataAttrs`）：調解結束帶 `data-ended-reason` */
+export const modificationChipDataAttrs = (
+  status: string | null | undefined,
+  endedReason?: ModificationEndedReason | null
+): Record<`data-${string}`, string> | undefined =>
+  isMediatedModification(status, endedReason)
+    ? { 'data-ended-reason': 'ADMIN_MEDIATED' }
+    : undefined;
 
 /** 行程狀態完整文字：`DONE` + `SYSTEM` 另加「系統自動結束」 */
 export const visitStatusFullLabel = (

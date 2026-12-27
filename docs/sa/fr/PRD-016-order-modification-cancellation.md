@@ -93,7 +93,7 @@
 | `QUOTED`（OWNER 發起） | 同意變更、拒絕變更、撤回請求 | 無（唯讀報價內容與到期時間；不能拒絕或改價，BR-8） |
 | `QUOTED`（SITTER 發起） | 同意變更、拒絕變更 | 撤回請求 |
 | `AWAITING_SUPPLEMENT` / `AWAITING_REFUND` | 見 PRD-023 | 見 PRD-023 |
-| `SETTLED` / `REJECTED` / `WITHDRAWN` / `EXPIRED` | 無（唯讀結果：狀態、結束時間、金額、原因） | 無（同左） |
+| `SETTLED` / `REJECTED` / `WITHDRAWN` / `EXPIRED` | 無（唯讀結果：狀態、結束時間、金額、原因；調解結束的 `REJECTED`（`endedReason=ADMIN_MEDIATED`）依 PRD-020 BR-19 顯示「平台調解結束」與說明，不顯示「已拒絕」，變更歷史列同） | 無（同左） |
 
 - `now ≥ expires_at` 時，上表 `REQUESTED` / `QUOTED` 的所有動作按鈕隱藏，顯示「此變更請求已逾期」。
 - 前端隱藏只是提示；後端每個端點以狀態與身分防護（§7）。
@@ -305,3 +305,4 @@
 | 2026-11-21 | BASELINE CQ-69：BR-2 補「至少 1 個 `PENDING` 行程」，否則 409 `MODIFICATION_NOT_ALLOWED`（T1、EX-23、AC-1.4）；原 AC-1.2「`CANCEL_ALL` 已無 `PENDING` → 422」改為 409 `MODIFICATION_NOT_ALLOWED`；BR-24 `MODIFICATION_EMPTY` 限空 `CHANGE` 與報價時的 `CANCEL_ALL`；CQ-2 說明同步 | BASELINE 第 2 版 §3.4、CQ-69 |
 | 2026-11-21 | 待釐清 CQ-8~10 已決並寫入正文；新增 CQ-11（判斷順序同層先後）Open；狀態 Needs Clarification → In Review | 使用者決定 2026-11-21；審查第 1 輪 |
 | 2026-11-22 | §9 補 E2E testid（SD-ORDER CQ-10，屬畫面識別補充，不改規格） | 主流程 |
+| 2026-12-27 | §4.6 終態唯讀結果補交叉引用 PRD-020 BR-19（調解結束的 `REJECTED` 顯示「平台調解結束」）；規則本身屬 PRD-020，本卡規格不變 | PRD-020 §9.2 回寫（使用者 2026-12-27 核准 PRD-020） |

@@ -110,4 +110,13 @@ public class ModificationRequest extends VersionedEntity {
     public boolean isOpen() {
         return OPEN_STATUSES.contains(status);
     }
+
+    /**
+     * 衍生結束原因（SD-ORDER §3.3「endedReason 推導」，PRD-020 BR-19）：{@code status = REJECTED} 且 {@code agreed_at} 非 null
+     * → {@link ModificationEndedReason#ADMIN_MEDIATED}；其他 null。E18 / E19 / E27 唯一判斷來源，不得另寫條件。
+     * 不變式（{@code agreed_at} 只由 E23 / T9 寫入）由 {@code OrderAggregateArchTest} 守住。
+     */
+    public ModificationEndedReason endedReason() {
+        return status == ModificationStatus.REJECTED && agreedAt != null ? ModificationEndedReason.ADMIN_MEDIATED : null;
+    }
 }

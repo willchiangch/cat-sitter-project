@@ -7,6 +7,7 @@ import com.petsitter.application.service.fulfill.VisitView;
 import com.petsitter.domain.model.order.ActorRole;
 import com.petsitter.domain.model.order.InitiatedBy;
 import com.petsitter.domain.model.order.ModificationContent;
+import com.petsitter.domain.model.order.ModificationEndedReason;
 import com.petsitter.domain.model.order.ModificationRequest;
 import com.petsitter.domain.model.order.ModificationStatus;
 import com.petsitter.domain.model.order.Order;
@@ -54,7 +55,7 @@ public class ModificationQueryService {
     List<ModificationSummary> summaries(Order order) {
         return modificationRequestRepository.findByOrderIdOrderByCreatedAtDescIdDesc(order.getId()).stream()
                 .map(m -> new ModificationSummary(m.getId(), m.getType().name(), m.getStatus().name(), m.getInitiatedBy().name(),
-                        m.getReason(), m.getNewTotalAmount(), m.getCreatedAt(), m.getEndedAt()))
+                        m.getReason(), m.getNewTotalAmount(), m.getCreatedAt(), m.getEndedAt(), endedReason(m)))
                 .toList();
     }
 
@@ -77,11 +78,16 @@ public class ModificationQueryService {
                     content(m.getQuotedContent(), visits, titles), m.getSystemAmount(),
                     m.getSurchargeAmount(), m.getDiscountAmount(), m.getAdjustmentReason(), m.getNewTotalAmount(),
                     agreed ? m.getAgreedNetPaid() : m.getQuotedNetPaid(), agreed ? m.getAgreedDiff() : m.getQuotedDiff(),
-                    m.getExpiresAt(), m.getEndedAt(), m.getRejectReason(), m.getSourceModificationId(),
+                    m.getExpiresAt(), m.getEndedAt(), m.getRejectReason(), m.getSourceModificationId(), endedReason(m),
                     p == null ? null : new ModificationResponses.PaymentRef(p.getId(), p.getDirection().name(), p.getPurpose().name(),
                             p.getAmount(), p.getStatus().name(), p.getDueAt()),
                     disputeAt, allowed(order, m, role, actor.userId(), now));
         });
+    }
+
+    private static String endedReason(ModificationRequest m) {
+        ModificationEndedReason r = m.endedReason();
+        return r == null ? null : r.name();
     }
 
     /**

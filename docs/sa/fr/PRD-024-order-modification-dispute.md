@@ -85,7 +85,7 @@
 | O12 自動結案排程 | PRD-009 | 候選條件加「無未結束變更」；時間以 `completion_basis_at`（只計 SETTLED 變更）判斷；鎖住後重驗 | AC-2.6、AC-2.7 |
 | O13 回報問題 | PRD-009 | 訂單有未結束變更 → 409 `MODIFICATION_IN_PROGRESS`；視窗以 `completion_basis_at + DISPUTE_WINDOW_HOURS` 判斷 | AC-2.6、AC-2.7 |
 | `completion_basis_at` 維護 | PRD-009 / SD-ORDER | 變更進入 `SETTLED` 的同一交易內重算；其他終態不重算 | AC-2.7 |
-| O15 / O17 調解結案 | PRD-020 | 同交易：變更 `REJECTED` + 結束時間；`UNPAID` payment `VOID`；`SUBMITTED` 退款必填「已匯出 / 未匯出」（缺 → 400 `VALIDATION_FAILED`），已匯出自動建 `ADMIN_ADJUSTMENT`；`SUBMITTED` 補款 `VOID` 不登記金額並通知雙方；待辦 `RESOLVED`；不改 `total_amount` | AC-2.3、AC-2.4 |
+| O15 / O17 調解結案 | PRD-020 | 同交易：變更 `REJECTED` + 結束時間（另回衍生欄位 `endedReason=ADMIN_MEDIATED`，畫面顯示「平台調解結束」，PRD-020 BR-19）；`UNPAID` payment `VOID`；`SUBMITTED` 退款必填「已匯出 / 未匯出」（缺 → 400 `VALIDATION_FAILED`），已匯出自動建 `ADMIN_ADJUSTMENT`；`SUBMITTED` 補款 `VOID` 不登記金額並通知雙方；待辦 `RESOLVED`；不改 `total_amount` | AC-2.3、AC-2.4 |
 | ADMIN 讀取訂單 | PRD-020 | 限 `DISPUTED` 或曾有任何 ADMIN 待辦（不論狀態），回應含變更歷史、payments、憑證、收款帳號快照；其他 → 403 `FORBIDDEN` | AC-2.5 |
 
 ## 5. 狀態轉移
@@ -221,3 +221,4 @@
 | 2026-11-22 | 審查第 1 輪 #9：AC-1.3 的「補款 `UNPAID`」Given 移至 AC-1.4 | 審查第 1 輪 #9 |
 | 2026-11-22 | 審查第 1 輪 #10：新增 BR-16 引用 PRD-016 BR-28 判斷順序；AC-2.1 註明發起回 `ORDER_STATE_CONFLICT` 不回 `MODIFICATION_IN_PROGRESS` | 審查第 1 輪 #10；BASELINE §3.7（CQ-70） |
 | 2026-11-22 | 其他：T2 附帶「記錄結束時間」、AC-2.3 斷言；原 AC-2.5 / AC-2.6（O11、O13、O12）合併為 AC-2.6；AC 總數 16 不變（8 / 8）；子模組 2 改名；CQ-4、CQ-5 已決；狀態 Needs Clarification → In Review | 主流程一致性修正 3、7；使用者決定 2026-11-21 |
+| 2026-12-27 | §4.5「O15 / O17 調解結案」列補交叉引用 PRD-020 BR-19（`endedReason=ADMIN_MEDIATED`）；規則本身屬 PRD-020，本卡規格不變 | PRD-020 §9.2 回寫（使用者 2026-12-27 核准 PRD-020） |

@@ -84,3 +84,35 @@
 ## 待使用者回答
 
 無。
+
+# 審查：PRD-020（第 3 輪，2026-12-27）
+
+結論：可核准
+
+> 受審範圍：2026-12-27 修訂（未 commit）——§4.5 第 3 點、§4.6 第 3 點、BR-19、AC-3.6、§9 API / 畫面列、§9.2 新增 4 列、CQ-15~18、變更紀錄 2026-12-27 列；00-PRD-PLAN 第 88 行。其他 AC 不重審。
+> AC 數：8 / 8 / 6 = 22（子模組 3 由 5 增為 6，≤ 8）。阻擋 0、重要 0、建議 6；新增 CQ 0。
+> 對照：baseline §3.4 狀態圖（第 185–210 行）、可發起時機（第 215 行）、CQ-32（第 220 行）；`.e2e-runs/20261227-1753/acceptance.md`「另外發現」第 1 點；PRD-016 §4.6（第 96 行）、AC-1.5、AC-2.6、§9 testid（第 246 行）；PRD-023 AC-1.6；PRD-024 §4.5、T2、BR-6、AC-2.3、AC-2.4；PRD-009 BR-4；SD-ORDER E18 / E19 授權（第 366–367、1518–1519 行，已含 ADMIN）、§3.5 `AdminOrderAccessPolicy`（第 656 行，E18 / E19 已在 ADMIN 讀取範圍）、§9.1 `/orders/:orderId/modifications/:modificationId`、變更歷史、`/admin/orders/:orderId` 列（第 2235–2240 行）；SD-FRONTEND-SPEC 第 333 行；TS-016 MQ-18、TS-023 SA-11、TS-024 PF-04 / PF-08、TS-JOURNEY-04 J4-32 / J4-33。
+
+## 本輪檢查結果
+
+- **出處**：BR-19、§4.6 第 3 點對應 acceptance.md「另外發現」第 1 點（建議文案「平台調解結束」與 `endedReason=ADMIN_MEDIATED` 皆來自該條）＋使用者決定 2026-12-27；CQ-16、CQ-17 標已決並寫回 §4.6 第 3 點與 BR-19；CQ-15、CQ-18 屬實作層（testid、序列化），交 SD 合理，非自創需求。
+- **狀態機**：不新增狀態，`REJECTED` 維持（baseline §3.4）。衍生條件「`REJECTED` 且曾進入 `AWAITING_*`」與「經 O15 / O17 結束」等價：baseline 狀態圖中 `AWAITING_SUPPLEMENT` / `AWAITING_REFUND` → `REJECTED` 只有「ADMIN 調解」一條（第 204–205 行），`REQUESTED` / `QUOTED` → `REJECTED` 為 PRD-016 T4 / PRD-023 T4；且 `DISPUTED` 只能由 O13（無未結束變更）或 O14（變更已 `AWAITING_*`）進入，調解時未結束的變更必為 `AWAITING_*`。系統建立的 `AWAITING_REFUND`（第 190 行）被調解同樣落入條件，行為一致。
+- **AC-3.6 前提可造**：M0 = 飼主發起 `REQUESTED` → 保母拒絕（PRD-016 AC-2.6）→ `REJECTED`；之後依 PRD-016 AC-1.5（前一筆 `REJECTED` 且仍有 `PENDING` 行程 → 201）可再發起 M1 減少 V3 → 飼主同意 → `AWAITING_REFUND`（V3 同意時即 `CANCELLED`，baseline CQ-32）→ O14 → O15。正式站可用既有 API 串出，不需新增測試掛鉤。
+- **ADMIN 可見範圍**：調解後訂單 `COMPLETED` / `CANCELLED`，但曾有待辦（`RESOLVED`）→ 在 BR-4 唯讀範圍內；E18、E19 本來就允許 ADMIN 並走 `AdminOrderAccessPolicy`（SD-ORDER 第 656、1518–1519 行），CQ-16「E19 對 ADMIN token 回 `endedReason`」不需新增授權；E27 `modifications[]` 同 E18，含 M0 與 M1。ADMIN 頁變更歷史列沿用 `modification-history-item-{id}`（SD-ORDER 第 2240 行），現況為不可點的 `div`（`AdminOrderPage.tsx` 第 342–346 行），與「不新增 ADMIN 詳情頁」一致。
+- **跨卡**：PRD-024 T2 / BR-6 / AC-2.3 / AC-2.4 只斷言 `REJECTED` 與結束時間，不斷言畫面文字，無矛盾；PRD-009 BR-4 `REJECTED` 不推遲 `completion_basis_at`，衍生欄位不影響；PRD-016 AC-2.6、PRD-023 AC-1.6（一般 `REJECTED` 顯示「已拒絕」，TS-016 MQ-18、TS-023 SA-11 斷言 `modification-detail-status`=「已拒絕」）不受影響，AC-3.6 的 M0 對照組正好守住這兩條。
+- **SD-FRONTEND-SPEC 衝突**：第 333 行 `REJECTED` 已拒絕 → §9.2 已列回寫（衍生顯示、非新狀態碼），位置與行號正確。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §9.2 回寫表 | 變更歷史列（`modification-history-item-{id}`）與協商頁唯讀結果的擁有者是 PRD-016（§4.6 第 96 行「終態唯讀結果：狀態、結束時間、金額、原因」、§9 第 246 行 testid），本次改了它們的 `REJECTED` 呈現但 §9.2 沒列 PRD-016；PRD-024 §4.5 O15 / O17 列也未指向 BR-19。不矛盾，但讀 PRD-016 的人看不到例外 | §9.2 加一列：PRD-016 §4.6 / §9 補註「調解結束的 `REJECTED` 顯示依 PRD-020 BR-19」；PRD-024 §4.5 O15 / O17 列附帶引用 BR-19。TS-JOURNEY-04 第 49 行寫「文案變動時同步修訂本 TS」，可一併列為選擇性回寫（J4-32 / J4-33 可加斷 `endedReason`，非必要） |
+| 2 | 建議 | AC-3.6「不使用紅字拒絕樣式」 | 樣式本身不可觀察（沒有 testid / 屬性），斷言方式依賴 CQ-15 的 SD 決定；TS 撰寫時若 SD 尚未定，容易寫成截圖目測 | AC 改為「不使用 `REJECTED` 的拒絕樣式（斷言方式依 SD-ORDER §9.1，CQ-15）」，並在 CQ-15 註明 TS 前必須定案。現行前端 `StatusChip` 已帶 `status` 屬性，SD 可直接定為 `data-ended-reason` 或 `data-tone` |
+| 3 | 建議 | AC-3.6 末句 O17 | 「其被結束的變更同樣回 `endedReason=ADMIN_MEDIATED` 並顯示…」沒寫哪個端點、哪個畫面，TS 只能自行選 | 改為「E19（OWNER token）回 `endedReason=ADMIN_MEDIATED`；飼主 `modification-history-item-{M}` 顯示「平台調解結束」與說明」 |
+| 4 | 建議 | AC-3.6 Given | 「AC-2.1 的 O15 訂單，且…另有一筆 M0」等於改寫 AC-2.1 的前提；AC-2.1、AC-3.3、AC-3.5、AC-1.8 都引用「AC-2.1 的訂單」，TS 若共用同一 fixture，E18 / E27 變更筆數與 `order_logs` 計數會受影響 | 改為「與 AC-2.1 同條件的另一筆 O15 訂單，且在 M1 之前另有 M0…」 |
+| 5 | 建議 | §4.6 第 3 點第 3 小點；AC-3.6 | 只寫「ADMIN 只在訂單唯讀頁的變更歷史列看到」，沒寫 ADMIN 列是否可點。現況不可點，但沒有規格保護；若日後改用共用 `OrderSections`（`Link` 到協商頁），ADMIN 會被 `RequireRole` 彈回 `/admin/tasks` | §4.6 第 3 點補「ADMIN 的變更歷史列不連到協商頁」；AC-3.6 ADMIN 段補一句「`modification-history-item-{M1}` 不是連結（點擊不導頁）」 |
+| 6 | 建議 | 00-PRD-PLAN 第 88 行 | 歷程漏了 2026-12-26「Approved → In Review（AC-2.1 前提 O14、AC-2.2 金額、Email 狀態、size 50）→ 同日再核准」，直接從「2026-12-25 重新核准」跳到 2026-12-27 | 補「2026-12-26 依 TS-020 Q-2 / Q-3 / Q-9 修訂退回 In Review，同日重新核准」 |
+
+## 待使用者回答
+
+無（CQ-15、CQ-18 交 SD-ORDER，不需使用者決定）。

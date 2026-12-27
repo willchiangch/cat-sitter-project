@@ -540,3 +540,60 @@ describe('M38 錯誤顯示位置 testid（SD-ORDER §9.3、§9.4）', () => {
     expect(state.invalidate).toHaveBeenCalledWith(ORDER);
   });
 });
+
+describe('變更紀錄區調解結束的變更（PRD-020 AC-3.6、CQ-16）', () => {
+  const NOTE = '已取消的行程維持取消，款項以平台調解結果為準';
+  const mods = [
+    {
+      modificationId: 'm-med',
+      type: 'CHANGE',
+      status: 'REJECTED',
+      initiatedBy: 'OWNER' as const,
+      createdAt: '2026-12-02T02:00:00Z',
+      endedReason: 'ADMIN_MEDIATED' as const
+    },
+    {
+      modificationId: 'm-rej',
+      type: 'CHANGE',
+      status: 'REJECTED',
+      initiatedBy: 'OWNER' as const,
+      createdAt: '2026-12-01T02:00:00Z'
+    }
+  ];
+
+  it('REJECTED + ADMIN_MEDIATED →「平台調解結束」、neutral、data-ended-reason、說明', () => {
+    state.detail = detailOf({ status: 'COMPLETED', allowedActions: [], modifications: mods });
+    render();
+    const chip = q('modification-history-status-m-med')!;
+    expect(chip.textContent).toBe('平台調解結束');
+    expect(chip.getAttribute('data-status')).toBe('REJECTED');
+    expect(chip.getAttribute('data-tone')).toBe('neutral');
+    expect(chip.getAttribute('data-ended-reason')).toBe('ADMIN_MEDIATED');
+    expect(q('modification-history-mediated-note-m-med')?.textContent).toBe(NOTE);
+  });
+
+  it('一般 REJECTED →「已拒絕」、danger、無 data-ended-reason、無說明', () => {
+    state.detail = detailOf({ status: 'COMPLETED', allowedActions: [], modifications: mods });
+    render();
+    const chip = q('modification-history-status-m-rej')!;
+    expect(chip.textContent).toBe('已拒絕');
+    expect(chip.getAttribute('data-tone')).toBe('danger');
+    expect(chip.hasAttribute('data-ended-reason')).toBe(false);
+    expect(q('modification-history-mediated-note-m-rej')).toBeNull();
+  });
+
+  it('ADMIN 列不可點：非 a、無 role、無 href、列內 a[href] 為 0', () => {
+    state.detail = detailOf({ status: 'COMPLETED', allowedActions: [], modifications: mods });
+    render();
+    const rows = document.querySelectorAll<HTMLElement>(
+      '[data-testid^="modification-history-item-"]'
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.tagName).not.toBe('A');
+      expect(row.hasAttribute('role')).toBe(false);
+      expect(row.hasAttribute('href')).toBe(false);
+      expect(row.querySelectorAll('a[href]')).toHaveLength(0);
+    }
+  });
+});
