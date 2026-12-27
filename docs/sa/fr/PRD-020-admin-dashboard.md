@@ -88,7 +88,7 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 2. 所有 `SUBMITTED` 退款都已選擇、依據已填時才可按「完成調解」。按下後先跳出確認框 `admin-mediation-confirm-dialog`（CQ-13），顯示「依目前行程，送出後訂單將{結案 / 取消}」：畫面依 E27 行程即時計算，有任何 `DONE` / `CLOSED_BY_SYSTEM` 行程時顯示「結案」，否則顯示「取消」；有調解退款時另顯示「調解退款 $ {amount}」。按 `admin-mediation-confirm-dialog-btn-confirm` 才帶 `Idempotency-Key` 呼叫 E29；按 `admin-mediation-confirm-dialog-btn-cancel` 關閉確認框，不送出。前端不送「結成哪個狀態」，終態由系統依行程判斷（baseline CQ-57）；提示只是預估，以 E29 回應為準。
 3. 系統鎖訂單列、重驗後同一交易執行 baseline O15 / O17 與 PRD-024 BR-6、BR-14、BR-15：
    - 有 `IN_PROGRESS` 行程 → 409 `VISITS_NOT_FINISHED`，整筆不生效；
-   - 剩餘 `PENDING` 行程 `CANCELLED`；未結束變更（`AWAITING_SUPPLEMENT` / `AWAITING_REFUND`）→ `REJECTED` 並記錄結束時間；`UNPAID` payment → `VOID`；
+   - 剩餘 `PENDING` 行程 `CANCELLED`；未結束變更（`AWAITING_SUPPLEMENT` / `AWAITING_REFUND`）→ `REJECTED` 並記錄結束時間（狀態機不變；畫面依衍生欄位 `endedReason=ADMIN_MEDIATED` 呈現為「平台調解結束」，見 4.6 第 3 點、BR-19）；`UNPAID` payment → `VOID`；
    - `SUBMITTED` 退款：已匯出 → `VOID` 並自動建立等額 `ADMIN_ADJUSTMENT` 退款（`VERIFIED`）；未匯出 → 只 `VOID`；
    - `SUBMITTED` 補款 → `VOID`，不登記金額（PRD-024 BR-15）；
    - 有填調解退款金額 → 建立一筆 `ADMIN_ADJUSTMENT` 退款（`direction=REFUND`、`method=ADMIN_ADJUSTMENT`、`VERIFIED`），金額上限 = 已收淨額 − 本次自動補登的金額；超過 → 422 `INVALID_ADJUSTMENT_AMOUNT`（payload `maxAmount`），整筆不生效；
@@ -107,6 +107,11 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
    - 本次調解建立的每筆 `ADMIN_ADJUSTMENT` 退款金額（`$ 1,800` 格式；沒有則顯示「無調解退款」）；已匯出 `SUBMITTED` 退款的等額自動補登那一筆，金額後加註「（已匯出退款補登）」，例 `$ 500（已匯出退款補登）`，與 ADMIN 手動填寫的調解退款區分（使用者決定 2026-12-24，SD-ORDER Q-2）；
    - 調解依據全文。
 2. O15 的訂單其餘畫面沿用 PRD-009 §4.4 `COMPLETED` 列；O17 的訂單在取消結果處顯示「平台調解後取消」，並顯示同一個調解結果區塊（PRD-009 CQ-14）。
+3. 調解時被結束的變更（使用者決定 2026-12-27）：狀態仍為 `REJECTED`（baseline §3.4，不新增狀態），但減少的行程已在飼主同意時取消（baseline CQ-32），調解後維持取消，款項改由調解結果處理（`ADMIN_ADJUSTMENT`）。為避免顯示「已拒絕」與實際效果矛盾：
+   - 變更摘要（E18、E27 `modifications[]`）與變更詳情（E19）回應新增衍生欄位 `endedReason`：`status=REJECTED` 且該變更曾進入 `AWAITING_SUPPLEMENT` / `AWAITING_REFUND`（即經 O15 / O17 結束）時為 `ADMIN_MEDIATED`；其他情況不輸出或為 `null`。不新增資料表欄位，判斷方式交 SD-ORDER；
+   - `endedReason=ADMIN_MEDIATED` 時，變更歷史列（ADMIN 訂單唯讀頁、飼主訂單頁、保母訂單頁）與協商頁唯讀明細（飼主、保母）的狀態文字顯示「平台調解結束」，不使用「已拒絕」的紅字拒絕樣式，並附說明「已取消的行程維持取消，款項以平台調解結果為準」；說明文字一律同一句，不依變更內容（減少 / 新增）分流（CQ-17）；
+   - ADMIN 不新增變更詳情頁（協商頁仍只開放 OWNER / SITTER），ADMIN 只在訂單唯讀頁的變更歷史列看到上述狀態文字與說明，ADMIN 訂單唯讀頁的變更歷史列不連到協商頁（不可點、無連結）；E19 對 ADMIN token 同樣回 `endedReason`（CQ-16）；
+   - 一般 `REJECTED`（保母拒絕 PRD-016 T4、飼主拒絕 PRD-023 T4）沒有 `endedReason`，仍顯示「已拒絕」。
 
 ## 5. 狀態轉移
 
@@ -145,6 +150,7 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | BR-16 | E16、E29 必帶 `Idempotency-Key`，行為依 baseline §3.6；同 key 同內容重送回放第一次結果，不重複建立 `ADMIN_ADJUSTMENT` | baseline §3.6、CQ-51；SD-ORDER §5（E16、E29 標註冪等） |
 | BR-17 | 時間儲存 UTC，畫面一律 Asia/Taipei `YYYY-MM-DD HH:mm`；金額顯示依 SD-FRONTEND-SPEC §6.4.1（`$ 1,800`） | SD-ORDER §9.2；使用者決定 2026-11-22 |
 | BR-18 | 不在本卡、也不另建的功能：ADMIN 警告、ADMIN 註銷他人帳號與剩餘訂閱天數退款工單（CQ-3）；停權凍結訂閱倒數 / 復權延長（CQ-2，維持 PRD-017 現行：停權不動訂閱）；折扣碼 / 序號（CQ-8，推廣與補償由 PRD-012 人工展期）；ADMIN 撤銷認證（PRD-017 BR-9）；ADMIN 強制隱藏（PRD-018 X-2）；全域「System Audit Log」實體（各操作依所屬模組稽核，baseline §3.6、PRD-017、PRD-018 BR-16） | 使用者決定 2026-12-24（CQ-2、CQ-3、CQ-8）；PRD-017 BR-9、X-3；PRD-018 X-2 |
+| BR-19 | O15 / O17 結束的變更狀態仍為 `REJECTED`；E18、E19、E27 `modifications[]` 另回衍生欄位 `endedReason=ADMIN_MEDIATED`（條件：`REJECTED` 且曾進入 `AWAITING_SUPPLEMENT` / `AWAITING_REFUND`），其他變更不輸出或為 `null`，不加資料表欄位；畫面在 `endedReason=ADMIN_MEDIATED` 時狀態文字顯示「平台調解結束」（非紅字拒絕樣式）並附說明「已取消的行程維持取消，款項以平台調解結果為準」（一律同一句，不依變更內容分流）；顯示位置為三方訂單頁的變更歷史列與飼主 / 保母的協商頁唯讀明細，不新增 ADMIN 變更詳情頁；一般 `REJECTED` 仍顯示「已拒絕」 | 使用者決定 2026-12-27（CQ-16、CQ-17；TS-020 驗收 `.e2e-runs/20261227-1753/acceptance.md`「另外發現」第 1 點）；baseline §3.4、CQ-32 |
 
 ## 7. 例外處理
 
@@ -205,14 +211,15 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 - [ ] **AC-3.3 (飼主 / 保母看到調解結果)**：Given AC-2.1 調解於 2026-12-05T06:30:00Z 完成，When 飼主開啟 `/owner/orders/:orderId`、保母開啟 `/sitter/orders/:orderId`，Then 分別顯示 `owner-order-detail-mediation-result` 與 `sitter-order-detail-mediation-result`，內含結果「已結案」、調解時間「2026-12-05 14:30」、調解退款「$ 500」、依據「雙方同意退還第二天費用」；其餘依 PRD-009 §4.4 `COMPLETED` 列，不顯示任何操作按鈕。Given 經 O11 / O12 結案的訂單，Then 不存在調解結果區塊。對應：§4.6、BR-15
 - [ ] **AC-3.4 (O17 取消結果與 ADMIN 頁)**：Given AC-2.2 未登記調解退款的 O17 訂單，When 飼主與保母開啟訂單頁，Then 取消結果顯示「平台調解後取消」，調解結果區塊顯示結果「已取消」、「無調解退款」與依據全文；When ADMIN 開啟 `/admin/orders/:orderId`，Then 顯示 `admin-order-mediation-result`（內容相同），無調解與作廢入口。對應：§4.6、BR-15
 - [ ] **AC-3.5 (通知寫入失敗整筆回滾)**：Given 注入「寫入 `ORDER_MEDIATED` 通知後交易失敗」，When ADMIN 送出 AC-2.1 的調解，Then 500 `INTERNAL_ERROR`；訂單仍 `DISPUTED`、V2 仍 `PENDING`、無 `ADMIN_ADJUSTMENT`、待辦仍 OPEN、`order_logs` 與通知皆 0 筆新增。對應：BR-11、EX-19
+- [ ] **AC-3.6 (調解結束的變更不顯示「已拒絕」)**：Given 與 AC-2.1 同條件的另一筆 `DISPUTED` 訂單（不沿用 AC-2.1 的訂單），且該訂單在減少 V3 的變更 M1 之前另有一筆變更 M0：飼主發起、保母以原因「當週無法服務」拒絕（PRD-016 AC-2.6，`REJECTED`，從未進入 `AWAITING_*`）；When ADMIN 依 AC-2.1 的步驟調解成功（`COMPLETED`；M1 `AWAITING_REFUND` → `REJECTED`，V3 仍 `CANCELLED`），Then E19（以 OWNER、SITTER、ADMIN token 分別呼叫）、E18 與 E27 `modifications[]` 的 M1 皆為 `status=REJECTED`、`endedReason=ADMIN_MEDIATED`；When ADMIN 開啟 `/admin/orders/:orderId`、飼主開啟 `/owner/orders/:orderId`、保母開啟 `/sitter/orders/:orderId`，Then 三方變更歷史 `modification-history-item-{M1}` 的狀態文字皆為「平台調解結束」、不為「已拒絕」，並顯示說明「已取消的行程維持取消，款項以平台調解結果為準」；「非紅字拒絕樣式」的斷言方式依 SD-ORDER §9.1（CQ-15），寫 TS 前須定案；ADMIN 頁的 `modification-history-item-{M1}` 與 `modification-history-item-{M0}` 皆不可點、不含連到協商頁的連結；When 飼主與保母點 `modification-history-item-{M1}` 進入協商頁唯讀明細，Then 狀態文字「平台調解結束」並顯示同一說明，無任何動作按鈕。對照組：同一訂單的 M0 在 E18、E19、E27 皆 `status=REJECTED` 且 `endedReason` 不為 `ADMIN_MEDIATED`（不輸出或 `null`）；三方 `modification-history-item-{M0}` 與飼主 / 保母的協商頁唯讀明細皆顯示「已拒絕」，不顯示上述說明。Given AC-2.2 的 O17 訂單（減少 V3、V4 的變更 M2 經調解 `AWAITING_REFUND` → `REJECTED`），When 以 OWNER token 呼叫 E19 取 M2、飼主開啟 `/owner/orders/:orderId`，Then E19 回 `status=REJECTED`、`endedReason=ADMIN_MEDIATED`，飼主 `modification-history-item-{M2}` 顯示「平台調解結束」與說明「已取消的行程維持取消，款項以平台調解結果為準」。對應：T4、§4.6 第 3 點、BR-19
 
 ## 9. 影響範圍
 
 | 面向 | 內容 |
 |------|------|
 | 資料 | 不新增實體。讀寫既有 SD-ORDER 擁有的 `orders`、`payments`（`ADMIN_ADJUSTMENT`）、`modification_requests`、`admin_tasks`、`order_logs`；調解依據寫入 `order_logs` payload 與 `ADMIN_ADJUSTMENT` 依據欄位。ADMIN 帳號沿用 PRD-000 主流程 G。不新建全域稽核實體 |
-| API | 全部由 SD-ORDER 提供：E16（O16）、E27（ADMIN 訂單詳情）、E28（待辦清單）、E29（調解）；E10 / E12 / E13（付款、submission、憑證網址，可讀範圍 ADMIN）；E2（飼主 / 保母訂單詳情需回傳調解結果，見 §9.2 回寫）|
-| 畫面 | ADMIN：導覽（`admin-nav-tasks`、`admin-nav-kyc`、`admin-nav-forbidden-keywords`、`admin-nav-subscription`、`admin-nav-sitters`）；`/admin/tasks`（ADMIN 登入後的預設頁；`admin-tasks-tab-open`、`admin-tasks-tab-resolved`、`admin-task-item-{taskId}`、`admin-tasks-empty`）；`/admin/orders/:orderId`（`admin-order-detail`；行程唯讀列 `admin-order-visit-{visitId}`（日期、方案、狀態），日誌已送出時顯示 `admin-order-visit-{visitId}-care-log-link`「查看照護日誌」→ `/orders/:orderId/visits/:visitId/care-log`；待辦列 `admin-order-task-{taskId}`（類型、狀態、處理結果、建立時間）；稽核紀錄容器 `admin-order-logs`、每列 `admin-order-log-{index}`（時間正序、0 起）（SD-ORDER §9.1，使用者決定 2026-12-24 Q-3）；`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm`、`admin-mediation-refund-{paymentId}-exported`、`admin-mediation-refund-{paymentId}-not-exported`、`admin-mediation-input-amount`、`admin-mediation-input-basis`、`admin-mediation-btn-submit`、`admin-mediation-confirm-dialog`、`admin-mediation-confirm-dialog-btn-confirm`、`admin-mediation-confirm-dialog-btn-cancel`、`admin-order-mediation-result`）。飼主 / 保母：`/owner/orders/:orderId`（`owner-order-detail-mediation-result`）、`/sitter/orders/:orderId`（`sitter-order-detail-mediation-result`）。現況差異：調解依據目前只在勾選「手動調整金額」時出現，改為一律必填 |
+| API | 全部由 SD-ORDER 提供：E16（O16）、E27（ADMIN 訂單詳情）、E28（待辦清單）、E29（調解）；E10 / E12 / E13（付款、submission、憑證網址，可讀範圍 ADMIN）；E2（飼主 / 保母訂單詳情需回傳調解結果，見 §9.2 回寫）；E18、E19、E27 `modifications[]` 新增衍生欄位 `endedReason`（BR-19，見 §9.2 回寫）|
+| 畫面 | ADMIN：導覽（`admin-nav-tasks`、`admin-nav-kyc`、`admin-nav-forbidden-keywords`、`admin-nav-subscription`、`admin-nav-sitters`）；`/admin/tasks`（ADMIN 登入後的預設頁；`admin-tasks-tab-open`、`admin-tasks-tab-resolved`、`admin-task-item-{taskId}`、`admin-tasks-empty`）；`/admin/orders/:orderId`（`admin-order-detail`；行程唯讀列 `admin-order-visit-{visitId}`（日期、方案、狀態），日誌已送出時顯示 `admin-order-visit-{visitId}-care-log-link`「查看照護日誌」→ `/orders/:orderId/visits/:visitId/care-log`；待辦列 `admin-order-task-{taskId}`（類型、狀態、處理結果、建立時間）；稽核紀錄容器 `admin-order-logs`、每列 `admin-order-log-{index}`（時間正序、0 起）（SD-ORDER §9.1，使用者決定 2026-12-24 Q-3）；`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm`、`admin-mediation-refund-{paymentId}-exported`、`admin-mediation-refund-{paymentId}-not-exported`、`admin-mediation-input-amount`、`admin-mediation-input-basis`、`admin-mediation-btn-submit`、`admin-mediation-confirm-dialog`、`admin-mediation-confirm-dialog-btn-confirm`、`admin-mediation-confirm-dialog-btn-cancel`、`admin-order-mediation-result`）。飼主 / 保母：`/owner/orders/:orderId`（`owner-order-detail-mediation-result`）、`/sitter/orders/:orderId`（`sitter-order-detail-mediation-result`）。三方變更歷史列 `modification-history-item-{modificationId}`（PRD-016）與飼主 / 保母協商頁唯讀明細：`endedReason=ADMIN_MEDIATED` 時狀態文字「平台調解結束」與說明文字（BR-19；說明文字與協商頁狀態文字的 testid 待 SD-ORDER 定義，CQ-15）。現況差異：調解依據目前只在勾選「手動調整金額」時出現，改為一律必填；調解結束的變更目前三方皆顯示紅字「已拒絕」，改依 BR-19 |
 | 通知 | O15 / O17 → 飼主、保母：`ORDER_MEDIATED`（站內 + Email，`ORDER_AFFAIR` 可關閉）；O15 / O17 作廢 `SUBMITTED` 補款 → 雙方「此筆補款由雙方自行處理」（不可關閉，PRD-014 N-28）；O16 → 雙方（不可關閉，PRD-014 N-14）。ADMIN 不收通知 |
 | 排程 | 無 |
 
@@ -237,6 +244,13 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | PRD-018（In Review，2026-12-24 已回寫） | §9.1 X-2 | 同上（入口已改為引用 BR-15、不做強制隱藏） | — |
 | PRD-009、TS-009、TS-024、TS-JOURNEY-04 | 「依賴未重寫的 PRD-020」標記 | 本卡核准後解除，調解結果區塊 testid 依 §9 | PRD-024 §4.5 |
 | TS-020 | 全文 | 依本卡 AC 重寫 | — |
+| SD-ORDER（Approved） | §6.3 E18、E19、E27 `modifications[]`；§1 AC 對應實作表 | Response 新增 `endedReason`（`ADMIN_MEDIATED` 或不輸出 / `null`），寫明判斷方式（不加資料表欄位）；AC 對應表加 PRD-020 AC-3.6 | BR-19（使用者決定 2026-12-27） |
+| SD-ORDER（Approved） | §9.1 `/orders/:orderId/modifications/:modificationId`、變更歷史、`/admin/orders/:orderId` 列 | 狀態文字「平台調解結束」、非紅字樣式、說明文字；定義協商頁狀態文字與說明文字 testid（CQ-15） | BR-19 |
+| SD-FRONTEND-SPEC | §狀態文字對照表「變更 `modification_requests.status`」列（第 333 行） | 補註：`REJECTED` 且 `endedReason=ADMIN_MEDIATED` 顯示「平台調解結束」（衍生顯示，不是新狀態碼），其餘 `REJECTED` 仍「已拒絕」 | BR-19 |
+| TS-020 | §2.6 | 新增 AC-3.6 步驟（含 M0 對照組） | AC-3.6 |
+| PRD-016 | §4.6 終態唯讀結果列、變更歷史列表說明 | 補註「調解結束的 `REJECTED`（`endedReason=ADMIN_MEDIATED`）依 PRD-020 BR-19 顯示『平台調解結束』與說明，不顯示『已拒絕』」 | BR-19（審查第 3 輪建議 1） |
+| PRD-024 | §4.5「O15 / O17 調解結案」列 | 「本卡要求的行為」補引用 PRD-020 BR-19（變更 `REJECTED` 另回 `endedReason=ADMIN_MEDIATED`，畫面顯示「平台調解結束」） | BR-19（審查第 3 輪建議 1） |
+| TS-JOURNEY-04（選擇性） | 第 49 行「已拒絕」說明 | 補註調解結束的變更依 PRD-020 BR-19 顯示「平台調解結束」，一般拒絕仍「已拒絕」 | BR-19（審查第 3 輪建議 1） |
 
 ## 10. 待釐清事項
 
@@ -256,6 +270,10 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | CQ-12 | 待辦清單是否提供「已處理」分頁，讓 ADMIN 找到待辦已 `RESOLVED` 的訂單（baseline CQ-84 允許唯讀，但目前沒有入口）？ | 提供 `admin-tasks-tab-open`「待處理」/`admin-tasks-tab-resolved`「已處理」兩個分頁，皆依建立時間由舊到新（E28 `status` 參數已支援，不改 API） | 已決（使用者決定 2026-12-24）：採建議 → §4.2、BR-3、AC-1.3 |
 | CQ-13 | 調解送出前是否提示預期結果並二次確認？終態由系統判斷，ADMIN 在畫面上看不到會結案還是取消 | 顯示「依目前行程，送出後訂單將{結案 / 取消}」（依 E27 行程即時計算，以後端結果為準）並要求確認對話框 `admin-mediation-confirm-dialog` | 已決（使用者決定 2026-12-24）：採建議 → §4.5、BR-7、AC-2.1、AC-2.2 |
 | CQ-14 | ADMIN 登入後的預設頁 | `/admin/tasks` | 已決（使用者決定 2026-12-24）：採建議 → §4.1、BR-3、AC-1.1 |
+| CQ-15 | 「平台調解結束」的說明文字與協商頁狀態文字 testid、「非紅字樣式」的可觀察方式，SD-ORDER §9.1 尚未定義（前端現有 `modification-detail-status` 未列在 SD） | 交 SD-ORDER 定義：協商頁狀態文字沿用 `modification-detail-status` 並列入 §9.1；說明文字列 `modification-history-item-{modificationId}-mediated-note`、協商頁 `modification-detail-mediated-note`；樣式以 `data-ended-reason="ADMIN_MEDIATED"` 屬性斷言，不斷言顏色 | 待 SD 決定（AC-3.6 先以畫面業務名稱描述） |
+| CQ-16 | ADMIN 有沒有變更詳情頁？現行 `/orders/:orderId/modifications/:modificationId` 只開放 OWNER / SITTER（SD-ORDER §9.1、前端路由），ADMIN 只有訂單唯讀頁的變更歷史列；使用者決定寫「三方變更紀錄列與變更詳情頁」 | 不新增 ADMIN 詳情頁：ADMIN 只驗變更歷史列與 E19（ADMIN token）回 `endedReason`；飼主 / 保母驗列與協商頁唯讀明細（AC-3.6 依此撰寫） | 已決（使用者決定 2026-12-27）：採建議 → §4.6 第 3 點、BR-19、AC-3.6 |
+| CQ-17 | 純新增（只有新增、沒有減少行程）的 `AWAITING_SUPPLEMENT` 變更被調解結束時，沒有「已取消的行程」，說明文字「已取消的行程維持取消」語意不精確 | 一律顯示同一句說明，不依變更內容分流（文案單純、前端不需判斷變更內容） | 已決（使用者決定 2026-12-27）：採建議 → §4.6 第 3 點、BR-19 |
+| CQ-18 | 非調解結束的變更，`endedReason` 是不輸出還是輸出 `null`？ | 交 SD-ORDER 依全域 JSON 序列化慣例決定；AC-3.6 以「不為 `ADMIN_MEDIATED`（不輸出或 `null`）」斷言，兩者皆通過 | 待 SD 決定 |
 
 ## 11. 變更紀錄
 
@@ -272,3 +290,5 @@ MVP 不做自動化的付款核對、退刷與爭議裁決，訂單卡住時由�
 | 2026-12-25 | 狀態 In Review → Approved | 使用者 2026-12-25「核准 PRD-010、PRD-014、PRD-018、PRD-020、SD-ORDER、SD-NOTIFY、SD-SUPPLY、SD-TRUST」 |
 | 2026-12-26 | 狀態 Approved → In Review（AC 前提與斷言變更）：Q-2 AC-2.1 前提由「O13 進入、V2 `PENDING`」改為「O14 進入」（O13 須所有有效行程已結束，PRD-009 E26，原前提不可達），補斷言變更 `REJECTED`、退款 payment `VOID`，`total_amount` 改為「與調解前相同」，待辦改 `MODIFICATION_PAYMENT_DISPUTE`；另補 O13 入口情境（行程全 `DONE`、`SERVICE_DISPUTE` 待辦關閉、調解退款 300、已收淨額 700）；AC-2.8 註明 O14 進入；AC-3.3、AC-3.5、AC-1.8 沿用 AC-2.1 自動對齊。Q-3 AC-2.2 金額改為 4 天 × 500 = 2000、減少 V3、V4 退款 1000，斷言不變。Q-9 AC-3.1、AC-3.2 Email 狀態改以「應寄（`PENDING`，測試網域 C11 後 `SUPPRESSED_TEST`）vs 偏好關閉（`SKIPPED_PREFERENCE`）」區分。AC-1.3 / EX-17 / §4.2 `size` 上限對齊 SD-ORDER（50；`size=51` → 400 `field=size`、`max=50`，`size=50` 200）。AC 數不變（8 / 8 / 5） | TS-020 §5 Q-2、Q-3、Q-9 與 AC-1.3 size 差異；使用者決定 2026-12-26（照建議回寫） |
 | 2026-12-26 | 狀態 In Review → Approved | 使用者 2026-12-26「核准 PRD-020、SD-ORDER、TS-020」 |
+| 2026-12-27 | 狀態 Approved → In Review（新增 API 欄位、畫面文案與 AC）：O15 / O17 結束的變更狀態仍 `REJECTED`（狀態機、baseline 不變），E18、E19、E27 `modifications[]` 新增衍生欄位 `endedReason=ADMIN_MEDIATED`（`REJECTED` 且曾進入 `AWAITING_*`；不加資料表欄位，判斷交 SD）；三方變更歷史列與飼主 / 保母協商頁唯讀明細顯示「平台調解結束」（非紅字拒絕樣式）並附說明「已取消的行程維持取消，款項以平台調解結果為準」，一般 `REJECTED` 仍「已拒絕」。改 §4.5 第 3 點、§4.6 新增第 3 點、新增 BR-19、新增 AC-3.6（子模組 3 由 5 條增為 6 條，AC 8 / 8 / 6）、§9 API / 畫面列、§9.2 新增 SD-ORDER ×2、SD-FRONTEND-SPEC、TS-020 回寫列、新增 CQ-15~18。同日 CQ-16（不新增 ADMIN 變更詳情頁，ADMIN 只驗變更歷史列與 E19）、CQ-17（說明文字一律同一句，不依變更內容分流）依建議定案，寫回 §4.6 第 3 點與 BR-19；CQ-15、CQ-18 留給 SD；狀態維持 In Review。再依審查第 3 輪建議 1–6 修訂：§9.2 補 PRD-016 §4.6、PRD-024 §4.5、TS-JOURNEY-04（選擇性）回寫列；AC-3.6「非紅字樣式」改為斷言方式依 SD-ORDER §9.1（CQ-15）、寫 TS 前定案；AC-3.6 O17 句明寫 E19（OWNER token）與飼主變更歷史列斷言；AC-3.6 Given 改為「與 AC-2.1 同條件的另一筆訂單」，不動 AC-2.1 共用 fixture；§4.6 第 3 點補「ADMIN 訂單唯讀頁的變更歷史列不連到協商頁」，AC-3.6 加 ADMIN 的 M1 / M0 列不可點斷言；00-PRD-PLAN 第 88 行補 2026-12-26 歷程。AC 數不變（8 / 8 / 6），狀態維持 In Review | 使用者決定 2026-12-27（含 CQ-16、CQ-17）；TS-020 e2e 驗收 `.e2e-runs/20261227-1753/acceptance.md`「另外發現」第 1 點；審查第 3 輪建議 1–6（`docs/reviews/PRD-020-admin-dashboard.review.md`） |
+| 2026-12-27 | 狀態 In Review → Approved | 使用者 2026-12-27「核准 PRD-020」 |
