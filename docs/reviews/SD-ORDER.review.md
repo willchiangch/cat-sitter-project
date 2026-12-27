@@ -185,3 +185,60 @@
 | R4-1 | 重要 | SD-ORDER.md:2353 `OrderDetailMediationIntegrationTest` | 同一格前半寫「`mediatedAt` = log `created_at`」，後半寫「`mediatedAt` 等於 `completed_at` / `cancelled_at`（不是 log `created_at`）」，互相矛盾，實作者可能照前半寫出錯誤斷言 | 刪掉前半的「`mediatedAt` = log `created_at`、」 |
 | R4-2 | 建議 | SD-ORDER.md:1577 | 括號「E29 交易內同一個 `now`，`AdminOrderService` 取一次 `Clock`」只對 O15 成立。O17 的 `cancelled_at` 是 `OrderCancellationApplier.java:40` 另外呼叫一次 `clock.now()` 寫入的，與 `AdminOrderService` 的 `now` 也相差數毫秒。改取 `cancelled_at` 的結論仍正確（它就是終態時間），只是理由寫錯 | 括號改為「O15 = `AdminOrderService` 的 `now`；O17 = `OrderCancellationApplier` 寫入的 `cancelled_at`；兩者都是訂單終態時間」 |
 | R4-3 | 建議 | SD-ORDER.md:2545–2547 CQ-55~57；:320、:377、:517、:656、:1319、:2048 | 本 SD 自己的 CQ 編號和 baseline CQ 編號重疊。內文 6 處未加前綴的 CQ-55 / 56 / 57 指的是 baseline（`admin_tasks`、O9 與殭屍清理、爭議期間行程），本輪新增的 §12 CQ-55 / 56 / 57 是另外三件事（補登標示、ADMIN 行程區塊、`/admin/sitters` 轉址）。例如第 517 行「（baseline O15 / O17、CQ-57）」現在會被讀成 `/admin/sitters` 轉址。CQ-53 / 54 也有同樣情況（第 292、1420 行） | 不重新編號（SD-TRUST、FRONTEND-SPEC 已用「SD-ORDER CQ-57」引用）；把內文指 baseline 的引用加上前綴「baseline CQ-5x」 |
+
+---
+
+## 第 5 輪（2026-12-27，M39 調解結束變更 `endedReason`）
+
+> 範圍：`git diff -- docs/sd`（未 commit，branch `docs/prd-020-mediation-ended-reason`）：SD-ORDER 表頭、§1.10 AC-3.6、§2.3.4 E19、§3.3「`endedReason` 推導」、§6.3 E18 / E19 / E27、§8.4.2 M39、§9.1 / §9.2 / §9.3、§10.3、§11.4、§12 CQ-58、§13；SD-FRONTEND-SPEC §6.4 與變更紀錄；00-SD-PLAN 第 9 行。
+> 上游：PRD-020 Approved（第 5 行），§4.6 第 3 點、BR-19（第 153 行）、AC-3.6（第 214 行）、§9.2（第 247–249 行）、CQ-15~18。
+> 唯讀查證：`ModificationService.java:210-248`（E21，前態只允許 REQUESTED / QUOTED）、`:315`（E23 唯一 `setAgreedAt`，在 `inLockedTx` 的 `TransactionTemplate` 內，RuntimeException 整筆回滾，`OrderCommandSupport.java:74-76`）；`OrderCronItemProcessor.java:198`（C6 略過 DISPUTED）、`:233`（T9 SYSTEM 列 `.agreedAt(now)`）、`:164`（C5 略過 DISPUTED）；`AdminOrderService.java:255`（E29 只對 DISPUTED）、`:277-281`；`OrderCompletionService.java:73-76`（O14 要求 AWAITING_*）、`:146-153`（O13 要求無未結束變更）；`ModificationEvaluator.java:95-99`（DISPUTED 時 E17 / E20 409）；`V20261122_01__order_rebuild.sql:15-17`（TRUNCATE `modification_requests`）、`:158-159`（`ux_modreq_open_per_order` 涵蓋四個未結束狀態）；全 repo `ModificationRequest.builder()` 只有 E17 / T9 兩處、無 JDBC / provision 直寫；`ModificationQueryService.java:54-58、75`（DTO 唯一組裝點，E27 經 `AdminOrderService.java:148` 共用）；`OrderModificationController.java:63、70`（E18 / E19 已開放 ADMIN）；`application.yml:28`（non-null）；前端 `StatusChip.tsx`、`OrderSections.tsx:160-190`、`AdminOrderPage.tsx:340-365`、`ModificationDetailPage.tsx:241-246`；E2E `order-modification-initiate.spec.ts:1539-1544`、`journeys/order-modification-negotiation.spec.ts:1630-1634`。
+
+### 結論
+
+**需修正**：1 項阻擋、2 項重要、4 項建議。推導式本身成立，未找到反例；契約、序列化、ADMIN 存取、部署順序皆可行。AC：PRD-020 22 / 22（新增 AC-3.6 有對應列），SD 合計 178 / 178（§1.1–§1.8 156 列 + §1.10 22 列）。
+
+### 重點 1：推導式等價性驗證
+
+`REJECTED ∧ agreed_at ≠ null ⇔ 經 E29 從 AWAITING_* 結束`，逐條核對成立：
+
+| 反例候選 | 結果 |
+|---------|------|
+| E23 寫了 `agreed_at` 後交易失敗，留下 `QUOTED` + `agreed_at` | 不成立：`setAgreedAt` 在 `TransactionTemplate.execute` 內，`VisitNotPendingException` / `PayoutAccountMissingException` / flush 失敗皆 RuntimeException → 整筆回滾 |
+| E23 與 E21 / E29 併發 | 不成立：三者皆 `inLockedTx` 訂單鎖、鎖後重驗狀態 |
+| DISPUTED 訂單殘留 REQUESTED / QUOTED 被 E29 改 REJECTED | 不成立：O14 只從 AWAITING_* 進入，O13 要求無未結束變更，DISPUTED 時 E17 / E20 409，C5 / C6 略過 DISPUTED，`ux_modreq_open_per_order` 至多一筆 |
+| SYSTEM 列（T9）不經 E23 | 建立即寫 `agreed_at`，經 E29 結束為 ADMIN_MEDIATED，符合 PRD「曾進入 AWAITING_*」 |
+| SETTLED（QUOTED → SETTLED 直接，有 `agreed_at`、未進 AWAITING） | 非 REJECTED，不輸出，正確 |
+| 舊資料 / 測試直寫 | `V20261122_01` 已 TRUNCATE `modification_requests`；main 程式與 provision 無直寫；測試只有 `OrderCronIntegrationTest:386` 直插 REQUESTED（無 `agreed_at`），不影響 |
+
+殘餘風險只在「日後新增轉移」，SD 已寫不變式與對照測試把關，可接受（另見 R5-6）。
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R5-B1 | 阻擋 | SD-ORDER §9.3 新增「變更歷史單筆狀態」「變更歷史調解結束說明」兩列；M39「歷史列 chip 加 `modification-history-item-{modificationId}-status`」；CQ-58 | 子元素 testid 以父列 testid 為前綴。現有兩支已綠的 E2E 以前綴選擇器數列並比對 id：`order-modification-initiate.spec.ts:1539`（MW-16 `[data-testid^="modification-history-item-"]` `toHaveCount(5)` + id 陣列 `toEqual`）、`journeys/order-modification-negotiation.spec.ts:1630`（J4-20 `toHaveCount(2)` + testid 陣列 `toEqual`）。`-status` 每列都渲染，M39 上線後兩支計數變 10 / 4、id 陣列多出 `{id}-status`，CI 必紅；M39 寫「純擴張，無相容問題」且未列 E2E 修改 | 擇一並寫進 §9.3 / M39：(a) 改名不共用前綴，例 `modification-history-status-{modificationId}`、`modification-history-mediated-note-{modificationId}`（PRD-020 CQ-15 只是建議名、交 SD 決定，PRD AC-3.6 本文只用 `modification-history-item-{M1}`，改名不需回寫 PRD AC）；(b) 保留名稱，M39 明列修改上述兩支 spec 的選擇器（如 `:not([data-testid$="-status"]):not([data-testid$="-mediated-note"])`），並在 §9.3 註明「列選擇器不可用前綴」。建議 (a)，一次根除 |
+| R5-1 | 重要 | SD-ORDER §1.10 AC-3.6 列、§3.3 不變式、§10.3 `ModificationQueryIntegrationTest` 列、M39 測試 | `ModificationQueryIntegrationTest` 不存在（`backend/src/test` 無此類別；PRD-016 AC-3.5 實際在 `ModificationIntegrationTest.java:310`，§1.4 第 132 行是既有漂移）。M39 寫「新增案例」，實作者會找不到類別；AC-3.6 fixture（AC-2.1 同條件 DISPUTED + E29）在 `AdminMediationTestBase`，`ModificationIntegrationTest` 繼承的是 `OrderIntegrationTestBase`，拿不到 | 改指定 `OrderDetailMediationIntegrationTest`（已 extends `AdminMediationTestBase`、測 E2 調解顯示）或寫明「新建 `ModificationQueryIntegrationTest extends AdminMediationTestBase`」；順手把 §1.4 第 132 行 PRD-016 AC-3.5 改回 `ModificationIntegrationTest`。`@DisplayName` 以 `PRD-020 AC-3.6` 開頭 |
+| R5-2 | 重要 | SD-ORDER §3.3「舊資料」一點 | 「`agreed_at` 由 `V20261122_01` 新增，重建前的舊列為 null」與事實不符：同一遷移第 15–17 行已 TRUNCATE `modification_requests`，不存在重建前的列。現寫法會讓實作者以為要處理舊列相容 | 改為「`V20261122_01` 已清空 `modification_requests`（baseline CQ-36），現存每一列皆由重建後程式寫入，無舊資料例外」 |
+| R5-3 | 建議 | SD-ORDER 第 225 行（§1.9 註「不計入本 SD 的 177 條」）、第 2462 行（§11 檢查表「177 條」） | AC 總數已改 178，兩處未同步 | 改 178 |
+| R5-4 | 建議 | §10.3 前端元件測試 `AdminOrderPage.test.tsx` | 只斷言「列內無 `a[href]`」，§9.2 的 E2E 斷言另有「列本身不是 `a`」與無 `role=link/button`。元件測試漏掉列本身，ADMIN 若誤改用 `Link` 包整列，列內仍可能 0 個 `a[href]`（`Link` 本身就是列） | 元件測試補「列元素 `tagName !== 'A'`、無 `role`」 |
+| R5-5 | 建議 | M39 前端 `StatusChip` 新增選填 `endedReason` | 通用 UI 元件（KYC、付款、行程皆用）多一個變更領域專屬 prop。不影響正確性 | 可改為通用 `dataAttrs?: Record<string,string>` 或 `derived?: string` 輸出 `data-ended-reason`；若維持現設計，至少在 SD-FRONTEND-SPEC §6.4 註明此 prop 只供變更使用。另 `data-tone` 一律輸出：已確認全 repo 無 snapshot 測試、無既有 `data-tone` 選擇器，安全 |
+| R5-6 | 建議 | §3.3 不變式；M39 | 不變式靠紀律：`ModificationRequest` 是類別層級 `@Setter`，`setAgreedAt` / `setStatus` 任何 Service 都能呼叫 | 選配：`architecture/` 加 ArchUnit 規則「`setAgreedAt` 只能由 `ModificationService` 呼叫」，或 M39 註明不做的理由。另 M39 未提 `docs/api/openapi.json` 快照（`ModificationSummary` 目前 8 欄）需重新匯出，建議列入 |
+
+### 其他檢查（無問題）
+
+- **E18 / E19 / E27 契約**：三者共用 `ModificationQueryService.summaries` / `detail` 兩個組裝點，加欄位影響面只有兩個 `new` 呼叫；E27 `modifications` 沿用 `summaries`，不會漏。`endedReason=ADMIN_MEDIATED` 時 `allowedActions=[]`：E29 後訂單為 COMPLETED / CANCELLED，`allowed()` 第 106–108 行直接回空，成立。
+- **CQ-18 序列化**：`application.yml:28` 全域 non-null，E18 / E19 為 GET、無冪等回放，「M0 JSON 不含 `endedReason` 鍵」可測。
+- **CQ-16 ADMIN 存取**：E18 / E19 `@PreAuthorize` 已含 ADMIN，範圍經 `readerRole`（BR-4）；E29 後訂單仍有 RESOLVED 待辦，ADMIN 可讀，不需改權限。前端路由維持 OWNER / SITTER。
+- **部署**：純擴張成立（舊前端忽略欄位；新前端缺欄位 → 「已拒絕」= 現況）。前提是 R5-B1 處理，否則新前端上線即打紅現有 E2E。
+- **CQ-58 `data-tone`**：比 PRD 建議多斷言色調映射，理由（只斷言 `data-ended-reason` 測不到 `statusTone.ts` 漏改）成立。
+- **AC-3.6 覆蓋**：E19 × 三種 token、E18、E27、M0 對照、O17 M2（E19 OWNER，§10.3 有）、三方歷史文字 + 說明、ADMIN M1 / M0 不可點、飼主 / 保母協商頁文字 + 說明 + 無按鈕，皆有後端或前端測試列；畫面端到端由 TS-020 補步驟（TS-020 目前 Approved 且已自動化，補 AC-3.6 後需退回 In Review，屬 `/ts` 範圍）。
+- **追溯 / 紀錄**：§13、SD-FRONTEND-SPEC 變更紀錄、00-SD-PLAN 第 9 行與表頭一致；無遷移、無 V 號。
+
+### 待使用者回答
+
+無（R5-B1 的兩個選項由 SD 作者決定，建議 (a)）。
+
+### 狀態
+
+SD-ORDER 維持 In Review；修正 R5-B1、R5-1、R5-2 後可送使用者核准。

@@ -323,14 +323,14 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 *   **字型來源**（2026-11-22，NFR-003 CQ-21）：自行託管於 `frontend/public/fonts/`，不從 Google Fonts 載入（§2.6）。
 
 ### 6.4 狀態顯示文字（中文對照表，2026-10）
-畫面上任何狀態碼都不得直接顯示英文，一律經由 `src/components/ui/statusLabels.ts` 轉換；新增狀態碼時只改這個檔案。查無對照時顯示「未知狀態」。訂單徽章元件 `StatusBadge`（`data-testid="order-status-badge"`、`data-status=<狀態碼>`）只負責顏色。
+畫面上任何狀態碼都不得直接顯示英文，一律經由 `src/components/ui/statusLabels.ts` 轉換；新增狀態碼時只改這個檔案。查無對照時顯示「未知狀態」。訂單徽章元件 `StatusBadge`（`data-testid="order-status-badge"`、`data-status=<狀態碼>`）只負責顏色。子流程徽章 `StatusChip` 輸出 `data-status=<狀態碼>` 與 `data-tone=<statusTone>`（2026-12-27 起，供 E2E 以屬性斷言色調、不斷言色碼），有衍生顯示時經通用選填 prop `dataAttrs`（`data-*` → 值）另帶對應屬性（例：變更 `data-ended-reason`；`StatusChip` 不加任何領域專屬 prop）；依（狀態碼, 衍生欄位）取文字與色調的函式也只放 `statusLabels.ts` / `statusTone.ts`。
 
 | 類別 | 狀態碼 → 顯示文字 |
 | :--- | :--- |
 | 訂單 `orders.status` | `PENDING` 待評估、`PENDING_PAYMENT` 待付款、`CONFIRMED` 已確認、`IN_PROGRESS` 服務進行中、`DISPUTED` 爭議處理中、`COMPLETED` 已結案、`CANCELLED` 已取消（baseline §3.1 七個主狀態；2026-11-22 刪除已廢止的 `PAID`、`MODIFYING`、`REFUND_VERIFY`，baseline CQ-1） |
 | 付款 `payments.status` | `UNPAID` 待付款、`SUBMITTED` 待核對、`VERIFIED` 已確認、`VOID` 已作廢（baseline §3.3） |
 | 憑證 `payment_submissions.status` | `SUBMITTED` 待核對、`ACCEPTED` 已確認、`REJECTED` 已駁回（baseline §3.3） |
-| 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4） |
+| 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4）；衍生顯示（2026-12-27，PRD-020 BR-19）：`REJECTED` 且回應 `endedReason=ADMIN_MEDIATED` 顯示「平台調解結束」、色調 `neutral`（不是新狀態碼，`data-status` 仍為 `REJECTED`；判斷與說明文字見 SD-ORDER §9.2），其餘 `REJECTED` 仍「已拒絕」、`danger` |
 | 照護日誌 `visit_service_reports.status` | `DRAFT` 草稿、`SUBMITTED` 已送出；逾期為衍生「已逾期，未送出」（PRD-022） |
 | 行程 `visits.status` | `PENDING` 待執行、`IN_PROGRESS` 執行中、`DONE` 已完工、`CLOSED_BY_SYSTEM` 系統結案、`CANCELLED` 已取消（2026-11-22 移除舊值 `CONFIRMED`，baseline §6）；`DONE` 且完成來源 `SYSTEM` 時另加註「系統自動結束」（PRD-008 BR-17、SD-FULFILL） |
 | 保母認證 `kyc_standings.kyc_status`（2026-12-10 起；原 `profiles.kyc_status` 由 SD-TRUST 遷出並刪除） | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 未通過、`SUSPENDED` 已停權 |
@@ -373,6 +373,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-27 | §6.4 規格補充（隨 SD-ORDER 2026-12-27 修訂送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：變更狀態列補 `REJECTED` + `endedReason=ADMIN_MEDIATED` 衍生顯示「平台調解結束」（`neutral`，非新狀態碼）；`StatusChip` 一律輸出 `data-tone`、新增通用 `dataAttrs` prop（依 SD-ORDER 審查第 5 輪 R5-5），衍生顯示屬性與（狀態, 衍生欄位）取文字 / 色調函式歸 `statusLabels.ts` / `statusTone.ts` | PRD-020 §9.2 SD-FRONTEND-SPEC 回寫列（BR-19，使用者決定 2026-12-27）；SD-ORDER §9.2、§11.4（CQ-58） |
 | 2026-12-24 | 審查回寫：§2.13 `/admin/sitters` 過渡轉址至 `/admin/trust-scores`（P29-6 上線時反轉，SD-ORDER CQ-57）、`/admin/trust-scores` 列改寫；`/owner/sitters` 入口暫放 `/demo`（`btn-go-owner-sitters`）；`/owner/favorites` 去留以 SD-SUPPLY 為準；`/owner/referrals/:referralId` 須與 SD-NOTIFY N-1 同批；新增 `/sitter/referral/:ownerId` 列（P10-0 影響、P10-4 建議新路由） | 使用者決定 2026-12-24；`_sd-cross-check.md` Z3、Z8 |
 | 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更；同日決定非 ADMIN 直接開 `/admin/*` 一律 `RequireRole` 導回角色首頁（SD-ORDER CQ-53），§2.13 同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
 | 2026-12-18 | §4 敏感標頭遮蔽限縮格式：只遮 call log 標頭行（`- Name: value`）與 JSON 標頭鍵，不再遮一般文字的 `Name:` / `Name=`；`check-e2e-redact.mjs` 補業務文字反例。測試工具實作細節，狀態維持 Approved | `.e2e-runs/20261217-round2/acceptance.md` O5 |
