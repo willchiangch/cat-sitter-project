@@ -50,3 +50,84 @@
 | CQ-14 | SUPPLEMENT 逾期後駁回的確認框文案「駁回後此次變更將失效」與實際後果不符（減少的行程維持取消、總額重算、可能產生系統退款，baseline §3.4 / CQ-53）。文案要改嗎？ | 「已過補款期限，駁回後新增的行程將不會生效（已減少的行程維持取消）」 |
 | CQ-15 | 上傳憑證的期限判斷用哪個時間：伺服器收到請求的時間，還是取得訂單鎖時的時間？（大檔上傳數秒，期限前送出可能被判逾期） | 以伺服器收到請求的時間判斷；但進交易時 payment 已被 O8 作廢則仍 409 `PAYMENT_STATE_CONFLICT` |
 | CQ-16 | 付款相關通知（上傳、確認、駁回、付款提醒、逾期取消、升級、作廢）是否受 PRD-014 使用者通知偏好影響？本卡 AC 都假設 Email 一定排入 | 付款期限、逾期取消、駁回、作廢列為不可關閉的關鍵通知；其餘（上傳、確認）依 PRD-014「訂單事務」偏好 |
+
+---
+
+# 審查：PRD-007（第 2 輪，2026-12-28）
+
+結論：可核准
+
+> 受審範圍：2026-12-28 修訂（未 commit）：§4.1 第 1 點 REFUND 子項、BR-2 末段、AC-1.2、CQ-17 / CQ-18（已決）、變更紀錄 2026-12-28 兩列。其他 AC 不重審。
+> AC 數：8 / 8 / 8 = 24（不變）。阻擋 0、重要 0、建議 7；新增 CQ 0。
+> 對照：`.e2e-runs/20261228-0306/acceptance.md`「另外發現」第 3 點；baseline §3.3 第 146、151、174–178 行、CQ-54；PRD-023 §4.1（第 58 行建 `MODIFICATION_REFUND`）、第 76 行與 T9（系統退款同為 `MODIFICATION_REFUND`）、T11 / BR-13；PRD-024 T1、BR-14；PRD-020 §4.5 第 3 點、T5、T6；SD-ORDER 第 1638 行（E10 `accountSnapshot`）、第 2294 行；`PaymentSection.tsx` 第 341–345 行；`ModificationDetailPage.tsx` 第 425–430 行；`AdminOrderPage.tsx` 第 331 行；既有 spec `offline-payment.spec.ts:266`、`order-modification-settlement.spec.ts:529`、`journeys/order-modification-negotiation.spec.ts:1388`。
+
+## 本輪檢查結果
+
+- **出處**：角色分流與文案來自使用者 2026-12-28「依角色分文案」；`UNPAID` / `SUBMITTED` 範圍來自 CQ-17；不做輸入入口來自 CQ-18。與 baseline CQ-54「退款帳號由雙方自行溝通、不建飼主帳號欄位」一致。沒有自創需求。
+- **狀態可達性**（AC-1.2 各 Given）：
+  - `UNPAID`：PRD-023 AC-1.3 同意差額 < 0 時建立。
+  - `SUBMITTED`：保母上傳（AC-1.4 同流程）。
+  - `VERIFIED`：AC-2.2 飼主「確認收到退款」。
+  - `VOID`：只能經 O15 / O17 調解（PRD-020 §4.5 第 3 點：`UNPAID` → `VOID`；`SUBMITTED` 退款不論已匯出或未匯出都 `VOID`）。baseline 第 178 行限定只有 ADMIN 能把 `SUBMITTED` 改 `VOID`。PRD-023 T11 / BR-13 的「未結束 payment → VOID」發生在變更已結束之後，那時不會還有未結束的退款。結論：能造出來，但要走 PRD-024 / PRD-020 的流程。
+  - `ADMIN_ADJUSTMENT`：只由調解建立（PRD-020 T6），baseline 第 151 行 `purpose=ADMIN_ADJUSTMENT`，建立時就是 `VERIFIED`。
+  - 系統退款（PRD-023 T9，`initiatedBy=SYSTEM`）也是 `purpose=MODIFICATION_REFUND`，`UNPAID` 時保母、飼主會照角色看到提示。這符合「保母要退款」的事實，沒有矛盾。
+- **權限**：ADMIN 看不到提示，與 §3「檢視 REFUND 付款頁：ADMIN 可讀訂單範圍內」不衝突，只少一句文案。
+- **既有測試相容**：三支既有 spec 都只驗「保母 + `MODIFICATION_REFUND` + `UNPAID` 會出現保母那句」，新規則下仍通過。沒有任何 spec 斷言飼主看得到保母那句，所以不會有測試壞掉，只需要補新步驟。
+- **與 SD 衝突**：SD-ORDER 第 1638 行「REFUND 一律 null，畫面顯示『退款帳號請與飼主自行聯繫』」是無條件、單一文案，與新規則衝突。變更紀錄已列出 SD-ORDER E10 的回寫，但沒有指到這一行（見 #4）。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §4.1 第 1 點；AC-1.2「退款頁」 | §4.1 只寫「訂單詳情的付款區塊」，AC-1.2 / AC-2.4 用「退款頁」，兩者都沒定義位置。實際上 `PaymentSection` 出現在三處：飼主 / 保母訂單頁、協商頁（`ModificationDetailPage.tsx:426`，只列該變更的 payment）、ADMIN 訂單頁（`AdminOrderPage.tsx:331`）。驗收第 3 點的截圖 dd235 14 就是協商頁；TS-JOURNEY-04 J4-18 也寫「協商頁或訂單頁」 | §4.1 第 1 點補一句：付款區塊出現的每一處（飼主 / 保母訂單頁、協商頁、ADMIN 訂單唯讀頁）都用同一規則。AC-1.2 的 Given 改成「訂單頁或協商頁的 `payment-block-{paymentId}`」 |
+| 2 | 建議 | AC-1.2 | 「文案不出現」是負向文字斷言，沒限定容器也沒有 testid。ADMIN 頁、訂單頁上還有別的區塊，斷言範圍不清楚 | 斷言範圍限定在 `payment-block-{paymentId}` 內。請 SD 補 testid，例如 `payment-refund-account-hint`：兩句共用，`UNPAID` / `SUBMITTED` 時數量為 1、其他情況為 0，再用文字區分角色 |
+| 3 | 建議 | AC-1.2 `VOID` 情境 | `MODIFICATION_REFUND` 只會經 O15 / O17 變成 `VOID`（見上方可達性），AC 沒寫來源。TS-007 P-05 用 mock（`offline-payment.spec.ts:246 mockOrderApis`），可以直接造；真實後端只有 TS-020 能走到：AR-15 / AR-18 的 M1 協商頁就是 `VOID` 退款卡 | AC-1.2 的 `VOID` 句加註「（經 PRD-020 O15 / O17 作廢）」。回寫清單加 TS-020 AR-15 / AR-18：補斷言退款卡內兩句文案的數量都是 0 |
+| 4 | 建議 | 變更紀錄 2026-12-28 第二列（回寫清單） | (a) TS-007 P-05 只列「補 OWNER / ADMIN / VOID / ADMIN_ADJUSTMENT」，漏了 CQ-17 定案後新增的 `SUBMITTED`（仍顯示）與 `VERIFIED`（不顯示）；(b) 沒指到 SD-ORDER 第 1638 行那句無條件文案；(c) 漏 TS-020（見 #3）；(d) 該列寫「只在 MODIFICATION_REFUND 且非 VOID 顯示」，已被同日第一列（CQ-17）取代，讀的人容易誤會 | 比照 PRD-020 §9.2 加一小節「需回寫的文件」彙整：SD-ORDER §6.3 E10（第 1638 行）與 §9.1 文案、AC 對應表；`PaymentSection.tsx:341–345`；TS-007 P-05（OWNER / ADMIN / `SUBMITTED` / `VERIFIED` / `VOID` / `ADMIN_ADJUSTMENT`）；TS-023 SA-06；TS-JOURNEY-04 J4-18；TS-020 AR-15 / AR-18。第二列句尾補「（`VERIFIED` 範圍見同日 CQ-17 列）」 |
+| 5 | 建議 | §4.1 REFUND 子項第 4 點 | 「`method=ADMIN_ADJUSTMENT` 的 REFUND」：baseline 中調解退款是 `purpose=ADMIN_ADJUSTMENT`，已被「`purpose=MODIFICATION_REFUND`」排除，而且建立時就是 `VERIFIED`。這點是重複的，不影響結果，但實作者可能改用 `method` 判斷，寫出兩套條件 | 改寫成說明句：「調解退款（`purpose=ADMIN_ADJUSTMENT`，`method=ADMIN_ADJUSTMENT`）不符上述條件，故不顯示」，讓判斷只看 `purpose` + `status` |
+| 6 | 建議 | §4.1 REFUND 子項「依檢視者角色」 | 沒寫角色從哪來。ADMIN 頁、協商頁、訂單頁共用同一元件，E10 回應沒有「檢視者角色」欄位 | 交 SD：依目前 token 角色（SD-GLOBAL-SPEC「身分取自 token」）決定。非 OWNER / SITTER（即 ADMIN）一律不顯示 |
+| 7 | 建議 | §4.1 REFUND 子項 | 訂單 `DISPUTED` 且退款 `UNPAID` 時仍會顯示「請將退款帳號提供給保母」，但這時保母上傳會被 409 `ORDER_STATE_CONFLICT`（AC-1.7），款項改由調解處理。規則只看 `purpose` 與 payment 狀態，結果明確、可測，只是凍結期間這句略顯多餘 | 不需修改。若要依訂單狀態隱藏，需使用者另外決定（本輪不列 CQ） |
+
+## 待使用者回答
+
+無（CQ-17、CQ-18 已決）。
+
+---
+
+# 審查：PRD-007（第 3 輪，2026-12-28）
+
+結論：可核准
+
+> 受審範圍：依第 2 輪 #1–#7 的修正（未 commit）：§4.1 第 1 點（三處套用、REFUND 子項 5 小點）、AC-1.2、新增 §9.1、變更紀錄 2026-12-28 三列。其他 AC 不重審。
+> AC 數：8 / 8 / 8 = 24（不變）。阻擋 0、重要 0、建議 3；新增 CQ 0。
+> 對照：PRD-020 §4.6 第 3 點、§9.2 TS-020 列（第 258 行）、AC-3.7；PRD-023 BR-17、§9 畫面列；PRD-016 §9 testid；baseline CQ-54；SD-ORDER 第 1638 行（E10）、第 2247 行（§9.1 協商頁列）；`PaymentSection.tsx:343`；`ModificationDetailPage.tsx` 第 283–293 行；既有 spec `offline-payment.spec.ts:266`、`order-modification-settlement.spec.ts:529`、`journeys/order-modification-negotiation.spec.ts:1388`；`00-PRD-PLAN.md` 第 62 行。
+
+## 第 2 輪問題處理狀態
+
+| 第 2 輪 # | 狀態 | 依據 |
+|----------|------|------|
+| 1 | 已解決 | §4.1 第 1 點列出三處（飼主 / 保母訂單詳情、協商頁、ADMIN 訂單唯讀頁）且規則一致；AC-1.2 Given 改「訂單頁或協商頁」，並寫明三處結果相同 |
+| 2 | 已解決 | AC-1.2 開頭限定 `payment-block-{paymentId}`；§9.1 SD-ORDER testid 列補 `payment-refund-account-hint`（數量 1 / 0） |
+| 3 | 已解決 | §4.1 第 5 小點、AC-1.2 `VOID` 句寫明只經 PRD-020 O15 / O17 產生；TS-007 mock、真實後端由 TS-020 AR-15 / AR-18 驗；§9.1 列 TS-020 |
+| 4 | 已解決 | 新增 §9.1：SD-ORDER 第 1638 行、§9 文案、testid、AC 對應表、`PaymentSection.tsx`、TS-007 P-05（含 `SUBMITTED` / `VERIFIED`）、TS-023 SA-06、TS-JOURNEY-04 J4-18、TS-020；舊列加註「以 §9.1 為準」 |
+| 5 | 已解決 | 第 4 小點改為說明句，判斷只看 `purpose` + `status` + 角色，「不另以 `method` 判斷」 |
+| 6 | 已解決 | 角色取自目前 token（SD-GLOBAL-SPEC），實作位置交 SD-ORDER |
+| 7 | 已解決 | 第 6 小點明寫 `DISPUTED` 期間仍依規則顯示 |
+
+## 本輪檢查結果
+
+- **出處**：修正都來自第 2 輪建議與使用者 2026-12-28 決定，沒有新增需求。
+- **與 PRD-020 一致**：PRD-020 AC-3.7 的 M1 協商頁調解前（`DISPUTED`、退款 `UNPAID`）依本卡第 6 小點兩方仍各見提示；調解後退款 `VOID`，提示數量 0。PRD-020 §9.2 TS-020 列與本卡 §9.1 TS-020 列要求相同（措辭差異見 PRD-020 第 5 輪 #1）。
+- **既有測試相容**：三支既有 spec 只斷言保母 + `UNPAID` 的那句，新規則下照樣通過。
+- **SD 衝突**：SD-ORDER 第 1638 行仍是無條件文案，§9.1 第 1 列已指到該行，核准後回寫即可，不算 PRD 內矛盾。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §4.1 第 1 點「協商頁的補款 / 退款區塊（只列該變更的 payment，PRD-023）」 | 「只列該變更的 payment」的出處標 PRD-023，但 PRD-023 沒有這條規則（BR-17、§9 畫面列都沒寫）。SD-ORDER §9.1 協商頁列（第 2247 行）也只寫「補款 / 退款區塊沿用 testid」，沒寫篩選範圍。目前只有實作（`ModificationDetailPage.tsx` 依變更篩 payment）這樣做。TS 若依 PRD 追溯，在 PRD-023 會找不到依據 | 出處改為「現況實作；SD-ORDER §9.1 協商頁列」。§9.1 加一列：SD-ORDER §9.1 協商頁列補「補款 / 退款區塊只列該變更的 payment」 |
+| 2 | 建議 | `00-PRD-PLAN.md` 第 62–63 行 | PRD-020 條目（第 88 行）記了每次退回 / 再核准的歷程，PRD-007 條目完全沒有狀態歷程，看不出它在 2026-12-28 從 Approved 退回 In Review | 第 62 行補「（Approved 2026-11-22；2026-12-28 退款帳號提示依角色與 payment 狀態顯示，退回 In Review，待重新核准）」 |
+| 3 | 建議 | AC-1.2 `VOID` 句「保母、飼主、ADMIN 皆不出現」 | 真實後端的 `VOID` 只由 TS-020 AR-15 / AR-18 驗，而那兩步都在協商頁（只有 OWNER / SITTER）。ADMIN 訂單頁的 `VOID` 退款卡只有 TS-007 的 mock 驗到。ADMIN 不論狀態都不顯示提示，所以風險很低 | 不需改 PRD。可在 §9.1 TS-020 列加「可選：AC-3.6 的 ADMIN 訂單頁步驟順帶斷言 M1 `VOID` 退款卡 `payment-refund-account-hint` 數量 0」 |
+
+## 待使用者回答
+
+無。

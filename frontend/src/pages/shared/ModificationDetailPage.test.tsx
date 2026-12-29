@@ -201,3 +201,79 @@ describe('協商頁調解結束的變更（PRD-020 AC-3.6）', () => {
     expect(q('modification-detail-mediated-note')?.textContent).toBe(NOTE);
   });
 });
+
+describe('協商頁差額加註與退款帳號提示（PRD-020 AC-3.7、PRD-007 AC-1.2，M40）', () => {
+  const amounts = { diff: -500, newTotalAmount: 1000, netPaid: 1500 };
+
+  it('REJECTED + ADMIN_MEDIATED、diff=-500 → 「應退款 $ 500（未執行）」、新總額 / 已收淨額為議定值', () => {
+    state.mod = modOf({ endedReason: 'ADMIN_MEDIATED', ...amounts });
+    render();
+    const card = q('modification-detail-diff')!;
+    expect(card.textContent).toContain('應退款 $\u00A0500（未執行）');
+    expect(card.textContent).toContain('$\u00A01,000');
+    expect(card.textContent).toContain('$\u00A01,500');
+  });
+
+  const controls: [string, Partial<ModificationDetail>][] = [
+    ['REJECTED 無 endedReason（飼主拒絕）', { rejectReason: '不同意' }],
+    ['AWAITING_REFUND（調解前）', { status: 'AWAITING_REFUND', endedAt: undefined }],
+    ['SETTLED', { status: 'SETTLED' }]
+  ];
+  for (const [name, o] of controls) {
+    it(`對照：${name} → 「應退款 $ 500」、不含「（未執行）」`, () => {
+      state.mod = modOf({ ...amounts, ...o });
+      render();
+      const card = q('modification-detail-diff')!;
+      expect(card.textContent).toContain('應退款 $\u00A0500');
+      expect(card.textContent).not.toContain('（未執行）');
+    });
+  }
+
+  const refundOf = (status: PaymentView['status']): PaymentView => ({
+    paymentId: 'p-ref',
+    direction: 'REFUND',
+    purpose: 'MODIFICATION_REFUND',
+    amount: 500,
+    status,
+    allowedActions: []
+  });
+
+  for (const role of ['OWNER', 'SITTER'] as const) {
+    it(`${role}：退款 VOID → payment-refund-account-hint 數量 0`, () => {
+      state.detail = detailOf({ role });
+      state.payments = [refundOf('VOID')];
+      state.mod = modOf({
+        endedReason: 'ADMIN_MEDIATED',
+        ...amounts,
+        payment: { ...refundOf('VOID') }
+      });
+      render();
+      const b = q('payment-block-p-ref')!;
+      expect(b).not.toBeNull();
+      expect(b.querySelectorAll('[data-testid="payment-refund-account-hint"]')).toHaveLength(0);
+    });
+  }
+
+  const hintCases: ['OWNER' | 'SITTER', string][] = [
+    ['OWNER', '請將退款帳號提供給保母'],
+    ['SITTER', '退款帳號請與飼主自行聯繫']
+  ];
+  for (const [role, text] of hintCases) {
+    it(`${role}：退款 UNPAID → 依 E2 role 顯示「${text}」`, () => {
+      state.detail = detailOf({ role, status: 'CONFIRMED' });
+      state.payments = [refundOf('UNPAID')];
+      state.mod = modOf({
+        status: 'AWAITING_REFUND',
+        endedAt: undefined,
+        ...amounts,
+        payment: { ...refundOf('UNPAID') }
+      });
+      render();
+      const h = q('payment-block-p-ref')!.querySelectorAll(
+        '[data-testid="payment-refund-account-hint"]'
+      );
+      expect(h).toHaveLength(1);
+      expect(h[0].textContent).toBe(text);
+    });
+  }
+});

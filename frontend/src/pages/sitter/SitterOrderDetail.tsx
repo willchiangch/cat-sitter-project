@@ -34,6 +34,7 @@ import type { Evaluation, OrderDetail } from '../../api/orderApi';
 import { getApiError, payloadNumber, payloadString } from '../../api/apiError';
 import { errorMessage } from '../../api/errorMessages';
 import { formatDateTime, isPast } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 import { formatMoney } from '../../utils/money';
 import { codePointLength, isValidRequiredText, stripText } from '../../utils/text';
 import { useQueryClient } from '@tanstack/react-query';
@@ -415,10 +416,7 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
       <SectionCard>
         <KV label="飼主">{detail.counterpart?.displayName ?? '—'}</KV>
         <KV label="服務期間">
-          {detail.firstServiceDate ?? '—'}
-          {detail.lastServiceDate && detail.lastServiceDate !== detail.firstServiceDate
-            ? ` ~ ${detail.lastServiceDate}`
-            : ''}
+          {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.disputeWindowEndsAt && (
           <KV label="預計自動結案時間" testId="sitter-order-detail-auto-complete-at">
@@ -538,7 +536,11 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
 
       {(detail.payments?.length ?? 0) > 0 && (
         <div id="payment-review">
-          <PaymentSection orderId={orderId} serverTime={detail.serverTime} />
+          <PaymentSection
+            orderId={orderId}
+            serverTime={detail.serverTime}
+            viewerRole={detail.role}
+          />
         </div>
       )}
 

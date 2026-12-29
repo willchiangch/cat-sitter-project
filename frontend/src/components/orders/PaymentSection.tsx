@@ -21,6 +21,7 @@ import { errorMessage, type ErrorContext } from '../../api/errorMessages';
 import { useInvalidateOrder, usePaymentsQuery, useSubmissionsQuery } from '../../hooks/useOrders';
 import { CountedTextArea, ConfirmSheet, ErrorText, LoadingBlock, QueryErrorBlock } from './common';
 import { extensionOf, ImageDecodeError, reencodeImage } from '../../utils/imageReencode';
+import { refundAccountHint, type PaymentViewerRole } from './refundAccountHint';
 
 const DISCLAIMER = '我瞭解平台不代管此筆線下款項，此筆交易風險由飼主與保母雙方自行承擔';
 const PROOF_MAX_BYTES = 5 * 1024 * 1024;
@@ -239,10 +240,19 @@ const PaymentBlock: React.FC<{
   orderId: string;
   payment: PaymentView;
   serverTime: string;
+  viewerRole: PaymentViewerRole;
   refundDisputeHref?: string;
   adminCanVoid?: boolean;
   errorContext?: ErrorContext;
-}> = ({ orderId, payment, serverTime, refundDisputeHref, adminCanVoid, errorContext: ctxProp }) => {
+}> = ({
+  orderId,
+  payment,
+  serverTime,
+  viewerRole,
+  refundDisputeHref,
+  adminCanVoid,
+  errorContext: ctxProp
+}) => {
   const errorContext: ErrorContext =
     ctxProp ?? (payment.purpose === 'SUPPLEMENT' ? 'supplement' : 'payment');
   const invalidate = useInvalidateOrder();
@@ -255,6 +265,7 @@ const PaymentBlock: React.FC<{
   const keyRef = useRef<string | null>(null);
   const actions = payment.allowedActions ?? [];
   const refresh = () => invalidate(orderId);
+  const refundHint = refundAccountHint(payment.purpose, payment.status, viewerRole);
 
   const run = async (fn: (key: string) => Promise<unknown>, ctx: ErrorContext = errorContext) => {
     setError(null);
@@ -338,9 +349,9 @@ const PaymentBlock: React.FC<{
           <span style={{ overflowWrap: 'anywhere' }}>{payment.accountSnapshot.accountName}</span>
         </div>
       )}
-      {payment.direction === 'REFUND' && (
-        <p className="muted" style={{ margin: 0 }}>
-          退款帳號請與飼主自行聯繫
+      {refundHint && (
+        <p className="muted" style={{ margin: 0 }} data-testid="payment-refund-account-hint">
+          {refundHint}
         </p>
       )}
 
@@ -503,10 +514,12 @@ const PaymentBlock: React.FC<{
 /**
  * 付款區塊（PRD-007、SD-ORDER §9.1）：只顯示 payment 的 amount（不顯示訂單總額，BR-1）。
  * 按鈕依 E10 `allowedActions`；E2 沒有 payment 時不渲染（AC-1.1）。
+ * `viewerRole` 必填（SD-ORDER §11.4）：飼主 / 保母頁傳 E2 `role`，ADMIN 頁傳 `ADMIN`；決定退款帳號提示。
  */
 const PaymentSection: React.FC<{
   orderId: string;
   serverTime: string;
+  viewerRole: PaymentViewerRole;
   filter?: (p: PaymentView) => boolean;
   refundDisputeHref?: string;
   adminCanVoid?: boolean;
@@ -516,6 +529,7 @@ const PaymentSection: React.FC<{
 }> = ({
   orderId,
   serverTime,
+  viewerRole,
   filter,
   refundDisputeHref,
   adminCanVoid,
@@ -536,6 +550,7 @@ const PaymentSection: React.FC<{
           orderId={orderId}
           payment={p}
           serverTime={serverTime}
+          viewerRole={viewerRole}
           refundDisputeHref={refundDisputeHref}
           adminCanVoid={adminCanVoid}
           errorContext={errorContext}

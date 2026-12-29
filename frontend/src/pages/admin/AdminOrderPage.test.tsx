@@ -597,3 +597,53 @@ describe('變更紀錄區調解結束的變更（PRD-020 AC-3.6、CQ-16）', () 
     }
   });
 });
+
+describe('退款帳號提示與服務期間（PRD-007 AC-1.2、SD-ORDER M40 / CQ-59）', () => {
+  it('ADMIN：MODIFICATION_REFUND UNPAID / VOID 兩個 block 內皆無 payment-refund-account-hint', () => {
+    const unpaid = payment({
+      paymentId: 'p-ref-unpaid',
+      direction: 'REFUND',
+      purpose: 'MODIFICATION_REFUND',
+      amount: 500,
+      status: 'UNPAID'
+    });
+    const voided = payment({
+      paymentId: 'p-ref-void',
+      direction: 'REFUND',
+      purpose: 'MODIFICATION_REFUND',
+      amount: 300,
+      status: 'VOID'
+    });
+    state.payments = [unpaid, voided];
+    state.detail = detailOf({ payments: [unpaid, voided] });
+    render();
+    for (const id of ['p-ref-unpaid', 'p-ref-void']) {
+      const block = q(`payment-block-${id}`);
+      expect(block, id).not.toBeNull();
+      expect(block!.querySelectorAll('[data-testid="payment-refund-account-hint"]')).toHaveLength(
+        0
+      );
+    }
+    expect(document.body.textContent).not.toContain('退款帳號請與飼主自行聯繫');
+    expect(document.body.textContent).not.toContain('請將退款帳號提供給保母');
+  });
+
+  const periodText = () => {
+    const row = [...document.querySelectorAll<HTMLElement>('.kv-row')].find(
+      (r) => r.firstElementChild?.textContent === '服務期間'
+    );
+    return row?.lastElementChild?.textContent;
+  };
+
+  it('首末同一天 → 只顯示一個日期（不含「~」）', () => {
+    state.detail = detailOf({ firstServiceDate: '2026-12-31', lastServiceDate: '2026-12-31' });
+    render();
+    expect(periodText()).toBe('2026-12-31');
+  });
+
+  it('不同日 →「first ~ last」', () => {
+    state.detail = detailOf({ firstServiceDate: '2026-12-01', lastServiceDate: '2026-12-02' });
+    render();
+    expect(periodText()).toBe('2026-12-01 ~ 2026-12-02');
+  });
+});

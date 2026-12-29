@@ -262,6 +262,7 @@ frontend/
 | 跨角色共用頁：通知偏好 | `preferences-*` | SD-NOTIFY §9.1 |
 | 全域元件：角色前綴路由守衛 | `role-switch-prompt`、`role-switch-prompt-*`、`role-switch-guard-loading`、`role-switch-error` | §2.12 |
 | 全域元件：角色切換入口未讀圓點 | `btn-role-toggle-unread-dot` | SD-NOTIFY §9.3 |
+| 跨角色共用元件：付款區塊（2026-12-28 補登） | `payment-block-{paymentId}` 與其內 `payment-*`（含 `payment-amount`、`payment-status`、`payment-due-at`、`payment-account-snapshot`、`payment-action-error`、`payment-refund-dispute-link`、`payment-refund-account-hint`）；同一區塊內其他既有 testid 一併登記（既有漏登，2026-12-28 補，審查第 6 輪 R6-5）：`submission-history`、`submission-history-item-{submissionId}`、`submission-history-image-{submissionId}`、`proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`、`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`、`reject-submit-btn`、`reject-overdue-dialog`（及 `-btn-confirm` / `-btn-cancel`）、`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm` | SD-ORDER §9.3；PRD-007 §9 |
 
 **開發紀律**：在開發或修改 Component UI 的同時，必須同步檢視並維護對應的 `e2e/` 腳本，避免因 UI 重構導致測試大面積損壞。
 
@@ -345,6 +346,11 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 `$` 與數字之間是不斷行空白 U+00A0（`MONEY_SEPARATOR`，2026-10-25 fix-batch12 U2）：一般空白在窄欄會斷成「$ / 1,200」（驗收截圖 D1 08/11/12、D2 14 的「總額: $ / 1,200」「應補款 $ / 600」）。E2E 的 `toHaveText('$ 1,200')` 會把 U+00A0 正規化成空白，既有斷言不受影響；要驗分隔字元請比對 code point。迴歸：`ui-layout-contrast.spec.ts` U2（1px 寬容器內仍為 1 行）。
 
+**差額文案（2026-12-28 補登）**：變更差額一律經 `components/orders/modificationDraft.ts` 取得：`diff > 0`「應補款 $ X」、`diff < 0`「應退款 $ X」（X 為 `|diff|`）、`diff = 0`「無差額」，不顯示負號（現況實作，PRD-016 §4.3）。調解結束的變更（`status=REJECTED` 且 `endedReason=ADMIN_MEDIATED`）在飼主 / 保母**協商頁金額卡**（`modification-detail-diff`）的前兩者後加「（未執行）」（全形括號、不加空白，例「應退款 $ 500（未執行）」）；「無差額」不加；變更精靈 / 報價表單試算差額不加（PRD-020 BR-19、AC-3.7；規則與判斷函式見 SD-ORDER §9.2「協商頁差額加註」、M40）。
+
+### 6.4.2 服務期間顯示（2026-12-28，SD-ORDER CQ-59，使用者決定）
+畫面上的「服務期間」一律經 `src/utils/servicePeriod.ts` 輸出：`lastServiceDate` 缺或與 `firstServiceDate` 同一天 → 只顯示 `firstServiceDate`（例「2026-12-31」）；不同日 →「{first} ~ {last}」（`~` 前後各一個半形空白）；`firstServiceDate` 缺 →「—」。日期為 API 回傳的 `YYYY-MM-DD`，不做時區換算。適用飼主 / 保母訂單詳情、訂單列表、保母收款分頁、ADMIN 訂單頁；過去 ADMIN 訂單頁一律顯示「{first} ~ {last}」（同日顯示兩次，TS-020 驗收 `.e2e-runs/20261228-0306/acceptance.md`「另外發現」第 2 點），由 SD-ORDER M40 對齊。M40 實作時（2026-12-29）飼主 / 保母訂單詳情、訂單列表、保母收款分頁、ADMIN 訂單頁五處全部改用 `formatServicePeriod(first, last)`，頁面不得再自行內聯組字串。改用前飼主 / 保母訂單詳情的內聯寫法與本規則相同；訂單列表與保母收款分頁在 `firstServiceDate` 缺值時輸出空白，改用後變「—」（API 對已有行程的訂單必回 `firstServiceDate`，實務上只影響異常資料）。
+
 ### 6.5 按鈕對比度（WCAG AA，2026-10）
 - 文字對背景對比度至少 4.5:1（一般文字）。
 - `.btn-primary` 的底色是 `background: var(--color-primary-gradient)`（`background-image`）。要做次要/破壞性按鈕時，**必須用 `background` 簡寫覆蓋**，只寫 `backgroundColor` 蓋不掉漸層。
@@ -373,6 +379,7 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2026-12-28 | 規格補充（隨 SD-ORDER 2026-12-28 修訂 M40 送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：§6.4.1 新增「差額文案」段（現況三種文字補登；調解結束變更在協商頁金額卡加「（未執行）」，「無差額」與試算不加）；§4 不加角色前綴例外表補「付款區塊」列（`payment-block-{paymentId}` 與其內 `payment-*`，含新 testid `payment-refund-account-hint`；`payment-action-error` 原在 SD-ORDER §9.3 引用本節例外但未登記，一併補登）；新增 §6.4.2 服務期間顯示（同一天只顯示一個日期，使用者決定 2026-12-28，SD-ORDER CQ-59）。同日依 SD-ORDER 審查第 6 輪：R6-4 §6.4.2 更正列表 / 收款分頁缺值行為差異；R6-5 §4 付款區塊列補登既有 testid | PRD-020 §9.2 SD-FRONTEND-SPEC 回寫列（BR-19，使用者決定 2026-12-28）；PRD-007 §9.1 testid 列；SD-ORDER §9.2、§9.3 |
 | 2026-12-27 | §6.4 規格補充（隨 SD-ORDER 2026-12-27 修訂送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：變更狀態列補 `REJECTED` + `endedReason=ADMIN_MEDIATED` 衍生顯示「平台調解結束」（`neutral`，非新狀態碼）；`StatusChip` 一律輸出 `data-tone`、新增通用 `dataAttrs` prop（依 SD-ORDER 審查第 5 輪 R5-5），衍生顯示屬性與（狀態, 衍生欄位）取文字 / 色調函式歸 `statusLabels.ts` / `statusTone.ts` | PRD-020 §9.2 SD-FRONTEND-SPEC 回寫列（BR-19，使用者決定 2026-12-27）；SD-ORDER §9.2、§11.4（CQ-58） |
 | 2026-12-24 | 審查回寫：§2.13 `/admin/sitters` 過渡轉址至 `/admin/trust-scores`（P29-6 上線時反轉，SD-ORDER CQ-57）、`/admin/trust-scores` 列改寫；`/owner/sitters` 入口暫放 `/demo`（`btn-go-owner-sitters`）；`/owner/favorites` 去留以 SD-SUPPLY 為準；`/owner/referrals/:referralId` 須與 SD-NOTIFY N-1 同批；新增 `/sitter/referral/:ownerId` 列（P10-0 影響、P10-4 建議新路由） | 使用者決定 2026-12-24；`_sd-cross-check.md` Z3、Z8 |
 | 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更；同日決定非 ADMIN 直接開 `/admin/*` 一律 `RequireRole` 導回角色首頁（SD-ORDER CQ-53），§2.13 同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |

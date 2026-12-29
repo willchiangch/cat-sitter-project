@@ -59,7 +59,7 @@
 9. **`PRD-006-order-evaluation.md`**: 保母評估、事前問卷與報價（O2）
    - 問卷子狀態與熟客 / 熟客名單（保母登錄）免填顯示、原價 / PRO+ 手動調價、報價時快照、建立首次收款 payment。
 9.1 **`PRD-027-order-decline-expiry-cancel.md`**: 保母婉拒、評估逾期與付款前保母取消（O3 SITTER / O4 / O7）
-10. **`PRD-007-offline-payment.md`**: 線下付款憑證上傳與核對
+10. **`PRD-007-offline-payment.md`**: 線下付款憑證上傳與核對（Approved 2026-11-22；2026-12-28 退款帳號提示依角色 / 狀態修訂，退回 In Review，同日再核准 Approved；2026-12-29 AC-1.2 子句歸位，退回 In Review，同日再核准 Approved）
     - payment / submission 共通行為、首次付款期限與提醒、待核對升級、O5 / O8 / O16。
 10.1 **`PRD-025-sitter-payout-account.md`**: 保母收款帳號設定（歸 SD-SUPPLY）
 11. **`PRD-008-service-execution.md`**: 行程生命週期：開始、結束、系統關閉與行程檢視（歸 SD-FULFILL）
@@ -85,7 +85,7 @@
     - 通知 outbox 與 Email 排程投遞、依對象彙整的兩層通知中心、類別 × Email 偏好與不可關閉類別、已核准 PRD 的通知事件清單。
 19. **`PRD-015-payment-integration.md`**: 線上支付與金流整合
     - **TWD 貨幣整數儲存 (INT)**、D+3 撥款、**退款手續費平台吸收**、銀行帳戶綁定。
-20. **`PRD-020-admin-dashboard.md`**: ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（2026-12-24 拆卡改寫，Approved 2026-12-24；同日 §4.6 / AC-2.3 補「已匯出退款補登」加註，退回 In Review，待重新核准；歸屬 SD-ORDER，使用者決定 2026-12-24，00-SD-PLAN 已回寫；2026-12-25 重新核准 Approved；2026-12-26 AC-2.1 前提修正退回 In Review，同日再核准 Approved；2026-12-27 新增 `endedReason=ADMIN_MEDIATED`「平台調解結束」顯示與 AC-3.6，退回 In Review，同日再核准 Approved）
+20. **`PRD-020-admin-dashboard.md`**: ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（2026-12-24 拆卡改寫，Approved 2026-12-24；同日 §4.6 / AC-2.3 補「已匯出退款補登」加註，退回 In Review，待重新核准；歸屬 SD-ORDER，使用者決定 2026-12-24，00-SD-PLAN 已回寫；2026-12-25 重新核准 Approved；2026-12-26 AC-2.1 前提修正退回 In Review，同日再核准 Approved；2026-12-27 新增 `endedReason=ADMIN_MEDIATED`「平台調解結束」顯示與 AC-3.6，退回 In Review，同日再核准 Approved；2026-12-28 調解結束變更的協商頁差額加註「（未執行）」與 AC-3.7，退回 In Review，同日再核准 Approved）
     - 後台導覽（PWA `/admin/*`）、待辦清單、訂單唯讀頁、O16 作廢畫面、O15 / O17 調解（調解依據必填、`ADMIN_ADJUSTMENT` 登記、`ORDER_MEDIATED` 通知）與調解結果呈現。KYC / 停權（PRD-017）、敏感詞（PRD-018）、訂閱開通（PRD-012 主流程 D）、保母管理與信用指標（PRD-029）只放入口。不做：警告、ADMIN 註銷他人、停權凍結訂閱、線上退刷、憑證上傳、折扣碼。
 21. **`PRD-029-sitter-trust-score.md`**: 保母管理清單與內部信用指標（2026-12-24 自 PRD-020 主流程 E 拆出，Approved 2026-12-24；歸屬 SD-TRUST）
     - ADMIN 保母清單（Email 搜尋、KYC / 停權 / 指標 / 高風險，取代 SD-TRUST CQ-6 的 sitterId 過渡入口）；指標初始 100、下限 0、增減非 0、原因必填、低於 60 只標「高風險」不觸發自動動作、前台不可見、稽核同交易。

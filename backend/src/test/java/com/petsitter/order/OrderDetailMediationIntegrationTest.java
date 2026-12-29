@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** E2 / E27 {@code mediation}、E18 / E19 / E27 {@code endedReason}（SD-ORDER §10.3 OrderDetailMediationIntegrationTest；PRD-020 AC-3.3、AC-3.4、AC-3.6）。 */
+/** E2 / E27 {@code mediation}、E18 / E19 / E27 {@code endedReason}（SD-ORDER §10.3 OrderDetailMediationIntegrationTest；PRD-020 AC-3.3、AC-3.4、AC-3.6、AC-3.7）。 */
 @DisplayName("E2 / E27 OrderDetailMediationIntegrationTest")
 class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
 
@@ -389,5 +389,51 @@ class OrderDetailMediationIntegrationTest extends AdminMediationTestBase {
         JsonNode e27 = adminDetail(orderId).get("modifications");
         assertMediated(row(e27, sys));
         assertThat(row(e27, source).has("endedReason")).isFalse();
+    }
+
+    // ------------------------------------------------------------------ PRD-020 AC-3.7 調解結束變更的差額（M40）
+
+    /** E19 議定金額三欄（OWNER / SITTER token 必須相同）。 */
+    private List<Integer> agreedAmounts(UUID orderId, UUID modId) throws Exception {
+        List<Integer> owner = amounts(e19(orderId, modId, ownerToken()));
+        assertThat(amounts(e19(orderId, modId, sitterToken()))).isEqualTo(owner);
+        return owner;
+    }
+
+    private static List<Integer> amounts(JsonNode d) {
+        return List.of(d.get("newTotalAmount").asInt(), d.get("netPaid").asInt(), d.get("diff").asInt());
+    }
+
+    @Test
+    @DisplayName("PRD-020 AC-3.7 E19 newTotalAmount / netPaid / diff 為議定值、調解前後相同（OWNER / SITTER token）：M1 差額 −500（AWAITING_REFUND，E29 退款 exported=true 等額補登 ADMIN_ADJUSTMENT，實際已收淨額 1000 但 netPaid 仍 1500）→ O15；MS 差額 +500（AWAITING_SUPPLEMENT，補款 SUBMITTED）→ O17 CANCELLED")
+    void mediatedDiffUnchanged() throws Exception {
+        // M1：3 天 1500 → 減少一天，差額 −500
+        UUID[] r = awaitingRefund();
+        UUID m1 = UUID.fromString(e18(r[0], ownerToken()).get(0).get("modificationId").asString());
+        List<Integer> before = agreedAmounts(r[0], m1);
+        assertThat(before).containsExactly(1000, 1500, -500);
+        finishVisit(visitIds(r[0], "PENDING").get(0), true);
+        submitProof(r[0], r[1], sitterToken());
+        paymentDispute(r[0], ownerToken(), "退款有爭議").andExpect(status().isOk());
+        mediate(r[0], Map.of("basis", "依匯出紀錄結案", "refundDecisions", List.of(Map.of("paymentId", r[1].toString(), "exported", true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertThat(jdbc.queryForObject("SELECT amount FROM payments WHERE order_id = ? AND purpose = 'ADMIN_ADJUSTMENT' "
+                + "AND source_payment_id = ? AND status = 'VERIFIED'", Integer.class, r[0], r[1])).isEqualTo(500);
+        assertThat(netPaid(r[0])).isEqualTo(1000);
+        assertMediated(e19(r[0], m1, ownerToken()));
+        assertThat(agreedAmounts(r[0], m1)).isEqualTo(before);
+
+        // MS：2 天 1000 → 新增一天，差額 +500；補款 SUBMITTED → 保母 O14 → E29 O17
+        UUID[] s = awaitingSupplement();
+        UUID ms = UUID.fromString(e18(s[0], ownerToken()).get(0).get("modificationId").asString());
+        List<Integer> beforeS = agreedAmounts(s[0], ms);
+        assertThat(beforeS).containsExactly(1500, 1000, 500);
+        submitProof(s[0], s[1], ownerToken());
+        advance(Duration.ofHours(72));
+        paymentDispute(s[0], sitterToken(), "未核對").andExpect(status().isOk());
+        mediate(s[0], Map.of("basis", "服務未開始，雙方同意取消")).andExpect(status().isOk());
+        assertThat(orderStatus(s[0])).isEqualTo("CANCELLED");
+        assertMediated(e19(s[0], ms, ownerToken()));
+        assertThat(agreedAmounts(s[0], ms)).isEqualTo(beforeS);
     }
 }

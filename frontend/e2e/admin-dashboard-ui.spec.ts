@@ -13,6 +13,7 @@ import {
 } from './support/mockApi';
 import {
   MOCK_SERVER_TIME,
+  buildModificationDetail,
   buildOrderDetail,
   buildOrderVisitItem,
   buildPayment,
@@ -22,7 +23,7 @@ import {
 } from './support/orderFixtures';
 
 /**
- * TS-020 §2.7（mock 後端）：ADMIN 後台在正式站無法造出的固定時間、空狀態、錯誤回應與舊資料（AU-01 ~ AU-11）。
+ * TS-020 §2.7（mock 後端）：ADMIN 後台在正式站無法造出的固定時間、空狀態、錯誤回應與舊資料（AU-01 ~ AU-12）。
  * 所有 /api/** 皆以 page.route mock，afterEach 呼叫 assertNoUnmockedApi（SD-FRONTEND-SPEC §4.1）。
  * mock 回應格式依 SD-ORDER §6.1 / §6.3。
  */
@@ -562,5 +563,49 @@ test.describe('TS-020 §2.7 ADMIN 後台（mock）', () => {
       await expect(page.getByTestId('admin-order-detail')).toBeVisible();
       await expect(page.getByTestId('admin-order-error')).toHaveCount(0);
     });
+  });
+
+  test('AU-12：調解結束但 diff=0 → 協商頁「無差額」不加「（未執行）」', async ({ page }) => {
+    const MOD_ID = 'a2000000-0000-4000-8000-0000000000f1';
+    await mockDemoSession(page, 'client');
+    const detail = buildOrderDetail({
+      orderId: ORDER_ID,
+      role: 'OWNER',
+      status: 'COMPLETED',
+      completedAt: '2026-12-05T06:30:00Z',
+      visits: [buildOrderVisitItem({ visitId: 'v-1', serviceDate: '2026-12-04', status: 'DONE' })],
+      payments: [verifiedInitial()]
+    });
+    const mod = buildModificationDetail({
+      modificationId: MOD_ID,
+      status: 'REJECTED',
+      endedReason: 'ADMIN_MEDIATED',
+      endedAt: '2026-12-05T06:30:00Z',
+      newTotalAmount: 1500,
+      netPaid: 1500,
+      diff: 0,
+      allowedActions: []
+    });
+    expect(mod).not.toHaveProperty('payment');
+    await mockApi(page, 'GET', apiPath.order(ORDER_ID), ok(detail));
+    await mockApi(page, 'GET', apiPath.modification(ORDER_ID, MOD_ID), ok(mod));
+    await step(
+      'AU-12 開 /orders/{id}/modifications/{mid}：平台調解結束；金額卡「無差額」、不含「（未執行）」',
+      page,
+      async () => {
+        await page.goto(`/orders/${ORDER_ID}/modifications/${MOD_ID}`);
+        const chip = page.getByTestId('modification-detail-status');
+        await expect(chip).toHaveText('平台調解結束');
+        await expect(chip).toHaveAttribute('data-status', 'REJECTED');
+        await expect(chip).toHaveAttribute('data-ended-reason', 'ADMIN_MEDIATED');
+        await expect(chip).toHaveAttribute('data-tone', 'neutral');
+        const note = page.getByTestId('modification-detail-mediated-note');
+        await expect(note).toHaveText('已取消的行程維持取消，款項以平台調解結果為準');
+        const diff = page.getByTestId('modification-detail-diff');
+        await expect(diff).toContainText('無差額');
+        await expect(diff).not.toContainText('（未執行）');
+        return { diff: (await diff.innerText()).replace(/\s+/g, ' ').trim() };
+      }
+    );
   });
 });

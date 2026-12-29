@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |------|------|
 | 狀態 | Approved |
-| 核准 | 使用者，2026-11-22 |
+| 核准 | 使用者，2026-11-22；2026-12-28 修訂 §4.1 / BR-2 / AC-1.2 後退回 In Review，同日再核准；2026-12-29 AC-1.2 子句歸位（`/code-review` 發現），退回 In Review，同日再核准 |
 | 建立日期 | 2026-05-09（2026-11-21 依 DOMAIN-BASELINE 重寫） |
 | 歸屬 SD | SD-ORDER（`docs/sd/00-SD-PLAN.md` §0） |
 | 測試情境 | TS-007 |
@@ -65,10 +65,16 @@ MVP 只支援線下轉帳（BR §3.2、§5.6.1）。每一筆應收或應退的�
 
 ### 4.1 付款頁與上傳憑證（所有方向共通）
 
-1. 當事人進入訂單詳情的付款區塊。系統依 `created_at` 由舊到新列出該訂單所有 payment；訂單尚無 payment（報價前）時不顯示付款區塊。每筆 payment 顯示：
+1. 當事人進入訂單詳情的付款區塊。系統依 `created_at` 由舊到新列出該訂單所有 payment；訂單尚無 payment（報價前）時不顯示付款區塊。付款區塊出現在三處，每筆 payment 的顯示規則（含下方退款帳號提示）三處一致：飼主 / 保母訂單詳情；協商頁的補款 / 退款區塊（只列該變更的 payment；出處：現況實作，SD-ORDER §9.1）；ADMIN 訂單唯讀頁（PRD-020）。每筆 payment 顯示：
    - 共通：`amount`（只顯示這一個數字，格式 `$ 3,000`，SD-FRONTEND-SPEC §6.4.1；付款區塊內不顯示訂單總額或差額公式，§3.3；同頁的報價明細屬 PRD-006 BR-16，可顯示總額）、payment 狀態、submission 歷史（為 0 筆時顯示「尚未上傳憑證」）。
    - CHARGE（`INITIAL` / `SUPPLEMENT`）：收款帳號快照（銀行代碼、分行、帳號、戶名）、`due_at`（Asia/Taipei `YYYY-MM-DD HH:mm`）。
-   - REFUND（`MODIFICATION_REFUND`）：不顯示任何帳號，顯示固定文案「退款帳號請與飼主自行聯繫」（CQ-54）。
+   - REFUND：一律不顯示任何帳號（BR-2）。退款帳號提示文案只在 `purpose=MODIFICATION_REFUND` 且 payment 狀態為 `UNPAID` 或 `SUBMITTED` 時顯示（`VERIFIED`、`VOID` 不顯示），依檢視者角色決定（CQ-54；使用者決定 2026-12-28；CQ-17）；只顯示文案，不提供帳號輸入或聯絡入口（CQ-18）。判斷只看 `purpose` + payment `status` + 檢視者角色；檢視者角色取自目前登入 token（SD-GLOBAL-SPEC「身分取自 token」，實作位置由 SD-ORDER 定）：
+     - SITTER（退款付款方）：「退款帳號請與飼主自行聯繫」。
+     - OWNER（退款收款方）：「請將退款帳號提供給保母」。
+     - 其他角色（ADMIN）：不顯示。
+     - 調解退款（`purpose=ADMIN_ADJUSTMENT`、`method=ADMIN_ADJUSTMENT`，建立即 `VERIFIED`，PRD-020）不符上述條件，故不顯示；不另以 `method` 判斷。
+     - `MODIFICATION_REFUND` 的 `VOID` 只會經 PRD-020 O15 / O17 調解作廢產生。
+     - 訂單 `DISPUTED` 期間，`UNPAID` / `SUBMITTED` 退款仍依上述規則顯示（不依訂單狀態另行隱藏；凍結期間上傳仍被 409 擋下，AC-1.7）。
    - `method=ADMIN_ADJUSTMENT`：建立即 `VERIFIED`，不顯示上傳區（§3.3）。
 2. 只有 payment 為 `UNPAID` 且呼叫者為該 payment 付款方的那一筆顯示上傳表單（所有方向相同，BR-3）：免責聲明核取方塊、「您匯出帳戶的後五碼」、單一圖片檔（JPEG / PNG / WebP）。未勾選免責時送出按鈕停用。
 3. 前端送出前檢查格式與大小（≤ 5 MB），不符直接顯示錯誤、不送出、**不做壓縮**（BR-4、BR-5）。
@@ -152,7 +158,7 @@ O8、O16 及 O6（飼主撤回，PRD-026）、O7（保母取消，PRD-027）的 
 | # | 規則 | 出處 |
 |---|------|------|
 | BR-1 | 付款區塊（付款頁）與核對畫面只顯示 payment 的 `amount`（正整數 TWD，畫面格式 `$ 3,000`），付款區塊內不顯示訂單總額、差額公式；同一頁（飼主訂單詳情）的報價明細 `owner-order-detail-quote-breakdown`（PRD-006 BR-16）不屬付款區塊，可顯示總額 | baseline §3.3、§4；金額格式 SD-FRONTEND-SPEC §6.4.1；與 PRD-006 BR-16 的分工為使用者 2026-11-22 同意之核准後回寫 |
-| BR-2 | CHARGE 付款頁顯示的帳號一律是該 payment 建立時的收款帳號快照；保母之後修改收款帳號不影響既有 `UNPAID` / `SUBMITTED` payment；可讀快照者 = 該 payment 的付款方、收款方本人，以及可讀訂單範圍內的 ADMIN（唯讀）；REFUND 不存、不顯示飼主帳號，畫面提示雙方自行聯繫。快照的帳號欄位依 NFR-03 以 AES-256 加密存放，與 PRD-025 即時帳號同一金鑰管理方式（金鑰與業務資料隔離、無程式內預設值）；SD-ORDER 讀取快照時一次取出同一版本的四個欄位 | baseline §1.2、§3.3、CQ-23、CQ-54、CQ-66、CQ-72；NFR-03「敏感個資加密」；CQ-12 |
+| BR-2 | CHARGE 付款頁顯示的帳號一律是該 payment 建立時的收款帳號快照；保母之後修改收款帳號不影響既有 `UNPAID` / `SUBMITTED` payment；可讀快照者 = 該 payment 的付款方、收款方本人，以及可讀訂單範圍內的 ADMIN（唯讀）；REFUND 不存、不顯示飼主帳號；`MODIFICATION_REFUND` 且 payment 為 `UNPAID` / `SUBMITTED` 時依檢視者角色顯示退款帳號提示（SITTER「退款帳號請與飼主自行聯繫」、OWNER「請將退款帳號提供給保母」、ADMIN 不顯示），`ADMIN_ADJUSTMENT` 退款不顯示（§4.1，使用者決定 2026-12-28）。快照的帳號欄位依 NFR-03 以 AES-256 加密存放，與 PRD-025 即時帳號同一金鑰管理方式（金鑰與業務資料隔離、無程式內預設值）；SD-ORDER 讀取快照時一次取出同一版本的四個欄位 | baseline §1.2、§3.3、CQ-23、CQ-54、CQ-66、CQ-72；NFR-03「敏感個資加密」；CQ-12 |
 | BR-3 | 每次上傳必填，**所有方向相同**（首次、補款、退款）：免責聲明勾選（記錄同意時間於 submission），文案不分方向：「我瞭解平台不代管此筆線下款項，此筆交易風險由飼主與保母雙方自行承擔」；後五碼（`^[0-9]{5}$`）= **付款方匯出帳戶**的後五碼（首次 / 補款為飼主帳戶，退款為保母帳戶）；恰好 1 個圖片檔 | 沿用原 PRD-007（免責與後五碼）；`00-PRD-PLAN.md` PRD-007「強制線下交易免責聲明」；CQ-3、CQ-4 |
 | BR-4 | 檔案格式限 JPEG / PNG / WebP；不收 HEIC、PDF、GIF | CQ-1 |
 | BR-5 | 單檔上限 5 MB；超過一律拒絕，前端送出前先擋並顯示「憑證圖片需小於 5MB」，**前端不壓縮**（取代原 PRD-007「前端預先壓縮」）；後端同樣驗證，回 422 `PROOF_FILE_TOO_LARGE` | 沿用原 PRD-007 數值；CQ-2 |
@@ -225,7 +231,7 @@ O8、O16 及 O6（飼主撤回，PRD-026）、O7（保母取消，PRD-027）的 
 ### 子模組 1：付款頁與上傳憑證（付款方，所有方向）
 
 - [ ] **AC-1.1 (CHARGE 付款頁與帳號快照)**：Given 訂單 `PENDING_PAYMENT`、INITIAL payment `UNPAID`、`amount=3000`、快照帳號為銀行代碼「812」、分行「台北分行」、帳號「12345678901」、戶名「王小明」，且保母其後已把收款帳號改為另一組，When 該訂單飼主開啟付款頁，Then `payment-amount` 顯示「$ 3,000」、`payment-account-snapshot` 顯示快照的四個值（非新帳號）、`payment-due-at` 顯示「2026-11-24 00:00」；頁面無 `order-total-amount` 元素；Given 訂單 `PENDING`（尚無 payment），Then 不顯示付款區塊。對應：BR-1、BR-2、BR-21
-- [ ] **AC-1.2 (REFUND 付款頁與 ADMIN_ADJUSTMENT)**：Given `MODIFICATION_REFUND` payment `UNPAID`、`amount=1200`、尚無 submission，When 保母開啟退款頁，Then `payment-amount` 顯示「$ 1,200」與文案「退款帳號請與飼主自行聯繫」、`submission-history` 顯示「尚未上傳憑證」，不出現任何帳號欄位、不出現 `payment-due-at`；上傳表單與 CHARGE 相同，含 `proof-disclaimer-checkbox`（同一免責文案）與 `proof-last5-input`（標籤「您匯出帳戶的後五碼」），未勾免責時保母直接呼叫 API 回 400 `VALIDATION_FAILED`；Given `method=ADMIN_ADJUSTMENT` 的退款，Then 狀態顯示 `VERIFIED` 且無上傳表單，保母直接呼叫上傳 API（欄位與檔案皆有效）回 409 `PAYMENT_STATE_CONFLICT`、飼主呼叫確認回 409 `PAYMENT_STATE_CONFLICT`。對應：BR-1、BR-2、BR-3、EX-9、EX-10
+- [ ] **AC-1.2 (REFUND 付款頁、退款帳號提示與 ADMIN_ADJUSTMENT)**：以下文案斷言一律限定在該筆退款的 `payment-block-{paymentId}` 容器內，訂單頁、協商頁、ADMIN 訂單頁三處結果相同（§4.1）。Given `MODIFICATION_REFUND` payment `UNPAID`、`amount=1200`、尚無 submission，When 保母在訂單頁或協商頁開啟該筆，Then `payment-amount` 顯示「$ 1,200」與文案「退款帳號請與飼主自行聯繫」，`submission-history` 顯示「尚未上傳憑證」，不出現任何帳號欄位、不出現 `payment-due-at`；上傳表單與 CHARGE 相同，含 `proof-disclaimer-checkbox`（同一免責文案）與 `proof-last5-input`（標籤「您匯出帳戶的後五碼」），未勾免責時保母直接呼叫 API 回 400 `VALIDATION_FAILED`；When 同一訂單飼主開啟，Then 顯示「請將退款帳號提供給保母」且不出現「退款帳號請與飼主自行聯繫」；When 可讀範圍內的 ADMIN 在 ADMIN 訂單頁開啟，Then 兩句文案皆不出現；Given 同一筆退款 payment 為 `SUBMITTED`，Then 保母、飼主各自文案仍顯示；Given 同一筆退款 payment 為 `VERIFIED`（飼主已確認），或為 `VOID`（經 PRD-020 O15 / O17 調解作廢；TS-007 以 mock 造，真實後端由 TS-020 AR-15 / AR-18 驗），Then 保母、飼主、ADMIN 皆不出現兩句文案；Given 調解退款（`purpose=ADMIN_ADJUSTMENT`、`method=ADMIN_ADJUSTMENT`），Then 狀態顯示 `VERIFIED` 且無上傳表單，保母、飼主、ADMIN 皆不出現兩句退款帳號提示文案，保母直接呼叫上傳 API（欄位與檔案皆有效）回 409 `PAYMENT_STATE_CONFLICT`、飼主呼叫確認回 409 `PAYMENT_STATE_CONFLICT`。對應：BR-1、BR-2、BR-3、EX-9、EX-10
 - [ ] **AC-1.3 (讀取與上傳越權)**：Given 訂單 A 屬於飼主 O1 / 保母 S1、INITIAL payment `UNPAID`，When 未帶 token 讀 A 的付款頁或上傳，Then 401 `UNAUTHENTICATED`；When 飼主 O2 讀 A 的付款頁或上傳憑證，Then 403 `FORBIDDEN`；When S1 對 A 的 CHARGE payment 上傳，Then 403 `FORBIDDEN`；When ADMIN 對 A 上傳，Then 403 `ROLE_MISMATCH`；Given 訂單 C（O1 / S1）的 `MODIFICATION_REFUND` payment `UNPAID`，When O1 上傳，Then 403 `FORBIDDEN`；When 不存在的訂單 ID，或以 `/orders/A/payments/{C 的 payment}` 呼叫，Then 404 `NOT_FOUND`；以上 payment 狀態皆不變、GCS 無新物件。對應：EX-1–EX-5、BR-19
 - [ ] **AC-1.4 (上傳成功)**：Given INITIAL payment `UNPAID` 且 `now < due_at`，When 飼主勾選 `proof-disclaimer-checkbox`、輸入後五碼「12345」、選 2 MB PNG 並送出，Then 201；payment `UNPAID → SUBMITTED`；新增 1 筆 submission `SUBMITTED`（後五碼 12345、免責同意時間 = 送出時間）；訂單仍為 `PENDING_PAYMENT`；`order_logs` 新增 1 筆上傳紀錄；保母收到站內通知 1 則並排入 Email 1 封。對應：P1、S1、BR-3、BR-6
 - [ ] **AC-1.5 (欄位與檔案驗證)**：Given payment `UNPAID`，When 未勾免責，Then `proof-submit-btn` 為停用，直接呼叫 API 回 400 `VALIDATION_FAILED`；When 後五碼「1234」或「12a45」，Then 400 `VALIDATION_FAILED`；When 上傳 GIF、HEIC 或 PDF，Then 422 `PROOF_FILE_TYPE_UNSUPPORTED`；When 上傳 JPEG、PNG、WebP 各一（< 5 MB），Then 皆不因格式被拒；When 選 6 MB JPEG，Then 前端顯示「憑證圖片需小於 5MB」且不發出請求，直接呼叫 API 回 422 `PROOF_FILE_TOO_LARGE`；When 未勾免責且附 GIF，Then 400 `VALIDATION_FAILED`（判斷順序）；以上 payment 皆仍 `UNPAID`、GCS 無新物件。對應：BR-3、BR-4、BR-5、BR-27、EX-6–EX-8
@@ -266,6 +272,23 @@ O8、O16 及 O6（飼主撤回，PRD-026）、O7（保母取消，PRD-027）的 
 | 外部服務 | GCS（私有物件、簽名網址；授權與驗證通過後才上傳）、Resend（經 outbox） |
 | 拆卡 | 保母收款帳號設定拆至 PRD-025 |
 
+### 9.1 需回寫的文件（2026-12-28 退款帳號提示修訂）
+
+本卡未直接修改下列文件；待本卡再核准後依序回寫。
+
+| 文件 | 位置 | 要改的內容 |
+|------|------|-----------|
+| SD-ORDER | §6.3 E10（約第 1638 行無條件文案「退款帳號請與飼主自行聯繫」，與新規則衝突） | 改為 §4.1 條件：`purpose=MODIFICATION_REFUND` 且 payment `UNPAID` / `SUBMITTED`；角色取自目前 token（OWNER / SITTER 各一句，其他角色不顯示） |
+| SD-ORDER | §9 前端文案 | 新增 OWNER 文案「請將退款帳號提供給保母」；註明三處付款區塊共用同一規則 |
+| SD-ORDER | testid | 新增 `payment-refund-account-hint`（位於 `payment-block-{paymentId}` 內，兩句共用；符合條件時數量 1、其他情況 0） |
+| SD-ORDER | §9.1 協商頁列 | 補寫協商頁付款區塊「只列該變更的 payment」的行為（目前只有實作，SD 未記載），並註明退款帳號提示規則與訂單頁一致 |
+| SD-ORDER | AC 對應實作表 | PRD-007 AC-1.2 對應更新 |
+| 前端 | `frontend/src/components/orders/PaymentSection.tsx` 約第 341–345 行 | 目前對所有 REFUND 無條件顯示，改依 `purpose` + `status` + token 角色 |
+| TS-007 | P-05 | 補 OWNER、ADMIN、`SUBMITTED`（仍顯示）、`VERIFIED`（不顯示）、`VOID`（mock）、調解退款（不顯示）步驟，斷言限定 `payment-block-{paymentId}` |
+| TS-023 | SA-06 | 依新規則調整退款卡文案斷言（保母 / 飼主文案分開） |
+| TS-JOURNEY-04 | J4-18 | 同上，協商頁或訂單頁依角色斷言 |
+| TS-020 | AR-15、AR-18 | M1 協商頁 `VOID` 退款卡：補斷言 `payment-refund-account-hint` 數量為 0（真實後端唯一可造 `MODIFICATION_REFUND` `VOID` 的路徑）；另補 ADMIN 訂單頁步驟（調解後 M-END 或 O17 的訂單）：斷言該筆 `VOID` 退款 `payment-block-{paymentId}` 內 `payment-refund-account-hint` 數量為 0。SD 尚未新增此 testid 前，改以容器內「退款帳號請與飼主自行聯繫」「請將退款帳號提供給保母」兩句文字數量皆為 0 斷言 |
+
 ## 10. 待釐清事項
 
 | CQ | 問題 | 建議預設值 | 狀態 |
@@ -286,11 +309,20 @@ O8、O16 及 O6（飼主撤回，PRD-026）、O7（保母取消，PRD-027）的 
 | CQ-14 | SUPPLEMENT 逾期後駁回的確認框文案「駁回後此次變更將失效」與實際後果不符：補款逾時時減少的行程維持取消、總額重算、可能產生系統退款（baseline §3.4、CQ-53；PRD-023 4.3-3）（審查第 1 輪 #4） | 「已過補款期限，駁回後新增的行程將不會生效（已減少的行程維持取消）」 | 已決（使用者 2026-11-21）：採建議預設值 → BR-22、EX-28、§4.2、AC-2.3 |
 | CQ-15 | 上傳憑證的期限判斷用哪個時間：伺服器收到請求的時間，還是 GCS 上傳後取得訂單鎖時的時間（大檔上傳數秒，期限前送出可能被判逾期）（審查第 1 輪 #10） | 以伺服器收到請求的時間判斷；進交易時 payment 已被 O8 作廢則仍 409 `PAYMENT_STATE_CONFLICT` | 已決（使用者 2026-11-21）：採建議預設值 → BR-12、§4.1、§4.4、AC-1.7 |
 | CQ-16 | 付款相關通知（上傳、確認、駁回、付款提醒、逾期取消、升級、作廢）是否受 PRD-014 使用者通知偏好影響；本卡 AC 皆假設 Email 一定排入（審查第 1 輪） | 付款期限提醒、逾期取消、駁回、作廢為不可關閉的關鍵通知；上傳、確認依 PRD-014「訂單事務」偏好 | 已決（使用者 2026-11-21）：依 baseline §3.6 CQ-73（升級未列入不可關閉，依偏好）→ BR-26、§9、AC-3.2、AC-3.3 |
+| CQ-17 | 退款帳號提示文案（§4.1）顯示到哪個 payment 狀態為止：使用者決定只排除 `VOID`，代表 `VERIFIED`（飼主已確認收到退款）後仍會顯示「請將退款帳號提供給保母」/「退款帳號請與飼主自行聯繫」，已無行動意義（TS-020 驗收另外發現第 3 點） | 只在 `UNPAID` / `SUBMITTED` 顯示（`SUBMITTED` 時仍可能需對帳），`VERIFIED` 與 `VOID` 兩方都不顯示；REJECTED 是 submission 狀態，退款不可駁回（BR-8）故不適用 | 已決（使用者 2026-12-28）：採建議預設值 → §4.1、BR-2、AC-1.2 |
+| CQ-18 | 「請將退款帳號提供給保母」由使用者口頭決定，是否需在飼主端提供帳號輸入或聯絡入口（目前平台不存飼主帳號，BR-2） | 不提供，只顯示文案；雙方經既有訊息管道聯繫 | 已決（使用者 2026-12-28）：採建議預設值 → §4.1 |
 
 ## 11. 變更紀錄
 
 | 日期 | 變更 | 原因 / 審查輪次 |
 |------|------|----------------|
+| 2026-12-29 | 狀態 In Review → Approved（使用者核准「核准 PRD-007」） | 使用者 |
+| 2026-12-29 | 狀態 Approved → In Review：AC-1.2 保母視角 `submission-history`「尚未上傳憑證」、上傳表單、未勾免責 400 子句移回第一個 `UNPAID` Given（2026-12-28 改寫時誤接在 `VERIFIED` / `VOID` Given 後，字面要求 VERIFIED 顯示「尚未上傳憑證」，自相矛盾）；語意回到 2026-11-22 原版，AC 數不變 | `/code-review high`（SD-ORDER M40 分支）；使用者 2026-12-29 同意 |
+| 2026-12-28 | 狀態 In Review → Approved（使用者核准「核准 PRD-007」） | 使用者 |
+| 2026-12-28 | 依審查第 3 輪修正（`docs/reviews/PRD-007-offline-payment.review.md` 第 3 輪、`_prd-cross-check.md` 第 4 輪 Z-2）：§4.1「協商頁只列該變更的 payment」出處由 PRD-023 改為「現況實作，SD-ORDER §9.1」；§9.1 加 SD-ORDER §9.1 協商頁列（補寫此行為）；§9.1 TS-020 列補 ADMIN 訂單頁步驟（M-END 或 O17 訂單的 `VOID` 退款提示數量 0，testid 未新增前以兩句文字數量 0 斷言）；`00-PRD-PLAN.md` PRD-007 條目補狀態歷程。AC 數不變；狀態維持 In Review | 使用者同意 2026-12-28 依審查修正 |
+| 2026-12-28 | 依審查第 2 輪修正（`docs/reviews/PRD-007-offline-payment.review.md` 第 2 輪 #1–#7、`_prd-cross-check.md` 第 3 輪）：§4.1 第 1 點寫明付款區塊三處（飼主 / 保母訂單詳情、協商頁、ADMIN 訂單頁）規則一致（#1）；AC-1.2 斷言限定 `payment-block-{paymentId}`（#2）；`MODIFICATION_REFUND` `VOID` 只經 PRD-020 O15 / O17 產生，TS-007 用 mock、真實後端由 TS-020 AR-15 / AR-18 驗（#3）；新增 §9.1「需回寫的文件」彙整，取代下方兩列內的回寫清單（#4）；調解退款改以 `purpose=ADMIN_ADJUSTMENT` 說明、不另以 `method` 判斷（#5）；角色取自 token、實作交 SD（#6）；`DISPUTED` 期間顯示規則不變，明文記載（#7）。AC 數不變；狀態維持 In Review | 使用者同意 2026-12-28 依審查修正 |
+| 2026-12-28 | CQ-17、CQ-18 已決：退款帳號提示只在 payment `UNPAID` / `SUBMITTED` 顯示，`VERIFIED` / `VOID` 兩方都不顯示；不提供帳號輸入或聯絡入口。§4.1、BR-2、AC-1.2（補 `SUBMITTED` 仍顯示、`VERIFIED` 不顯示）同步；AC 數不變；狀態維持 In Review | 使用者決定 2026-12-28 |
+| 2026-12-28 | 退款帳號提示改為依角色與 payment 條件顯示：§4.1 REFUND 子項（只在 `MODIFICATION_REFUND` 且非 `VOID` 顯示；SITTER「退款帳號請與飼主自行聯繫」、OWNER「請將退款帳號提供給保母」、ADMIN 不顯示；`ADMIN_ADJUSTMENT` 退款不顯示）；BR-2 末段同步；AC-1.2 補飼主文案、ADMIN 無文案、`VOID` 無文案、`ADMIN_ADJUSTMENT` 無文案（子模組 1 仍 8 條，AC 總數不變）；新增 CQ-17（VERIFIED 後是否仍顯示）、CQ-18。規格內容變更，狀態 Approved → In Review。需回寫（未改）：SD-ORDER §6.3 E10 / §9 前端文案與 AC 對應表、`PaymentSection.tsx` 約 340 行、TS-007 P-05（補 OWNER / ADMIN / VOID / ADMIN_ADJUSTMENT 步驟）、TS-023 SA-06、TS-JOURNEY-04 J4-18（`VERIFIED` 範圍見同日 CQ-17 列；完整回寫清單以 §9.1 為準） | TS-020 正式站驗收另外發現第 3 點（`.e2e-runs/20261228-0306/acceptance.md`）；使用者決定 2026-12-28「依角色分文案」 |
 | 2026-11-22 | 核准後回寫，使用者已同意 2026-11-22：journey TS 回饋。ADMIN 唯讀範圍擴為「`DISPUTED` 或曾有任何 ADMIN 待辦（不論狀態）」（baseline CQ-84）：§3 憑證列、EX-26、AC-2.7（補「待辦已 RESOLVED → 讀取 200」）、AC-3.7 Given 用詞；BR-2 可讀範圍內 ADMIN 可看收款帳號快照照新範圍沿用。寫入不變：作廢（O16）仍限 OPEN 首次付款待核對待辦（AC-3.7 舊畫面作廢仍 403）。AC 數不變，狀態維持 Approved | 使用者決定 2026-11-22 |
 | 2026-11-22 | 核准後回寫，使用者已同意 2026-11-22：TS 撰寫回饋：(1) AC-1.7 Given「`DISPUTED` 且 `SUPPLEMENT` `UNPAID`」不可能成立（O14 不接受補款 `UNPAID`、O13 要求無未結束變更），改為 `DISPUTED` + `MODIFICATION_REFUND` `UNPAID`、保母上傳；(2) EX-11 排除「飼主駁回退款」，與 §3 判斷順序、EX-3 一致為 403 `FORBIDDEN`；AC-2.4 的 `DISPUTED` 子句拆明：駁回 → 403 `FORBIDDEN`、確認 → 409 `ORDER_STATE_CONFLICT`（原文未寫 When，易誤讀為駁回 → 409）；(3) BR-1、§4.1 步驟 1 寫明付款區塊內不顯示總額，同頁報價明細（PRD-006 BR-16）可顯示；(4) 畫面金額改為 SD-FRONTEND-SPEC §6.4.1 格式（AC-1.1「$ 3,000」、AC-1.2「$ 1,200」）；(5) BR-8「去除前後空白」加註含全形空白（定義見 SD-GLOBAL-SPEC）；(6) §9 畫面列補 SD-ORDER §9.3 補定的 testid（`payment-block-{paymentId}`、`reject-submit-btn`、`reject-overdue-dialog*`、`admin-void-*`、`admin-task-item-{taskId}`、`payment-refund-dispute-link`、`submission-history-item/image-{submissionId}`）。AC 數不變，狀態維持 Approved | 使用者 2026-11-22 同意 |
 | 2026-11-22 | 狀態改 Approved | 使用者核准 |
