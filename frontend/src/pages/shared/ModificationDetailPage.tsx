@@ -17,7 +17,7 @@ import AdjustmentFields from '../../components/orders/AdjustmentFields';
 import ModificationPreviewAmounts from '../../components/orders/ModificationPreviewAmounts';
 import {
   adjustmentBody,
-  diffText,
+  modificationDetailDiffText,
   isDraftValid,
   removedVisitLabels,
   type AdjustmentDraft,
@@ -289,7 +289,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
           {mod.adjustmentReason && <KV label="調整原因">{mod.adjustmentReason}</KV>}
           <KV label="新總額">{formatMoney(mod.newTotalAmount)}</KV>
           {mod.netPaid !== undefined && <KV label="已收淨額">{formatMoney(mod.netPaid)}</KV>}
-          <KV label="差額">{diffText(mod.diff)}</KV>
+          <KV label="差額">{modificationDetailDiffText(mod.diff, mod.status, mod.endedReason)}</KV>
         </SectionCard>
       )}
 
@@ -426,6 +426,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
         <PaymentSection
           orderId={orderId}
           serverTime={detail.serverTime}
+          viewerRole={detail.role}
           title={mod.payment.direction === 'REFUND' ? '退款' : '補款'}
           filter={(p) => p.paymentId === mod.payment!.paymentId}
           refundDisputeHref={

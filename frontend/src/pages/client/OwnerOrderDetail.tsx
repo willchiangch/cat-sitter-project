@@ -27,6 +27,7 @@ import { useIdempotentAction } from '../../hooks/useIdempotentAction';
 import { completeOrder, openServiceDispute, withdrawOrder } from '../../api/orderApi';
 import type { OrderDetail } from '../../api/orderApi';
 import { formatDateTime, isPast } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 import { codePointLength, isWithinLimit, stripText } from '../../utils/text';
 
 /** 飼主取消結果標題（PRD-027 §9、PRD-026） */
@@ -284,10 +285,7 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
       <SectionCard>
         <KV label="保母">{detail.counterpart?.displayName ?? '—'}</KV>
         <KV label="服務期間">
-          {detail.firstServiceDate ?? '—'}
-          {detail.lastServiceDate && detail.lastServiceDate !== detail.firstServiceDate
-            ? ` ~ ${detail.lastServiceDate}`
-            : ''}
+          {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.status === 'PENDING' && detail.reviewExpiresAt && (
           <KV label="保母回覆期限">{formatDateTime(detail.reviewExpiresAt)}</KV>
@@ -349,6 +347,7 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
         <PaymentSection
           orderId={orderId}
           serverTime={detail.serverTime}
+          viewerRole={detail.role}
           refundDisputeHref={
             detail.openModification && detail.status !== 'DISPUTED'
               ? `/orders/${orderId}/modifications/${detail.openModification.modificationId}`

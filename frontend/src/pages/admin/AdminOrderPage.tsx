@@ -45,6 +45,7 @@ import { adminMediate } from '../../api/orderApi';
 import type { OrderDetail } from '../../api/orderApi';
 import { getApiError } from '../../api/apiError';
 import { formatDateTime } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 import { formatMoney } from '../../utils/money';
 import { isValidRequiredText } from '../../utils/text';
 
@@ -313,7 +314,7 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       <SectionCard>
         <KV label="訂單編號">{detail.orderId.slice(0, 8).toUpperCase()}</KV>
         <KV label="服務期間">
-          {detail.firstServiceDate ?? '—'} ~ {detail.lastServiceDate ?? '—'}
+          {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.cancellation && (
           <KV label="取消">{cancelReasonLabel(detail.cancellation.reasonCode)}</KV>
@@ -331,6 +332,7 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       <PaymentSection
         orderId={orderId}
         serverTime={detail.serverTime}
+        viewerRole="ADMIN"
         adminCanVoid={actions.includes('VOID_INITIAL_PAYMENT')}
       />
 

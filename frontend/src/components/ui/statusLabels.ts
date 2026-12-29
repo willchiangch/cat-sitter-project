@@ -184,6 +184,8 @@ export const isMediatedModification = (
 export const MODIFICATION_MEDIATED_LABEL = '平台調解結束';
 /** 調解結束說明：一律同一句，不依變更內容分流（SD-ORDER §9.2） */
 export const MODIFICATION_MEDIATED_NOTE = '已取消的行程維持取消，款項以平台調解結果為準';
+/** 調解結束變更在協商頁差額後的加註（PRD-020 AC-3.7）；全形括號，與金額間不加空白 */
+export const MODIFICATION_NOT_EXECUTED_SUFFIX = '（未執行）';
 
 /** 變更狀態顯示文字（狀態碼, 衍生 `endedReason`）；非調解結束沿用 `modificationStatusLabel` */
 export const modificationDisplayLabel = (
