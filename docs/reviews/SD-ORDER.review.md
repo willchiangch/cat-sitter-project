@@ -242,3 +242,104 @@
 ### 狀態
 
 SD-ORDER 維持 In Review；修正 R5-B1、R5-1、R5-2 後可送使用者核准。
+
+---
+
+## 第 6 輪（2026-12-28，M40 退款帳號提示依角色、調解結束差額「（未執行）」、CQ-59 服務期間）
+
+> 範圍：`git diff -- docs/sd`（未 commit，main 工作區）：SD-ORDER 表頭、§1 計數、§1.3 PRD-007 AC-1.2 列、§1.9 註、§1.10 AC-3.7 列、§6.3 E10 / E19、§8.4.2 M40、§9.1 四列、§9.2「協商頁差額加註」「退款帳號提示」、§9.3 `payment-refund-account-hint`、§10.3 前端測試、§11.1 計數、§11.4 三項、§12 CQ-58 / CQ-59、§13；SD-FRONTEND-SPEC §4、§6.4.1、§6.4.2、變更紀錄；00-SD-PLAN 第 9 行。
+> 上游：PRD-007 Approved 2026-12-28（§4.1 第 1 點、BR-2、AC-1.2、§9.1、CQ-17 / CQ-18）；PRD-020 Approved 2026-12-28（§4.6 第 3 點、BR-19、AC-3.7、§9.2、CQ-19 ~ CQ-21）。
+> 使用者已決，不列為問題：`viewerRole` 必填 prop；不補 `modification-detail-new-total` / `-net-paid`；CQ-59 同一天只顯示一個日期；CQ-17 ~ CQ-21 各項。
+> 唯讀查證：`PaymentSection.tsx:238-245`（`PaymentBlock` props）、`:305-345`（`payment-status` 在 block 內、退款文案 341–345 無條件且無 testid）、`:507-546`（`PaymentSection` props、`filter`）；四個呼叫端 `OwnerOrderDetail.tsx:347-357`、`SitterOrderDetail.tsx:539-543`、`ModificationDetailPage.tsx:194-234`（`orderQ = useOrderDetailQuery` 即 E2，`detail.role` 已用於 `isSitter`）、`:283-293`（金額卡）、`:425-437`、`AdminOrderPage.tsx:314-317`、`:330-334`；`orderApi.ts:278`（`OrderDetail.role: 'OWNER' | 'SITTER' | 'ADMIN'`）、`:181-184`（`PaymentView.purpose: string`、`status` 聯集）；後端 `OrderAccess.partyRole`（`OrderAccess.java:17-30`，依 token userId + token 角色判 OWNER / SITTER，否則 403）、`OrderDetailService.java:113-158`（E2 `role` 即 `partyRole` 結果）、`AdminOrderService.java:143`（E27 `role=ADMIN`）；`PaymentPurpose`（4 值）、`PaymentStatus`（4 值）→ 真值表 4 × 4 × 3 = 48 組完整；`statusLabels.ts:179-186`（`isMediatedModification`、`MODIFICATION_MEDIATED_NOTE`；只 import type，`modificationDraft.ts` 引用不會循環）；`modificationDraft.ts:56-61`（`diffText`，`ModificationPreviewAmounts.tsx:44、57` 共用）；服務期間內聯寫法 `OrderListPage.tsx:42-45`、`SitterLedger.tsx:106-109`、`SitterOrderDetail.tsx:418-421`、`OwnerOrderDetail.tsx:287-290`；`OrderDetailMediationIntegrationTest.java`（AC-3.6 案例 :270、:315、:330、:360）；E2E 全 repo grep。
+
+### 結論
+
+**需修正（無阻擋）**：0 項阻擋、2 項重要、4 項建議，皆為文件澄清，不需改設計。AC：PRD-007 24 / 24、PRD-020 23 / 23（新增 AC-3.7 有對應列），SD 合計 179 / 179（逐列計數：005 24、006 20、007 24、016 24、020 23、023 22、024 16、026 8、027 18）。
+
+### 重點查證
+
+| 項目 | 結果 |
+|------|------|
+| 真值表 vs PRD-007 §4.1 / BR-2 / AC-1.2 | 一致：只 `MODIFICATION_REFUND` × {`UNPAID`, `SUBMITTED`}；SITTER / OWNER 各一句；ADMIN、`VERIFIED`、`VOID`、`ADMIN_ADJUSTMENT`、CHARGE 不顯示；不看 `method`、訂單狀態（`DISPUTED` 照常）；不提供輸入入口（CQ-18） |
+| `detail.role` 是否 token 角色 | 是。E2 `role` = `OrderAccess.partyRole`（token userId 與訂單當事人 + token 角色；兩者皆不符 403、角色不符 `ROLE_MISMATCH`），前端 `RoleContext` 不參與，符合 GLOBAL §3.4 |
+| 三頁是否取得 E2 | `OwnerOrderDetail` / `SitterOrderDetail` 本身渲染 E2 `detail`；`ModificationDetailPage` 第 194 行 `useOrderDetailQuery(orderId)` 即 E2，第 228 行已用 `detail.role`。ADMIN 頁 E27 回 `role=ADMIN`，SD 寫固定 `ADMIN` 等價 |
+| `PaymentSection` 使用處 | 只有 4 處（Owner :349、Sitter :541、ModificationDetail :426、Admin :331），M40 全列，無遺漏；無 storybook / 其他 harness |
+| 必填 prop 對既有單元測試 | `OwnerOrderDetail.test.tsx:28`、`SitterOrderDetail.test.tsx:45` 以 `vi.mock(..., () => ({ default: () => null }))` 取代元件，不受型別影響；`ModificationDetailPage.test.tsx`（:29-57、`detailOf` 含 `role`）與 `AdminOrderPage.test.tsx`（:32-52）mock `usePaymentsQuery`，可直接擴充 §10.3 案例；無 `PaymentSection.test.tsx`（新建） |
+| 既有 E2E 文案斷言 | `offline-payment.spec.ts:266`（P-05：`detailOf('SITTER')`、refund `UNPAID`）、`order-modification-settlement.spec.ts:529`（SA-06：`orderDetail('SITTER')`、`buildPayment` 預設 `status: 'UNPAID'`，`orderFixtures.ts:221`）、`journeys/order-modification-negotiation.spec.ts:1388`（J4-18：真實後端、保母、`UNPAID`，第 1360 行斷言）三處新規則下仍顯示，不會破。全 repo 無「請將退款帳號提供給保母」或否定斷言 |
+| prefix 計數 | E2E 只有 `[data-testid^="payment-block-"]`（`order-modification-negotiation.spec.ts:2126`、`service-execution-and-completion.spec.ts:1355`、`booking-to-payment.spec.ts:1724`）；新 testid `payment-refund-account-hint` 不以 `payment-block-` 開頭，計數不變。無 `^="payment-"` 選擇器；無 snapshot / screenshot 測試 |
+| 差額加註對既有 E2E | `modification-detail-diff` 斷言全為 `toContainText`（initiate :465、:510、:679、:774、:829、:898、:1500；settlement :241、:482、:929；negotiation :478、:539、:1155、:1211），對象皆非調解結束變更；`admin-dashboard.spec.ts` 未斷言差額、退款文案、服務期間 |
+| 服務期間 | ADMIN 頁 `AdminOrderPage.tsx:316` 現為「{first ?? '—'} ~ {last ?? '—'}」；admin E2E 與單元測試皆未斷言，改動不破測試 |
+| 部署 / API | 純前端；E10 / E19 / E27 不變，`openapi.json` 不需重匯；無遷移 |
+| GLOBAL / FRONTEND-SPEC | §4 例外表補 `payment-*`、§6.4.1 差額文案、§6.4.2 與 SD 文字一致；`~` 前後半形空白與現況一致 |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R6-1 | 重要 | §1.10 AC-3.7 列「後端」、§10.3「後端」一點 | 寫「`OrderDetailMediationIntegrationTest` 的 PRD-020 AC-3.6 案例補一個斷言（若既有案例未含）…`@DisplayName` 以 `PRD-020 AC-3.7` 開頭」自相矛盾：`@DisplayName` 是方法層級，補在 AC-3.6 方法（:270，名稱以 AC-3.6 開頭）就不會有 AC-3.7 的 DisplayName，`/impl-review` 追溯 AC-3.7 會找不到。且只鎖 M1（退款方向），AC-3.7 另一情境 MS（`AWAITING_SUPPLEMENT`、差額 +500、補款 `SUBMITTED`）的「E29 不改 `agreed_*`」沒有後端鎖 | 改寫為「新增 `@Test`，`@DisplayName("PRD-020 AC-3.7 …")`：AC-3.6 O15 fixture 的 M1 與 AC-3.2 fixture 的 MS，E19 `newTotalAmount` / `netPaid` / `diff` 調解前後相同（M1 −500、MS +500）」；去掉「若既有案例未含」的條件語 |
+| R6-2 | 重要 | §9.1 `/owner/orders/:orderId` 列；§9.2「退款帳號提示」第 1 句；PRD-007 AC-1.2「三處結果相同」 | 現況 `OwnerOrderDetail.tsx:347-348` 在 `detail.status === 'COMPLETED'` 時整個不渲染 `PaymentSection`（註解出處 PRD-009 AC-1.7、TS-JOURNEY-03 J3-24），SD §9.1 飼主列只寫「尚無 payment 時不顯示」。O15 調解結案（COMPLETED）的訂單，飼主訂單頁沒有 `payment-block-*`，TS 若寫「飼主開訂單頁，`payment-block-{VOID 退款}` 內 `payment-refund-account-hint` 數量 0」會空轉通過（容器不存在時子元素計數也是 0），測不到 M40。保母頁（`SitterOrderDetail.tsx:539`）無此條件，兩頁行為不同 | §9.1 飼主列補「`COMPLETED` 不渲染付款區塊（現況，PRD-009 AC-1.7）」；§9.2 註明 AC-1.2 的飼主 `VOID` / `ADMIN_ADJUSTMENT` 斷言須在協商頁或 O17（`CANCELLED`）訂單上做，且先斷言 `payment-block-{paymentId}` 可見再數 hint。供 `/ts` 回寫 TS-007 / TS-020 時引用 |
+| R6-3 | 建議 | §9.2「退款帳號提示」首句 | 「三處付款區塊（`/owner/orders/:orderId`、`/sitter/orders/:orderId`、協商頁補款 / 退款區塊、`/admin/orders/:orderId`）」列了四個位置卻寫「三處」 | 改「三處付款區塊（飼主 / 保母訂單詳情、協商頁補款 / 退款區塊、ADMIN 訂單頁），共 4 個呼叫端」，與 M40 一致 |
+| R6-4 | 建議 | SD-FRONTEND-SPEC §6.4.2 末句；M40「服務期間」 | 「其他四處既有內聯寫法行為相同」不完全成立：`firstServiceDate` 缺時 `OrderListPage.tsx:42` 輸出空白、`SitterLedger.tsx:106` 輸出 `''`，只有 Owner / Sitter 詳情輸出「—」。選做改用共用函式時這兩處會從空白變「—」 | 改為「同一天與不同日的行為相同；`firstServiceDate` 缺時訂單列表與收款分頁現為空白，改用共用函式後為『—』（實務上有效行程必存在，不影響）」 |
+| R6-5 | 建議 | SD-FRONTEND-SPEC §4 例外表新增列 | 只登記 `payment-block-{paymentId}` 內的 `payment-*`；同一 block 內其他無角色前綴的 testid（`submission-history`、`submission-history-image-*`、`proof-*`、`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`、`btn-admin-void`）仍未登記。屬既有漂移，非 M40 引入 | 選做：該列改為「`payment-block-{paymentId}` 與其內全部 testid」，或逐一列出 |
+| R6-6 | 建議 | M40「E2E 相容」、§13 | TS-020 AR-15 / AR-18 新增的「`VOID` 退款卡 hint 數量 0」與 AC-3.7 步驟在 M40 上線前跑必紅（現況 VOID 退款仍無條件顯示文案）。流程上本來就是 SD 核准 → /dev → /e2e-write，但 M40 未寫順序 | M40 補一句「TS 回寫後的新步驟需與 M40 前端同一次部署，或在 M40 部署後才合併 spec」 |
+
+### 其他檢查（無問題）
+
+- **協商頁 payment 範圍**：`ModificationDetailPage.tsx:429` `filter={(p) => p.paymentId === mod.payment!.paymentId}`，SD §9.1 補登「只列該變更的 payment」與實作一致；調解後 M1 的 `MODIFICATION_REFUND` 為 `VOID`（未匯出作廢 / 已匯出作廢並另補 `ADMIN_ADJUSTMENT`），協商頁只列 VOID 那筆，hint 0 可在真實後端驗。
+- **`diffText` 不改**：`ModificationPreviewAmounts.tsx:44、57` 共用，另開協商頁專用函式正確隔離 CQ-21。
+- **`modificationDraft.ts` 引用 `isMediatedModification`**：`statusLabels.ts` 只 `import type` from `orderApi`，無循環。
+- **未知值**：`PaymentView.purpose` 為 `string`，真值表「未知 `purpose` / `status` / 角色一律 null」有對應測試列。
+- **跨 SD**：`PaymentSection` 只被 SD-ORDER 頁使用；其他 SD 與 SD-NOTIFY 通知內文無「退款帳號請與飼主自行聯繫」；TS-007 / TS-023 / TS-JOURNEY-04 引用此文案，回寫已列交 `/ts`。
+- **安全**：不新增 API、不暴露帳號（REFUND `accountSnapshot` 一律 null 不變）；角色只影響文案，無授權意義。
+
+### 待使用者回答
+
+無。R6-1 ~ R6-6 皆為 SD 作者可直接修的文件澄清。
+
+### 狀態
+
+SD-ORDER 維持 In Review；修正 R6-1、R6-2 後可送使用者核准。
+
+---
+
+## 第 7 輪（2026-12-28，第 6 輪 R6-1 ~ R6-6 修正複審）
+
+> 範圍：`git diff -- docs/sd`（未 commit）中第 6 輪修正處：SD-ORDER §1.10 PRD-020 AC-3.7 列、M40（E2E 部署順序、E2E 相容）、§9.1 `/owner/orders/:orderId` 列、§9.2「退款帳號提示」首句與「E2E 斷言前提」、§10.3 前端 / 後端測試、§13 2026-12-28 修正列；SD-FRONTEND-SPEC §4 付款區塊列、§6.4.2。
+> 唯讀查證：`AdminMediationTestBase.java:70-87`（`awaitingRefund()` / `awaitingSupplement()`）、`OrderIntegrationTestBase.java:114`（`planA` 單價 500）、`:140`（`advance`）、`MediationIntegrationTest.java:314-333`（AC-3.2 MS 流程）、`OrderDetailMediationIntegrationTest.java:270-300`（AC-3.6 O15 用 `exported=true`）；`ModificationQueryService.java:76-80`（E19 `netPaid` / `diff` 取 `agreed_*` 欄位）；`OwnerOrderDetail.tsx:347-357`、`SitterOrderDetail.tsx:539-543`、`ModificationDetailPage.tsx:425-437`；`PaymentSection.tsx` 全部 24 個 testid；`OrderListPage.tsx:41-46`、`SitterLedger.tsx:105-110`、`OwnerOrderDetail.tsx:286-291`、`SitterOrderDetail.tsx:417-422`；PRD-007 AC-1.2、PRD-020 AC-2.2 / AC-3.2 / AC-3.7。
+
+### 結論
+
+**可送使用者核准**：第 6 輪 6 項全部解決；0 項阻擋、0 項重要、3 項建議（皆文件精確度，不影響設計）。AC：PRD-007 24 / 24、PRD-020 23 / 23，SD 合計 179 / 179（本輪修正未增減 §1 列）。
+
+### 第 6 輪項目核對
+
+| # | 結果 | 查證 |
+|---|------|------|
+| R6-1 | 已解決 | §1.10 與 §10.3 改為獨立 `@Test`、`@DisplayName` 以 `PRD-020 AC-3.7` 開頭，去掉條件語。fixture 可達：同類別 extends `AdminMediationTestBase`，`awaitingRefund()`（3 行程 × `planA` 500，減 1 → 新總額 1000、淨額 1500、差額 −500）與 `awaitingSupplement()`（2 行程 + 新增 1 × 500 → +500）皆在 base；MS 調解前置照 `MediationIntegrationTest.supplementVoided`（飼主 `submitProof` → `advance(72h)`（`OrderIntegrationTestBase:140`）→ 保母 `paymentDispute` → `mediate`），全部 helper 在繼承鏈內。注意 MS 訂單無 `DONE` 行程，E29 結果為 O17 `CANCELLED`；SD 只寫「調解前、後」未宣稱 O15，與 PRD-020 AC-3.7「調解成功後」一致 |
+| R6-2 | 已解決 | §9.1 飼主列補「`COMPLETED` 不渲染付款區塊」，與 `OwnerOrderDetail.tsx:347-348` 相符；保母頁 `:539` 無此條件，SD 敘述正確。§9.2「E2E 斷言前提」與上游一致：O17 可產生 `ADMIN_ADJUSTMENT`（PRD-020 AC-2.2 調解退款 2000 → `CANCELLED` + `ADMIN_ADJUSTMENT` 2000 `VERIFIED`），故飼主視角 `ADMIN_ADJUSTMENT` 斷言有真實可達的頁面；協商頁 `filter` 只留 `mod.payment`、不受訂單狀態限制，`VOID` 退款可在此驗。PRD-007 AC-1.2「三處結果相同」在 `COMPLETED` 時飼主頁為「不渲染」，不與「不顯示」衝突；PRD-020 AC-3.7 不涉及付款區塊，無衝突 |
+| R6-3 | 已解決 | §9.2 改「四個位置」並註明與 PRD「三處」的對應；§1.3 AC-1.2 列仍寫「三處付款區塊（飼主 / 保母訂單詳情、協商頁、ADMIN…）」，與 PRD 用語一致，可接受 |
+| R6-4 | 已解決（見 R7-3 小瑕疵） | §6.4.2 已寫明列表 / 收款分頁缺值為空白、改用共用函式後為「—」，與 `OrderListPage.tsx:42`（直接印 `undefined`）、`SitterLedger.tsx:106`（`?? ''`）相符 |
+| R6-5 | 已解決 | §4 列出的 23 個既有 testid 與新 `payment-refund-account-hint`，逐一 grep `frontend/src` 皆在 `PaymentSection.tsx`（`payment-block-` :309、`payment-status` :318（`testId` prop）、`payment-amount` :321、`payment-due-at` :325、`payment-account-snapshot` :330、`payment-action-error` :479、`payment-refund-dispute-link` :389、`submission-history` :79、`-item-` :95、`-image-` :50、`proof-*` :191 / :206 / :219 / :229、`btn-verify-payment` :365、`btn-reject-payment` :375、`reject-reason-input` :404、`reject-submit-btn` :425、`reject-overdue-dialog` / `-btn-confirm` / `-btn-cancel` :494-496、`btn-admin-void` :440、`admin-void-input-reason` :453、`admin-void-btn-confirm` :468）；反向檢查元件內無未登記 testid。名稱全部一致 |
+| R6-6 | 已解決 | M40 補「spec 須與 M40 同一個 PR，或 M40 部署後才合併 / 觸發 `deploy.yml`」，列出受影響 TS |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R7-1 | 建議 | §1.10 AC-3.7 列「測試」、§10.3「後端」 | M1 案例未指定調解方式。E19 `netPaid` / `diff` 現取 `agreed_*` 欄位（`ModificationQueryService.java:80`）；若 M1 走「未匯出」（退款 VOID、無 `ADMIN_ADJUSTMENT`），實際淨額仍是 1500，即使日後有人把 E19 改成即時加總也測不出來，「鎖住 E29 不改 `agreed_*`」的目的只達一半。MS 案例（補款 VOID）同樣不區分 | M1 寫明 `refundDecisions` `exported=true`（同 AC-3.6 `endedReasonO15`，會新增 `ADMIN_ADJUSTMENT`、實際淨額變 1000），並斷言 E19 `netPaid` 仍為 1500 |
+| R7-2 | 建議 | §10.1 測試類別表 `OrderDetailMediationIntegrationTest` 列（約第 2409 行） | AC 欄仍只寫「PRD-020 AC-3.3、AC-3.4、AC-3.6」，說明欄也沒有 AC-3.7 案例；§1.10 與 §10.3 已改，三處不一致，`/impl-review` / `/project-auditor` 從類別表反查 AC 時會漏 AC-3.7 | AC 欄補「AC-3.7」，說明欄末加一句「（2026-12-28，AC-3.7）M1 / MS 調解前後 E19 金額相同，見 §10.3」 |
+| R7-3 | 建議 | SD-FRONTEND-SPEC §6.4.2「飼主 / 保母訂單詳情…與本規則完全相同」 | 唯一差異：`firstServiceDate` 缺而 `lastServiceDate` 有值時，內聯寫法輸出「— ~ {last}」，共用函式輸出「—」。API 兩者同有同無，實務不會發生 | 「完全相同」改「除 first 缺、last 有（實務不發生）外相同」，或不改 |
+
+### 其他檢查（無問題）
+
+- **修正未引入新衝突**：§13 修正列、M40、§9.1、§9.2、§10.3 用語一致；`payment-refund-account-hint` 不以 `payment-block-` 開頭，既有 prefix 計數選擇器不受影響（同第 6 輪）。
+- **安全 / 資料 / API**：本輪只改文件說明與測試規劃，無 API、遷移、權限變更。
+- **跨 SD**：`PaymentSection` 仍只被 SD-ORDER 頁面使用；SD-FRONTEND-SPEC 改動只擴充例外表與格式節，不影響其他 SD。
+
+### 待使用者回答
+
+無。R7-1 ~ R7-3 為 SD 作者可直接修的文件精確度問題，不修也不影響核准；建議 R7-1、R7-2 順手修。
+
+### 狀態
+
+SD-ORDER 維持 In Review；第 6 輪重要項已解決，可送使用者核准（R7-1、R7-2 建議核准前一併修）。
