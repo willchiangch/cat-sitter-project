@@ -1379,27 +1379,49 @@ test.describe('TS-JOURNEY-04 訂單變更協商全流程', { tag: '@journey' }, 
     );
 
     await step(
-      'J4-18 保母退款區塊：$ 800、「退款帳號請與飼主自行聯繫」、無快照與期限、尚未上傳憑證',
+      'J4-18 保母協商頁退款區塊：$ 800、提示 1 個「退款帳號請與飼主自行聯繫」、無飼主句、無快照與期限、尚未上傳憑證',
       sitterPage,
       async () => {
         await sitterPage.goto(modPath(orderId, mod2));
         const block = sitterPage.getByTestId(`payment-block-${refundId}`);
+        await expect(block).toBeVisible();
         await expect(block.getByTestId('payment-amount')).toHaveText(money(800));
-        await expect(block).toContainText('退款帳號請與飼主自行聯繫');
+        const hint = block.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText('退款帳號請與飼主自行聯繫');
+        await expect(block).not.toContainText('請將退款帳號提供給保母');
         await expect(block.getByTestId('payment-account-snapshot')).toHaveCount(0);
         await expect(block.getByTestId('payment-due-at')).toHaveCount(0);
         await expect(block.getByTestId('submission-history')).toContainText('尚未上傳憑證');
       }
     );
+    await step(
+      'J4-18 飼主協商頁退款區塊：提示 1 個「請將退款帳號提供給保母」、無保母句、無快照',
+      ownerPage,
+      async () => {
+        await ownerPage.goto(modPath(orderId, mod2));
+        const block = ownerPage.getByTestId(`payment-block-${refundId}`);
+        await expect(block).toBeVisible();
+        const hint = block.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText('請將退款帳號提供給保母');
+        await expect(block).not.toContainText('退款帳號請與飼主自行聯繫');
+        await expect(block.getByTestId('payment-account-snapshot')).toHaveCount(0);
+      }
+    );
     await apiStep(
-      'J4-18 sitter E10 退款：allowedActions=["UPLOAD"]、無 dueAt / accountSnapshot',
+      'J4-18 sitter E10 退款：allowedActions=["UPLOAD"]、無 dueAt / accountSnapshot；owner E10 MODIFICATION_REFUND UNPAID、無 accountSnapshot',
       async () => {
         const pays = unwrap(await orderApi.listPayments(request, sitter, orderId), 'E10');
         const refund = pays.find((x) => x.paymentId === refundId);
         expect(refund?.allowedActions).toEqual(['UPLOAD']);
         expect(refund).not.toHaveProperty('dueAt');
         expect(refund).not.toHaveProperty('accountSnapshot');
-        return refund;
+        const ownerPays = unwrap(await orderApi.listPayments(request, owner, orderId), 'E10');
+        const ownerRefund = ownerPays.find((x) => x.paymentId === refundId);
+        expect(ownerRefund).toMatchObject({ purpose: 'MODIFICATION_REFUND', status: 'UNPAID' });
+        expect(ownerRefund).not.toHaveProperty('accountSnapshot');
+        return { sitter: refund, owner: ownerRefund };
       }
     );
 

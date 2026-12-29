@@ -38,10 +38,10 @@ import {
 /**
  * TS-007 線下付款憑證上傳與核對（mock）。
  * TS-007 整份為旅程型；本檔依 SD-ORDER §8.4 M30 改寫為「只驗畫面」的 mock spec：付款區塊依 E10 / E12 回應渲染、
- * 前端組 E11 / E14 / E15 / E16 請求、錯誤碼文案。覆蓋 P-02、P-04、P-05、P-07、P-11、P-17、P-19、P-23、P-38、P-39、
+ * 前端組 E11 / E14 / E15 / E16 請求、錯誤碼文案。覆蓋 P-02、P-04、P-05、P-05a、P-05b、P-05g、P-07、P-11、P-17、P-19、P-23、P-38、P-39、
  * PV-02、PV-06、PV-07、PV-09、PV-12、PV-13、PV-15、PV-28、PV-31、PV-34~36、PS-01、PS-02、PS-09、PS-12、PS-13、
- * PS-16、PS-17、PS-22、PS-23、PS-26、PS-30。狀態轉移、權限、冪等、競爭、排程、通知與 inspect 由 journey
- * `offline-payment.spec.ts`（journeys/）與後端 IT 負責。
+ * PS-16、PS-17、PS-22、PS-23、PS-26、PS-30。退款帳號提示的真實後端步驟（P-05 ~ P-05f、P-07a）在
+ * journeys/offline-payment.spec.ts；其餘狀態轉移、權限、冪等、競爭、排程、通知與 inspect 由後端 IT 負責。
  */
 
 const ORDER_ID = 'a0000007-0000-4000-8000-000000000001';
@@ -176,6 +176,105 @@ async function mockOrderApis(page: Page, s: OrderMockState) {
 const block = (page: Page, paymentId: string) => page.getByTestId(`payment-block-${paymentId}`);
 const badge = (page: Page) => page.getByTestId('order-status-badge').first();
 
+const HINT_SITTER = '退款帳號請與飼主自行聯繫';
+const HINT_OWNER = '請將退款帳號提供給保母';
+const R1_ID = 'payment-refund-r1';
+const R2_ID = 'payment-refund-r2';
+
+/** MODIFICATION_REFUND（無帳號快照、無期限） */
+const refundPayment = (overrides: Partial<PaymentView> = {}): PaymentView => {
+  const p = buildPayment({
+    paymentId: REFUND_ID,
+    direction: 'REFUND',
+    purpose: 'MODIFICATION_REFUND',
+    amount: 1200,
+    status: 'UNPAID',
+    ...overrides
+  });
+  delete p.accountSnapshot;
+  delete p.dueAt;
+  return p;
+};
+
+/** O_REFUND：變更 AWAITING_REFUND、退款 UNPAID 尚無 submission（P-05 / P-05a / P-05b） */
+const refundUnpaidState = (role: 'OWNER' | 'SITTER'): OrderMockState => {
+  const refund = refundPayment({ allowedActions: role === 'SITTER' ? ['UPLOAD'] : [] });
+  const payments = [initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME }), refund];
+  return {
+    detail: detailOf(role, {
+      status: 'CONFIRMED',
+      payments,
+      openModification: { modificationId: MOD_ID, status: 'AWAITING_REFUND', initiatedBy: 'OWNER' }
+    }),
+    payments,
+    submissions: {},
+    modification: buildModificationDetail({
+      modificationId: MOD_ID,
+      status: 'AWAITING_REFUND',
+      newTotalAmount: 1800,
+      netPaid: 3000,
+      diff: -1200,
+      payment: {
+        paymentId: REFUND_ID,
+        direction: 'REFUND',
+        purpose: 'MODIFICATION_REFUND',
+        amount: 1200,
+        status: 'UNPAID'
+      }
+    })
+  };
+};
+
+/** P-05g：INITIAL VERIFIED + R1 MODIFICATION_REFUND VERIFIED（1 筆 ACCEPTED）+ R2 MODIFICATION_REFUND VOID（1 筆 SUBMITTED） */
+const verifiedVoidState = (role: 'OWNER' | 'SITTER' | 'ADMIN'): OrderMockState => {
+  const payments = [
+    initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME }),
+    refundPayment({
+      paymentId: R1_ID,
+      amount: 600,
+      status: 'VERIFIED',
+      verifiedAt: MOCK_SERVER_TIME,
+      currentSubmissionId: 'sub-r1'
+    }),
+    refundPayment({
+      paymentId: R2_ID,
+      amount: 600,
+      status: 'VOID',
+      voidedAt: MOCK_SERVER_TIME,
+      currentSubmissionId: 'sub-r2'
+    })
+  ];
+  return {
+    detail: detailOf(role, { status: role === 'ADMIN' ? 'CANCELLED' : 'CONFIRMED', payments }),
+    payments,
+    submissions: {
+      [R1_ID]: [
+        buildSubmission({
+          submissionId: 'sub-r1',
+          status: 'ACCEPTED',
+          lastFive: '54321',
+          verifiedAt: MOCK_SERVER_TIME
+        })
+      ],
+      [R2_ID]: [buildSubmission({ submissionId: 'sub-r2', lastFive: '11111' })]
+    }
+  };
+};
+
+/** R1、R2 容器可見後，兩容器內提示數量 0、兩句皆不出現 */
+async function expectNoHint(page: Page) {
+  const counts: Record<string, number> = {};
+  for (const id of [R1_ID, R2_ID]) {
+    const b = block(page, id);
+    await expect(b).toBeVisible();
+    await expect(b.getByTestId('payment-refund-account-hint')).toHaveCount(0);
+    await expect(b).not.toContainText(HINT_SITTER);
+    await expect(b).not.toContainText(HINT_OWNER);
+    counts[id] = await b.getByTestId('payment-refund-account-hint').count();
+  }
+  return { hintCount: counts };
+}
+
 test.afterEach(({ page }) => assertNoUnmockedApi(page));
 
 test.describe('TS-007 §2.1 付款頁與上傳憑證', () => {
@@ -231,39 +330,23 @@ test.describe('TS-007 §2.1 付款頁與上傳憑證', () => {
     });
   });
 
-  test('P-05：保母退款區塊（無帳號快照、無期限、免責與後五碼標籤）', async ({ page }) => {
+  test('P-05：保母退款區塊（提示 1 個保母句、無飼主句、無帳號快照與期限、免責與後五碼標籤）', async ({
+    page
+  }) => {
     await mockDemoSession(page, 'sitter');
-    const refund = buildPayment({
-      paymentId: REFUND_ID,
-      direction: 'REFUND',
-      purpose: 'MODIFICATION_REFUND',
-      amount: 1200,
-      status: 'UNPAID',
-      allowedActions: ['UPLOAD']
-    });
-    delete refund.accountSnapshot;
-    delete refund.dueAt;
-    await mockOrderApis(page, {
-      detail: detailOf('SITTER', {
-        status: 'CONFIRMED',
-        payments: [initial({ status: 'VERIFIED' }), refund],
-        openModification: {
-          modificationId: MOD_ID,
-          status: 'AWAITING_REFUND',
-          initiatedBy: 'OWNER'
-        }
-      }),
-      payments: [initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME }), refund],
-      submissions: {}
-    });
+    await mockOrderApis(page, refundUnpaidState('SITTER'));
     await step(
-      'P-05 保母開訂單定位退款區塊：$ 1,200、自行聯繫文案、無快照與期限、未勾免責送出停用',
+      'P-05 保母開訂單定位退款區塊：$ 1,200、提示「退款帳號請與飼主自行聯繫」、無快照與期限、未勾免責送出停用',
       page,
       async () => {
         await page.goto(`/sitter/orders/${ORDER_ID}`);
         const b = block(page, REFUND_ID);
+        await expect(b).toBeVisible();
         await expect(b.getByTestId('payment-amount')).toHaveText('$ 1,200');
-        await expect(b).toContainText('退款帳號請與飼主自行聯繫');
+        const hint = b.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText(HINT_SITTER);
+        await expect(b).not.toContainText(HINT_OWNER);
         await expect(b.getByTestId('payment-account-snapshot')).toHaveCount(0);
         await expect(b.getByTestId('payment-due-at')).toHaveCount(0);
         await expect(b.getByTestId('submission-history')).toContainText('尚未上傳憑證');
@@ -275,6 +358,125 @@ test.describe('TS-007 §2.1 付款頁與上傳憑證', () => {
           'proof-last5-input'
         );
         await expect(b.getByTestId('proof-submit-btn')).toBeDisabled();
+      }
+    );
+  });
+
+  test('P-05a：保母協商頁只列該變更的退款 payment、提示保母句', async ({ page }) => {
+    await mockDemoSession(page, 'sitter');
+    await mockOrderApis(page, refundUnpaidState('SITTER'));
+    await step(
+      'P-05a 保母訂單頁點開協商頁：payment-block 恰 1 個為退款、$ 1,200、提示保母句、無飼主句、送出停用',
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await page.getByTestId('sitter-order-detail-btn-open-modification').click();
+        await expect(page).toHaveURL(new RegExp(`/orders/${ORDER_ID}/modifications/${MOD_ID}$`));
+        const b = block(page, REFUND_ID);
+        await expect(b).toBeVisible();
+        const blocks = page.locator('[data-testid^="payment-block-"]');
+        await expect(blocks).toHaveCount(1);
+        await expect(blocks.first()).toHaveAttribute('data-testid', `payment-block-${REFUND_ID}`);
+        await expect(b.getByTestId('payment-amount')).toHaveText('$ 1,200');
+        const hint = b.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText(HINT_SITTER);
+        await expect(b).not.toContainText(HINT_OWNER);
+        await expect(b.getByTestId('submission-history')).toContainText('尚未上傳憑證');
+        await expect(b.getByTestId('proof-submit-btn')).toBeVisible();
+        await expect(b.getByTestId('proof-submit-btn')).toBeDisabled();
+      }
+    );
+  });
+
+  test('P-05b：飼主訂單頁與協商頁退款區塊提示飼主句、無輸入與聯絡入口、無上傳表單', async ({
+    page
+  }) => {
+    await mockDemoSession(page, 'client');
+    await mockOrderApis(page, refundUnpaidState('OWNER'));
+    const expectOwnerBlock = async () => {
+      const b = block(page, REFUND_ID);
+      await expect(b).toBeVisible();
+      const hint = b.getByTestId('payment-refund-account-hint');
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toHaveText(HINT_OWNER);
+      await expect(b).not.toContainText(HINT_SITTER);
+      await expect(hint.locator('a, button, input')).toHaveCount(0);
+      for (const id of [
+        'payment-account-snapshot',
+        'proof-disclaimer-checkbox',
+        'proof-last5-input',
+        'proof-file-input',
+        'proof-submit-btn',
+        'btn-verify-payment'
+      ])
+        await expect(b.getByTestId(id)).toHaveCount(0);
+    };
+    await step(
+      'P-05b 飼主開訂單定位退款區塊：提示「請將退款帳號提供給保母」、無保母句、無輸入 / 聯絡入口、無上傳表單與確認鈕',
+      page,
+      async () => {
+        await page.goto(`/owner/orders/${ORDER_ID}`);
+        await expectOwnerBlock();
+      }
+    );
+    await step('P-05b 飼主點開協商頁：同一退款區塊斷言相同', page, async () => {
+      await page.getByTestId('owner-order-detail-btn-open-modification').click();
+      await expect(page).toHaveURL(new RegExp(`/orders/${ORDER_ID}/modifications/${MOD_ID}$`));
+      await expectOwnerBlock();
+    });
+  });
+
+  for (const [role, session, path] of [
+    ['OWNER', 'client', '/owner/orders'],
+    ['SITTER', 'sitter', '/sitter/orders']
+  ] as const) {
+    test(`P-05g（${role}）：退款 VERIFIED / VOID 不顯示提示；對照組 R1 UNPAID 顯示`, async ({
+      page
+    }) => {
+      await mockDemoSession(page, session);
+      const state = verifiedVoidState(role);
+      await mockOrderApis(page, state);
+      await step(
+        `P-05g ${role} 開 CONFIRMED 訂單：R1（VERIFIED）、R2（VOID）容器皆可見、提示數量 0、兩句皆不出現`,
+        page,
+        async () => {
+          await page.goto(`${path}/${ORDER_ID}`);
+          return expectNoHint(page);
+        }
+      );
+      await step(
+        `P-05g ${role} 對照組：R1 改 UNPAID 重新載入 → R1 提示 1 個「${role === 'OWNER' ? HINT_OWNER : HINT_SITTER}」`,
+        page,
+        async () => {
+          state.payments = state.payments.map((x) =>
+            x.paymentId === R1_ID ? { ...x, status: 'UNPAID', verifiedAt: undefined } : x
+          );
+          state.submissions = { ...state.submissions, [R1_ID]: [] };
+          await page.reload();
+          const b = block(page, R1_ID);
+          await expect(b).toBeVisible();
+          const hint = b.getByTestId('payment-refund-account-hint');
+          await expect(hint).toHaveCount(1);
+          await expect(hint).toHaveText(role === 'OWNER' ? HINT_OWNER : HINT_SITTER);
+          await expect(block(page, R2_ID).getByTestId('payment-refund-account-hint')).toHaveCount(
+            0
+          );
+        }
+      );
+    });
+  }
+
+  test('P-05g（ADMIN）：CANCELLED 訂單退款 VERIFIED / VOID 不顯示提示', async ({ page }) => {
+    await mockDemoSession(page, 'admin');
+    await mockOrderApis(page, verifiedVoidState('ADMIN'));
+    await step(
+      'P-05g ADMIN 開訂單：R1（VERIFIED）、R2（VOID）容器皆可見、提示數量 0、兩句皆不出現',
+      page,
+      async () => {
+        await page.goto(`/admin/orders/${ORDER_ID}`);
+        await expect(page.getByTestId('admin-order-detail')).toBeVisible();
+        return expectNoHint(page);
       }
     );
   });

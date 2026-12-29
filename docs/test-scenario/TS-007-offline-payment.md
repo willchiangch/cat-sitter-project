@@ -6,7 +6,7 @@
 | 對應 PRD | PRD-007（前置資料借用 PRD-005 送單、PRD-006 報價、PRD-016 / PRD-023 變更、PRD-024 款項爭議、PRD-027 保母取消、PRD-025 收款帳號） |
 | 對應 SD | SD-ORDER（§6.3 E2、E10–E16、E27、E28、C1–C10；§8.1 C2–C4；§9.1、§9.3 testid；§9.2「退款帳號提示」真值表與 E2E 斷言前提（M40）；§10.3 後端測試類別；§10.4 測試資料端點與 inspect） |
 | 類型 | 旅程（打真後端） |
-| 自動化路徑 | `frontend/e2e/journeys/offline-payment.spec.ts`（新建） |
+| 自動化路徑 | `frontend/e2e/offline-payment.spec.ts`（mock，畫面步驟，含 P-05 ~ P-05b、P-05g）；`frontend/e2e/journeys/offline-payment.spec.ts`（真後端，P-05 ~ P-05f、P-07a） |
 | 自動化狀態 | ⬜ 未自動化 |
 
 > TS 只依 PRD-007、SD-ORDER、SD-FULFILL、DOMAIN-BASELINE 撰寫，未參考程式碼。

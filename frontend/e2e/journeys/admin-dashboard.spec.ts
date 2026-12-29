@@ -4,7 +4,8 @@ import type {
   MediationRequest,
   ModificationDetail,
   ModificationSummary,
-  OrderDetail
+  OrderDetail,
+  PaymentView
 } from '../../src/api/orderApi';
 import { step, apiStep } from '../support/evidence';
 import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
@@ -50,8 +51,9 @@ import {
 } from './helpers';
 
 /**
- * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2026-12-27）。打真後端（CI = 正式站）。
- * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR（含 §2.6.1 AR-09 ~ AR-21）、§3 AE（共 83 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
+ * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2026-12-29）。打真後端（CI = 正式站）。
+ * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR（含 §2.6.1 AR-09 ~ AR-25、§2.6.2 AR-26 ~ AR-30）、§3 AE（共 92 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
+ * AR-15、AR-17、AR-18、AR-22 ~ AR-25、AR-30 依賴 SD-ORDER M40 前端（退款帳號提示、「（未執行）」、服務期間），M40 未部署前跑正式站必失敗。
  *
  * - 每個 test 自己 provision 帳號與訂單（§1），可獨立重跑；清除由 cleanup-e2e-journeys 負責（§1.3 末）。
  * - ADMIN session 暫用 provisionAndLogin 密碼登入（TS §0、§5 Q-1，待 SD-IDENTITY R2）。
@@ -573,9 +575,84 @@ async function openModificationFromHistory(
     url: new URL(page.url()).pathname,
     status,
     buttons,
-    e19: { status: res.status, endedReason: res.endedReason, allowedActions: res.allowedActions }
+    e19: { status: res.status, endedReason: res.endedReason, allowedActions: res.allowedActions },
+    e19Body: res
   };
 }
+
+// ============================================================================
+// §2.6.1 差額加註 / 退款提示（AC-3.7、PRD-007 AC-1.2）共用斷言
+// ============================================================================
+
+const NOT_EXECUTED = '（未執行）';
+const HINT_SITTER = '退款帳號請與飼主自行聯繫';
+const HINT_OWNER = '請將退款帳號提供給保母';
+
+/**
+ * 協商頁金額卡：「差額加註」（mediated=true，`{diffText}（未執行）`）或「差額不加註」（`{diffText}` 且不含「（未執行）」）；
+ * amounts 為卡內須出現的金額（新總額、已收淨額）
+ */
+async function expectDiffCard(
+  page: Page,
+  o: { diffText: string; mediated: boolean; amounts?: string[]; absent?: string[] }
+) {
+  const card = page.getByTestId('modification-detail-diff');
+  await expect(card).toBeVisible();
+  if (o.mediated) {
+    await expect(card).toContainText(`${o.diffText}${NOT_EXECUTED}`);
+  } else {
+    await expect(card).toContainText(o.diffText);
+    await expect(card).not.toContainText(NOT_EXECUTED);
+  }
+  for (const a of o.amounts ?? []) await expect(card).toContainText(a);
+  for (const a of o.absent ?? []) await expect(card).not.toContainText(a);
+  await card.scrollIntoViewIfNeeded();
+  return (await card.innerText()).replace(/\s+/g, ' ').trim();
+}
+
+/** 「退款提示為 0」：先斷言 payment-block-{id} 可見，再斷言其內 testid 與兩種文案皆 0（區塊不可見即失敗） */
+async function expectNoRefundHint(page: Page, paymentId: string) {
+  const block = page.getByTestId(`payment-block-${paymentId}`);
+  await expect(block).toBeVisible();
+  await expect(block.getByTestId('payment-refund-account-hint')).toHaveCount(0);
+  await expect(block.getByText(HINT_SITTER)).toHaveCount(0);
+  await expect(block.getByText(HINT_OWNER)).toHaveCount(0);
+  return {
+    paymentId,
+    blockVisible: await block.isVisible(),
+    hintCount: await block.getByTestId('payment-refund-account-hint').count(),
+    status: await block.getByTestId('payment-status').getAttribute('data-status')
+  };
+}
+
+const payBrief = (x: PaymentView | undefined) =>
+  x && {
+    paymentId: x.paymentId,
+    purpose: x.purpose,
+    method: x.method,
+    status: x.status,
+    amount: x.amount
+  };
+
+/** 協商頁（AR-24 / AR-25 / AR-27 / AR-28 / AR-30）：goto 後等 modification-detail-diff 可見，回頁面 E19 回應 */
+async function gotoModification(page: Page, orderId: string, modId: string) {
+  const e19 = trackApiCalls(page, 'GET', `/api/orders/${orderId}/modifications/${modId}`);
+  await page.goto(`/orders/${orderId}/modifications/${modId}`);
+  await expect(page.getByTestId('modification-detail-status')).toBeVisible();
+  await expect(page.getByTestId('modification-detail-diff')).toBeVisible();
+  return okResponseOf<ModificationDetail>(e19, 'E19');
+}
+
+const modAmounts = (m: ModificationDetail) => ({
+  status: m.status,
+  hasEndedReason: Object.prototype.hasOwnProperty.call(m, 'endedReason'),
+  endedReason: m.endedReason,
+  newTotalAmount: m.newTotalAmount,
+  netPaid: m.netPaid,
+  diff: m.diff,
+  paymentId: m.payment?.paymentId,
+  allowedActions: m.allowedActions
+});
 
 const pickMod = (m: ModificationSummary | undefined) =>
   m && {
@@ -2951,7 +3028,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
   });
 
   // --------------------------------------------------------------------------
-  test('§2.6 補款爭議調解與通知（AR-03、AR-04、AR-21：M-SUP，ownerQ / sitterQ）', async ({
+  test('§2.6 補款爭議調解與通知（AR-03、AR-04、AR-21、AR-24、AR-25：M-SUP，ownerQ / sitterQ）', async ({
     request,
     browser
   }) => {
@@ -3129,11 +3206,50 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
 
+    // ---- AR-24 / AR-25 MS 協商頁「應補款 $ 500（未執行）」（PRD-020 AC-3.7） ----
+    const supDiff = async (page: Page) => {
+      const res = await gotoModification(page, sup.orderId, sup.mod);
+      const status = await expectMediatedStatus(
+        page.getByTestId('modification-detail-status'),
+        page.getByTestId('modification-detail-mediated-note')
+      );
+      const diff = await expectDiffCard(page, {
+        diffText: '應補款 $ 500',
+        mediated: true,
+        amounts: ['$ 2,000', '$ 1,500'],
+        absent: ['應退款']
+      });
+      const buttons = await expectNoModificationActions(page);
+      expect(res).toMatchObject({
+        status: 'REJECTED',
+        endedReason: 'ADMIN_MEDIATED',
+        newTotalAmount: 2000,
+        netPaid: 1500,
+        diff: 500
+      });
+      await page.getByTestId('modification-detail-diff').scrollIntoViewIfNeeded();
+      return { status, diff, buttons, e19: modAmounts(res) };
+    };
+    const ownerQPage = await openBrowserAs(browser, p.owner);
+    await step(
+      'AR-24 ownerQ /orders/{M-SUP}/modifications/{MS}：平台調解結束；金額卡「應補款 $ 500（未執行）」、$ 2,000 / $ 1,500、無「應退款」；無動作按鈕；頁面 E19 議定值 2000 / 1500 / 500',
+      ownerQPage,
+      () => supDiff(ownerQPage)
+    );
+    const sitterQPage = await openBrowserAs(browser, p.sitter);
+    await step(
+      'AR-25 sitterQ /orders/{M-SUP}/modifications/{MS}：同 AR-24（SITTER token）',
+      sitterQPage,
+      () => supDiff(sitterQPage)
+    );
+
     await adminPage.context().close();
+    await ownerQPage.context().close();
+    await sitterQPage.context().close();
   });
 
   // --------------------------------------------------------------------------
-  test('§2.6.1 調解結束的變更顯示（AR-09 ~ AR-19：M-END，M0 對照組）', async ({
+  test('§2.6.1 調解結束的變更顯示（AR-09 ~ AR-19、AR-22、AR-23：M-END，M0 對照組）', async ({
     request,
     browser
   }) => {
@@ -3242,7 +3358,56 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
 
-    await apiStep(
+    // ---- AR-22 調解前：M1 協商頁差額不加註、飼主 UNPAID 退款提示 1 ----
+    const base = await apiStep(
+      'AR-22 調解前 ownerA E19（M1）基準：AWAITING_REFUND、newTotalAmount=1000、netPaid=1500、diff=-500、無 endedReason 鍵；payment = INSPECT 的 MODIFICATION_REFUND（UNPAID、500）',
+      async () => {
+        const m1 = unwrap(await orderApi.getModification(request, p.owner, end.orderId, M1), 'E19');
+        expect(m1).toMatchObject({
+          status: 'AWAITING_REFUND',
+          newTotalAmount: 1000,
+          netPaid: 1500,
+          diff: -500
+        });
+        expect(m1).not.toHaveProperty('endedReason');
+        const refund = before.inspect.payments.find((x) => x.purpose === 'MODIFICATION_REFUND');
+        expect(refund).toMatchObject({ paymentId: end.R, status: 'UNPAID', amount: 500 });
+        expect(m1.payment?.paymentId).toBe(refund?.paymentId);
+        return { e19M1: modAmounts(m1), inspectRefund: refund };
+      }
+    );
+    const ownerPage = await openBrowserAs(browser, p.owner);
+    await step(
+      'AR-22 飼主 /orders/{M-END}/modifications/{M1}（DISPUTED）：差額不加註「應退款 $ 500」、$ 1,000 / $ 1,500；payment-block-{R} 飼主提示「請將退款帳號提供給保母」',
+      ownerPage,
+      async () => {
+        const res = await gotoModification(ownerPage, end.orderId, M1);
+        expect(modAmounts(res)).toEqual(base.e19M1);
+        const chip = ownerPage.getByTestId('modification-detail-status');
+        await expect(chip).toHaveAttribute('data-status', 'AWAITING_REFUND');
+        expect(await chip.getAttribute('data-ended-reason')).toBeNull();
+        const diff = await expectDiffCard(ownerPage, {
+          diffText: '應退款 $ 500',
+          mediated: false,
+          amounts: ['$ 1,000', '$ 1,500']
+        });
+        const block = ownerPage.getByTestId(`payment-block-${end.R}`);
+        await expect(block).toBeVisible();
+        const hint = block.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText(HINT_OWNER);
+        await expect(block.getByText(HINT_SITTER)).toHaveCount(0);
+        await block.scrollIntoViewIfNeeded();
+        return {
+          chip: await chipAttrs(chip),
+          diff,
+          refundBlock: { paymentId: end.R, hint: await hint.textContent() },
+          e19: modAmounts(res)
+        };
+      }
+    );
+
+    const ar10 = await apiStep(
       'AR-10 admin E29（basis=雙方同意退還第二天費用、adjustment 500）→ 200 COMPLETED；INSPECT V2 CANCELLED、待辦 RESOLVED / ADMIN_MEDIATED、ORDER_MEDIATED rejectedModificationIds=[M1]',
       async () => {
         const r = await orderApi.adminMediate(request, admin, end.orderId, {
@@ -3268,6 +3433,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         expect(log?.payload?.rejectedModificationIds).toEqual([M1]);
         return {
           e29: { status: r.status, body: r.body, idempotencyKey: !!r.idempotencyKey },
+          ADJ: r.body.adjustmentPaymentIds[0],
           visits: vs,
           adminTasks: after.adminTasks,
           log
@@ -3349,11 +3515,15 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
 
     // ---- AR-13 ADMIN 變更歷史列（不可點） ----
     const adminPage = await openBrowserAs(browser, admin);
+    // AR-23 讀頁面 E10 回應：追蹤須在 AR-13 開頁前掛上
+    const adminE10 = trackApiCalls(adminPage, 'GET', `/api/orders/${end.orderId}/payments`);
+    let adminDetail: OrderDetail | undefined;
     await step(
       'AR-13 ADMIN_OPEN(M-END) 變更歷史：M1 平台調解結束（neutral）+ 說明、M0 已拒絕（danger）；兩列非連結',
       adminPage,
       async () => {
         const { detail } = await adminOpen(adminPage, end.orderId);
+        adminDetail = detail;
         const byId = (id: string) => detail.modifications?.find((m) => m.modificationId === id);
         expect(pickMod(byId(M1))).toEqual(pickMod(ar12.e18[0]));
         expect(pickMod(byId(M0))).toEqual(pickMod(ar12.e18[1]));
@@ -3404,8 +3574,106 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
 
+    // ---- AR-23 ADMIN 付款區 I / R / ADJ 提示 0、服務期間單日期 ----
+    const ADJ = ar10.ADJ;
+    const V1Date = (await sortedVisits(request, p.owner, end.orderId))[0].serviceDate;
+    await step(
+      'AR-23 ADMIN 付款區 I / R / ADJ 三筆 payment-block 可見、各自退款提示 0；全頁提示 0、不含「（未執行）」',
+      adminPage,
+      async () => {
+        const detail = adminPage.getByTestId('admin-order-detail');
+        const blocks = [];
+        for (const id of [end.initialId, end.R, ADJ]) {
+          await adminPage.getByTestId(`payment-block-${id}`).scrollIntoViewIfNeeded();
+          blocks.push(await expectNoRefundHint(adminPage, id));
+        }
+        await expect(detail.getByTestId('payment-refund-account-hint')).toHaveCount(0);
+        await expect(detail).not.toContainText(NOT_EXECUTED);
+        await adminPage.getByTestId(`payment-block-${ADJ}`).scrollIntoViewIfNeeded();
+        return {
+          blocks,
+          pageHintCount: await detail.getByTestId('payment-refund-account-hint').count()
+        };
+      }
+    );
+    await step(
+      'AR-23 ADMIN 頁首「服務期間」= V1 serviceDate（單一日期、不含 ~）',
+      adminPage,
+      async () => {
+        // SD 未定 testid（TS §5 Q-14）：以 admin-order-detail 內「服務期間」標籤所在列定位，列文字 = 標籤 + 值
+        const label = adminPage
+          .getByTestId('admin-order-detail')
+          .getByText('服務期間', { exact: true });
+        const row = label.locator('..');
+        await expect(row).toHaveText(new RegExp(`^服務期間\\s*${V1Date}$`));
+        await expect(row).not.toContainText('~');
+        await row.scrollIntoViewIfNeeded();
+        const value = await row.evaluate((el) => el.lastElementChild?.textContent ?? null);
+        expect(value).toBe(V1Date);
+        return { label: await label.textContent(), value, V1ServiceDate: V1Date };
+      }
+    );
+    await apiStep(
+      'AR-23 頁面 E27 firstServiceDate = lastServiceDate = V1；頁面 E10：I INITIAL VERIFIED、R MODIFICATION_REFUND VOID、ADJ ADMIN_ADJUSTMENT / ADMIN_ADJUSTMENT VERIFIED 500',
+      async () => {
+        expect(adminDetail).toBeDefined();
+        expect(adminDetail?.firstServiceDate).toBe(V1Date);
+        expect(adminDetail?.lastServiceDate).toBe(V1Date);
+        const pays = await okResponseOf<PaymentView[]>(adminE10, 'E10（ADMIN 頁）');
+        const of = (id: string) => pays.find((x) => x.paymentId === id);
+        expect(of(end.initialId)).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED' });
+        expect(of(end.R)).toMatchObject({ purpose: 'MODIFICATION_REFUND', status: 'VOID' });
+        expect(of(ADJ)).toMatchObject({
+          purpose: 'ADMIN_ADJUSTMENT',
+          method: 'ADMIN_ADJUSTMENT',
+          status: 'VERIFIED',
+          amount: 500
+        });
+        return {
+          e27: {
+            firstServiceDate: adminDetail?.firstServiceDate,
+            lastServiceDate: adminDetail?.lastServiceDate
+          },
+          V1ServiceDate: V1Date,
+          e10: { I: payBrief(of(end.initialId)), R: payBrief(of(end.R)), ADJ: payBrief(of(ADJ)) }
+        };
+      }
+    );
+
+    /** AR-15 / AR-18 第 2 張：調解結束的 M1 協商頁金額卡加註、R 提示 0、無 ADJ block；E19 金額 = AR-22 基準、E10 R VOID */
+    const expectMediatedAmountsAndRefund = async (
+      page: Page,
+      e10: TrackedCall[],
+      e19: ModificationDetail
+    ) => {
+      expect(modAmounts(e19)).toMatchObject({
+        newTotalAmount: base.e19M1.newTotalAmount,
+        netPaid: base.e19M1.netPaid,
+        diff: base.e19M1.diff,
+        paymentId: end.R,
+        endedReason: 'ADMIN_MEDIATED',
+        allowedActions: []
+      });
+      const diff = await expectDiffCard(page, {
+        diffText: '應退款 $ 500',
+        mediated: true,
+        amounts: ['$ 1,000', '$ 1,500']
+      });
+      const refund = await expectNoRefundHint(page, end.R);
+      await expect(page.getByTestId(`payment-block-${ADJ}`)).toHaveCount(0);
+      const pays = await okResponseOf<PaymentView[]>(e10, 'E10（協商頁）');
+      expect(pays.find((x) => x.paymentId === end.R)?.status).toBe('VOID');
+      await page.getByTestId(`payment-block-${end.R}`).scrollIntoViewIfNeeded();
+      return {
+        diff,
+        refund,
+        adjBlockCount: await page.getByTestId(`payment-block-${ADJ}`).count(),
+        e19: modAmounts(e19),
+        e10R: payBrief(pays.find((x) => x.paymentId === end.R))
+      };
+    };
+
     // ---- AR-14 ~ AR-16 飼主 ----
-    const ownerPage = await openBrowserAs(browser, p.owner);
     await step(
       'AR-14 飼主 /owner/orders/{M-END} 變更歷史：M1 平台調解結束 + 說明、M0 已拒絕；頁面 E18 同 AR-12',
       ownerPage,
@@ -3418,10 +3686,16 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         return expectHistoryRows(ownerPage, M1, M0);
       }
     );
-    await step(
+    const ownerE10 = trackApiCalls(ownerPage, 'GET', `/api/orders/${end.orderId}/payments`);
+    const ar15 = await step(
       'AR-15 飼主點 M1 列 → /orders/{M-END}/modifications/{M1}：平台調解結束 + 說明、無動作按鈕；E19 ADMIN_MEDIATED',
       ownerPage,
       () => openModificationFromHistory(ownerPage, end.orderId, M1, true)
+    );
+    await step(
+      'AR-15 飼主協商頁金額卡「應退款 $ 500（未執行）」、$ 1,000 / $ 1,500 與 AR-22 相同；payment-block-{R} 提示 0、無 ADJ block；E19 金額同基準、E10 R VOID',
+      ownerPage,
+      () => expectMediatedAmountsAndRefund(ownerPage, ownerE10, ar15.e19Body)
     );
     await step(
       'AR-16 飼主 goBack → 點 M0 列 → /orders/{M-END}/modifications/{M0}：已拒絕、無說明、無動作按鈕；E19 無 endedReason 鍵',
@@ -3436,6 +3710,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
 
     // ---- AR-17 ~ AR-19 保母 ----
     const sitterPage = await openBrowserAs(browser, p.sitter);
+    const sitterE10 = trackApiCalls(sitterPage, 'GET', `/api/orders/${end.orderId}/payments`);
     await step(
       'AR-17 保母 /sitter/orders/{M-END} 變更歷史：同 AR-14；頁面 E18 同 AR-12',
       sitterPage,
@@ -3449,9 +3724,30 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
     await step(
+      'AR-17 保母訂單詳情付款區（COMPLETED 仍渲染）：R、ADJ 各自 payment-block 可見、退款提示 0；頁面 E10 R VOID、ADJ ADMIN_ADJUSTMENT VERIFIED',
+      sitterPage,
+      async () => {
+        const blocks = [];
+        for (const id of [end.R, ADJ]) {
+          await sitterPage.getByTestId(`payment-block-${id}`).scrollIntoViewIfNeeded();
+          blocks.push(await expectNoRefundHint(sitterPage, id));
+        }
+        const pays = await okResponseOf<PaymentView[]>(sitterE10, 'E10（保母訂單詳情）');
+        const of = (id: string) => pays.find((x) => x.paymentId === id);
+        expect(of(end.R)).toMatchObject({ purpose: 'MODIFICATION_REFUND', status: 'VOID' });
+        expect(of(ADJ)).toMatchObject({ purpose: 'ADMIN_ADJUSTMENT', status: 'VERIFIED' });
+        return { blocks, e10: { R: payBrief(of(end.R)), ADJ: payBrief(of(ADJ)) } };
+      }
+    );
+    const ar18 = await step(
       'AR-18 保母點 M1 列 → /orders/{M-END}/modifications/{M1}：同 AR-15',
       sitterPage,
       () => openModificationFromHistory(sitterPage, end.orderId, M1, true)
+    );
+    await step(
+      'AR-18 保母協商頁金額卡「應退款 $ 500（未執行）」、payment-block-{R} 提示 0（含「退款帳號請與飼主自行聯繫」0）、無 ADJ block；同 AR-15',
+      sitterPage,
+      () => expectMediatedAmountsAndRefund(sitterPage, sitterE10, ar18.e19Body)
     );
     await step(
       'AR-19 保母 goBack → 點 M0 列 → /orders/{M-END}/modifications/{M0}：同 AR-16',
@@ -3465,6 +3761,177 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
     );
 
     await adminPage.context().close();
+    await ownerPage.context().close();
+    await sitterPage.context().close();
+  });
+
+  // --------------------------------------------------------------------------
+  test('§2.6.2 差額加註對照組（AR-26 ~ AR-30：M-REJ 飼主拒絕報價、M-SET SETTLED）', async ({
+    request,
+    browser
+  }) => {
+    const p = await apiStep('前置：provision ownerA / sitterA', () =>
+      setupParties(request, {
+        owner: 'owner',
+        sitter: 'sitter',
+        ownerEmail: false,
+        sitterEmail: true
+      })
+    );
+    guardTaipeiMidnight(p.serverTime);
+
+    // ---- AR-26 M-REJ：MK-CONFIRMED(3) → SITTER_QUOTE_REJ(V3)=M3 ----
+    const rej = await apiStep(
+      'AR-26 造 M-REJ：sitterA E17 減少 V3（201 QUOTED、initiatedBy=SITTER）→ ownerA E21（200 REJECTED）；E19（M3）REJECTED、無 endedReason 鍵、diff=-500 / 1000 / 1500、allowedActions=[]；INSPECT CONFIRMED、V3 PENDING、只有 INITIAL',
+      async () => {
+        const o = await mkConfirmed(request, p, 3);
+        const V3 = o.V[2];
+        const e17 = await orderApi.initiateModification(request, p.sitter, o.orderId, {
+          type: 'CHANGE',
+          removeVisitIds: [V3],
+          reason: '對照組報價'
+        });
+        expect(e17.status).toBe(201);
+        expect(e17.body).toMatchObject({ status: 'QUOTED', initiatedBy: 'SITTER' });
+        const M3 = e17.body.modificationId;
+        const e21 = await orderApi.rejectModification(
+          request,
+          p.owner,
+          o.orderId,
+          M3,
+          '不同意減少'
+        );
+        expect(e21.status).toBe(200);
+        expect(e21.body.status).toBe('REJECTED');
+        const e19 = unwrap(await orderApi.getModification(request, p.owner, o.orderId, M3), 'E19');
+        expect(e19).toMatchObject({
+          status: 'REJECTED',
+          diff: -500,
+          newTotalAmount: 1000,
+          netPaid: 1500,
+          allowedActions: []
+        });
+        expect(e19).not.toHaveProperty('endedReason');
+        const ins = await inspectOrder(request, o.orderId);
+        expect(ins.status).toBe('CONFIRMED');
+        expect(ins.fulfill.visits.find((v) => v.visitId === V3)?.status).toBe('PENDING');
+        expect(ins.payments.map((x) => x.purpose)).toEqual(['INITIAL']);
+        return {
+          ...o,
+          M3,
+          responses: {
+            e17: { status: e17.status, body: e17.body },
+            e21: { status: e21.status, body: e21.body },
+            e19: modAmounts(e19)
+          },
+          inspect: {
+            status: ins.status,
+            visits: ins.fulfill.visits.map((v) => [v.visitId, v.status]),
+            payments: ins.payments.map((x) => [x.paymentId, x.purpose, x.status, x.amount])
+          }
+        };
+      }
+    );
+
+    /** AR-27 / AR-28：一般拒絕、無說明、差額不加註「應退款 $ 500」；頁面 E19 同 AR-26 */
+    const rejDiff = async (page: Page) => {
+      const res = await gotoModification(page, rej.orderId, rej.M3);
+      const status = await expectPlainRejected(
+        page.getByTestId('modification-detail-status'),
+        page.getByTestId('modification-detail-mediated-note')
+      );
+      const diff = await expectDiffCard(page, { diffText: '應退款 $ 500', mediated: false });
+      expect(modAmounts(res)).toEqual(rej.responses.e19);
+      await page.getByTestId('modification-detail-diff').scrollIntoViewIfNeeded();
+      return { status, diff, e19: modAmounts(res) };
+    };
+    const ownerPage = await openBrowserAs(browser, p.owner);
+    await step(
+      'AR-27 飼主 /orders/{M-REJ}/modifications/{M3}：已拒絕（danger、無 data-ended-reason）、無說明；差額不加註「應退款 $ 500」',
+      ownerPage,
+      () => rejDiff(ownerPage)
+    );
+    const sitterPage = await openBrowserAs(browser, p.sitter);
+    await step(
+      'AR-28 保母 /orders/{M-REJ}/modifications/{M3}：同 AR-27（SITTER token）',
+      sitterPage,
+      () => rejDiff(sitterPage)
+    );
+
+    // ---- AR-29 M-SET：MK-CONFIRMED(3) → REFUND_WAIT(V3)=M4 → REFUND_SUB → REFUND_SETTLE ----
+    const set = await apiStep(
+      'AR-29 造 M-SET：REFUND_WAIT（E23 200 AWAITING_REFUND）→ REFUND_SUB（sitterA E11 R 2xx、SUBMITTED）→ REFUND_SETTLE（ownerA E14 200）；E19（M4）SETTLED、無 endedReason 鍵、-500 / 1000 / 1500、payment=R；E10 R MODIFICATION_REFUND VERIFIED；E2 CONFIRMED',
+      async () => {
+        const o = await mkConfirmed(request, p, 3);
+        const { mod: M4, R } = await refundWait(request, p, o.orderId, [o.V[2]]);
+        const e11 = await orderApi.submitPaymentProof(request, p.sitter, o.orderId, R, {
+          lastFive: '33333',
+          file: pngUpload()
+        });
+        expect(e11.status, 'E11 R 2xx').toBeGreaterThanOrEqual(200);
+        expect(e11.status, 'E11 R 2xx').toBeLessThan(300);
+        const afterSub = unwrap(await orderApi.listPayments(request, p.owner, o.orderId), 'E10');
+        expect(afterSub.find((x) => x.paymentId === R)?.status).toBe('SUBMITTED');
+        const e14 = await orderApi.verifyPayment(
+          request,
+          p.owner,
+          o.orderId,
+          R,
+          e11.body.submissionId
+        );
+        expect(e14.status).toBe(200);
+        const e19 = unwrap(await orderApi.getModification(request, p.owner, o.orderId, M4), 'E19');
+        expect(e19).toMatchObject({
+          status: 'SETTLED',
+          diff: -500,
+          newTotalAmount: 1000,
+          netPaid: 1500
+        });
+        expect(e19).not.toHaveProperty('endedReason');
+        expect(e19.payment?.paymentId).toBe(R);
+        const pays = unwrap(await orderApi.listPayments(request, p.owner, o.orderId), 'E10');
+        expect(pays.find((x) => x.paymentId === R)).toMatchObject({
+          purpose: 'MODIFICATION_REFUND',
+          status: 'VERIFIED'
+        });
+        const e2 = await awaitOrderStatus(request, p.owner, o.orderId, ['CONFIRMED']);
+        return {
+          ...o,
+          M4,
+          R,
+          responses: {
+            e11: { status: e11.status, body: e11.body },
+            e14: { status: e14.status, body: e14.body },
+            e19: modAmounts(e19),
+            e10R: payBrief(pays.find((x) => x.paymentId === R)),
+            e2Status: e2.status
+          }
+        };
+      }
+    );
+    await step(
+      'AR-30 飼主 /orders/{M-SET}/modifications/{M4}：SETTLED、無 data-ended-reason、無說明；「變更已完成」；差額不加註；payment-block-{R} 提示 0（VERIFIED）',
+      ownerPage,
+      async () => {
+        const res = await gotoModification(ownerPage, set.orderId, set.M4);
+        const chip = ownerPage.getByTestId('modification-detail-status');
+        await expect(chip).toHaveAttribute('data-status', 'SETTLED');
+        expect(await chip.getAttribute('data-ended-reason')).toBeNull();
+        await expect(ownerPage.getByTestId('modification-detail-mediated-note')).toHaveCount(0);
+        await expect(ownerPage.getByTestId('modification-detail-result-message')).toHaveText(
+          '變更已完成'
+        );
+        const diff = await expectDiffCard(ownerPage, {
+          diffText: '應退款 $ 500',
+          mediated: false
+        });
+        const refund = await expectNoRefundHint(ownerPage, set.R);
+        expect(modAmounts(res)).toEqual(set.responses.e19);
+        await ownerPage.getByTestId(`payment-block-${set.R}`).scrollIntoViewIfNeeded();
+        return { chip: await chipAttrs(chip), diff, refund, e19: modAmounts(res) };
+      }
+    );
+
     await ownerPage.context().close();
     await sitterPage.context().close();
   });
