@@ -59,7 +59,7 @@
 9. **`PRD-006-order-evaluation.md`**: 保母評估、事前問卷與報價（O2）
    - 問卷子狀態與熟客 / 熟客名單（保母登錄）免填顯示、原價 / PRO+ 手動調價、報價時快照、建立首次收款 payment。
 9.1 **`PRD-027-order-decline-expiry-cancel.md`**: 保母婉拒、評估逾期與付款前保母取消（O3 SITTER / O4 / O7）
-10. **`PRD-007-offline-payment.md`**: 線下付款憑證上傳與核對（Approved 2026-11-22；2026-12-28 退款帳號提示依角色 / 狀態修訂，退回 In Review，同日再核准 Approved）
+10. **`PRD-007-offline-payment.md`**: 線下付款憑證上傳與核對（Approved 2026-11-22；2026-12-28 退款帳號提示依角色 / 狀態修訂，退回 In Review，同日再核准 Approved；2026-12-29 AC-1.2 子句歸位，退回 In Review，同日再核准 Approved）
     - payment / submission 共通行為、首次付款期限與提醒、待核對升級、O5 / O8 / O16。
 10.1 **`PRD-025-sitter-payout-account.md`**: 保母收款帳號設定（歸 SD-SUPPLY）
 11. **`PRD-008-service-execution.md`**: 行程生命週期：開始、結束、系統關閉與行程檢視（歸 SD-FULFILL）
