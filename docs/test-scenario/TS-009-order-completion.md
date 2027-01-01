@@ -7,7 +7,7 @@
 | 對應 SD | SD-FULFILL §1.4、§9.2（畫面與 testid）、§6.3 FT1 / FT2、§10.2；SD-ORDER E2（`serverTime`、`completionHint`、`disputeWindowEndsAt`）、E3、E4、E25、E26、E27、E28、E29、E30（`serverMonth`）、C8（`?orderId=`）、§6.3「服務期間口徑」（M41）、§1.9（後端測試類別）、§7.1 / §7.2、§9.3（含 `owner-order-detail-service-period` / `sitter-order-detail-service-period`）、§10.4（`inspect`、provision、setup）；SD-FRONTEND-SPEC §6.4.2（服務期間格式） |
 | 類型 | 旅程（打真後端、正式站） |
 | 自動化路徑 | `frontend/e2e/journeys/order-completion.spec.ts`（旅程）；`frontend/e2e/order-completion.spec.ts`、`frontend/e2e/sitter-ledger.spec.ts`（mock，畫面渲染） |
-| 自動化狀態 | 🟡 部分：2027-01-01 BR-27 修訂步驟 OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84（10 / 10 步）🟡 spec 已寫、待正式站驗收（/e2e-write 2027-01-01）：journey 4 個 test（X2、L 組、H 組、SP1），依賴 SD-ORDER M41，須於 M41 部署正式站後由 /e2e-cycle 驗收；mock 同步加服務期間斷言並新增 OC-80 ~ OC-84 畫面 test（本機綠燈）。OC-81 V1 行程列依 PRD-008 §4 第 1 點改為「可見且標示已取消」（2027-01-01），journey 與 mock 皆斷言。其餘步驟的 mock 畫面 test 既有（見 mock spec 檔頭），真後端 spec 未撰寫 |
+| 自動化狀態 | 🟡 部分：2027-01-01 BR-27 修訂步驟 OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84（10 / 10 步）✅ 已自動化並驗收（/e2e-write 2027-01-01；2027-01-02 /e2e-cycle ci：deploy run 53138413566（main 8137bfb）513 passed / 0 failed / 0 flaky / 1 skipped（fixme，與 M41 無關）；e2e-acceptance ACCEPT，10 / 10 PASS）：journey 4 個 test（X2、L 組、H 組、SP1），依賴 SD-ORDER M41，須於 M41 部署正式站後由 /e2e-cycle 驗收；mock 同步加服務期間斷言並新增 OC-80 ~ OC-84 畫面 test（本機綠燈）。OC-81 V1 行程列依 PRD-008 §4 第 1 點改為「可見且標示已取消」（2027-01-01），journey 與 mock 皆斷言。其餘步驟的 mock 畫面 test 既有（見 mock spec 檔頭），真後端 spec 未撰寫 |
 
 > TS 只依 PRD 與 SD 撰寫，未參考程式碼。PRD-009 的狀態轉移、權限、冪等、跨角色互動、時間平移都要真後端，因此整份為旅程型。
 > 正式站無法注入時鐘：所有時間條件以「相對 E2 `serverTime`」的位移造出（SD-ORDER `shift-time COMPLETION_BASIS_AT`、SD-FULFILL FT1 / FT2），不斷言 AC 範例的絕對時刻；精確邊界列 §4 由後端整合測試覆蓋。
@@ -282,3 +282,4 @@
 | 2027-01-01 | /e2e-write（狀態維持 Approved）：更新表頭自動化路徑與狀態；新建 journey `frontend/e2e/journeys/order-completion.spec.ts`（OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84）；mock spec 補服務期間斷言與 OC-80 ~ OC-84 | /e2e-write TS-009（M41） |
 | 2027-01-01 | OC-81 畫面斷言修正：V1（`CANCELLED`）行程列由「不存在」改為「可見且標示已取消」；自動化狀態改「spec 已寫、待正式站驗收」（狀態 Approved → In Review） | /e2e-write 發現 OC-81 與 PRD-008 §4 第 1 點（飼主行程清單含 `CANCELLED`）衝突；使用者 2027-01-01 同意照建議修正 |
 | 2027-01-01 | 狀態 In Review → Approved（OC-81 修正） | 使用者 2027-01-01「核准 TS-009」 |
+| 2027-01-02 | 自動化狀態回寫（M41 正式站驗收）；狀態不變 | 2027-01-02 /e2e-cycle ci：deploy run 53138413566（main 8137bfb）513 passed / 0 failed / 0 flaky / 1 skipped（fixme，與 M41 無關）；e2e-acceptance ACCEPT（.e2e-runs/20270101-2329/acceptance.md） |
