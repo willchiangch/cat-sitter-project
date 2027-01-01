@@ -84,10 +84,10 @@ erDiagram
 - **ORDER**（`orders`）
   - `status`: VARCHAR（`PENDING` / `PENDING_PAYMENT` / `CONFIRMED` / `IN_PROGRESS` / `DISPUTED` / `COMPLETED` / `CANCELLED`，baseline §3.1）
   - 金額（INT，TWD）：`base_amount`（後端重算）、`surcharge_amount`、`discount_amount`、`pricing_notes`、`total_amount`（報價前 NULL；目前生效的合約總額，只在報價、變更 SETTLED、補款逾時重算時改）
-  - 時間（TIMESTAMPTZ）：`review_expires_at`、`quoted_at`、`confirmed_at`（首次付款 VERIFIED，月接單額度計數依據）、`cancelled_at`、`completed_at`、`disputed_at`、`completion_basis_at`；`first_service_date` DATE（首日，Asia/Taipei）
+  - 時間（TIMESTAMPTZ）：`review_expires_at`、`quoted_at`、`confirmed_at`（首次付款 VERIFIED，月接單額度計數依據）、`cancelled_at`、`completed_at`、`disputed_at`、`completion_basis_at`；`first_service_date` DATE（首日，Asia/Taipei；O1 寫入後不變；只供 baseline §5 期限計算與無有效行程時服務期間的 fallback 首日，有有效行程時不用於服務期間顯示，PRD-009 BR-27、SD-ORDER §5.1.2）
   - 問卷：`questionnaire_status`（`NOT_REQUIRED` / `COMPLETED`）、`questionnaire_exempt_reason`（`REGULAR_OWNER` / `SITTER_LISTED` / `NO_ACTIVE_QUESTIONS` / NULL；`SITTER_LISTED` = 送單當下在熟客名單（保母登錄）上，2026-12-20 由 `V20261220_10` 加入 `ck_orders_questionnaire`；優先序 `REGULAR_OWNER` > `SITTER_LISTED` > `NO_ACTIVE_QUESTIONS`，baseline §3.5）
   - 取消 / 結案：`cancelled_by`（`OWNER` / `SITTER` / `SYSTEM` / `ADMIN`）、`cancel_reason_code`、`cancel_reason`、`completed_by`（`OWNER` / `SYSTEM` / `ADMIN`）
-- **ORDER_ITEM**（`order_items`）：預約群組或變更新增項目；`plan_id`、`service_dates` DATE[]、`daily_count`、`booked_unit_price`、`source`（`BOOKING` / `MODIFICATION`）
+- **ORDER_ITEM**（`order_items`）：預約群組或變更新增項目；`plan_id`、`service_dates` DATE[]、`daily_count`、`booked_unit_price`、`source`（`BOOKING` / `MODIFICATION`；BOOKING 列 `service_dates` 不可變，其首末日即原預約首末日，SD-ORDER §6.3「服務期間口徑」）
 - **ORDER_ITEM_PET**（`order_item_pets`）：群組 × 毛孩
 - **ORDER_ANSWER**（`order_answers`）：問卷答案快照（題目文字、題型、答案）
 - **ORDER_PLAN_SNAPSHOT**（`order_plan_snapshots`）：報價時各方案單價與名稱
@@ -204,6 +204,7 @@ erDiagram
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2027-01-01 | 註解補充（本文件無狀態欄，隨 SD-ORDER M41 送審；無欄位變更）：§2.2 `orders.first_service_date` 註明只供期限計算與服務期間 fallback 首日；`order_items.source` 註明 BOOKING 列首末即原預約首末日 | PRD-009 BR-27、§9.1；SD-ORDER §5.1.2 |
 | 2026-12-24 | §2.4 `FAVORITE_SITTER` 補移除硬刪除、既有軟刪列遷移硬刪除（SD-SUPPLY CQ-11）、`softDeleteByPartyId` 待改；`TRUST_CIRCLE` 補現況軟刪與 SD-TRUST M27 / CQ-18。無新表、無遷移 | SD 審查第 3 輪回寫；使用者決定 2026-12-24 |
 | 2026-12-24 | 歸屬同步（本文件無狀態欄，為各 SD 的彙整）：§2.4 `TRUST_CIRCLE`（`trust_relationships`）、新增 `REFERRAL_LOG`（`referral_logs`）歸 SD-TRUST（PRD-010），`FAVORITE_SITTER`（`favorite_sitters`）歸 SD-SUPPLY（PRD-019），更正現況欄位名稱（`sitter_a_id` / `sitter_b_id`、「複合 PK」為錯誤），並登記 PRD 目標與待設計出處；新增「信用指標」項，§2.3 `trust_score` 註明歸 SD-TRUST（PRD-029）；§1 關聯圖加 `REFERRAL_LOG`。無新表、無遷移 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫；使用者決定 2026-12-24 |
 | 2026-12-20 | 核准後修訂（本文件無狀態欄，為各 SD 的彙整、隨各 SD 核准，不單獨核准；本次修改已隨 SD-ORDER 核准（使用者 2026-12-20），規則為使用者 2026-12-20 決定）：§1 關聯圖加 `REGULAR_LIST_ENTRY` 與兩條以 Email 比對（無 FK）的關係；§2.2 `questionnaire_exempt_reason` 加 `SITTER_LISTED` 與優先序；§2.4 `GATEKEEPER_RULE` 改以正規化 Email `target_email` 識別、`rule_type` 更正為 `BLACK` / `WHITE`（原誤寫 `target_client_id`、`WHITELIST` / `BLACKLIST`），`NO_QUESTIONNAIRE` 由 BR-29 遷移；新增熟客名單（保母登錄）實體草案（歸 SD-IDENTITY，最終欄位由 SD-IDENTITY 定） | PRD-001 §9.3 X-5（BR-14、BR-28、BR-29、BR-31）；PRD-001 / PRD-005 / PRD-006 與 baseline 2026-12-19 同批核准 |

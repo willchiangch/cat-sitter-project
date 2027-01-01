@@ -100,6 +100,7 @@ public class OrderDetailService {
     private final OrderQueryService orderQueryService;
     private final PaymentViews paymentViews;
     private final PlanPolicy planPolicy;
+    private final ServicePeriodResolver servicePeriodResolver;
     private final OrderSettings settings;
     private final OrderClock clock;
     private final JsonMapper jsonMapper;
@@ -138,7 +139,7 @@ public class OrderDetailService {
             payments = payments.stream().map(PaymentView::withoutSnapshot).toList();
         }
         int netPaid = paymentRepository.netPaid(order.getId());
-        LocalDate last = effective.stream().map(VisitView::serviceDate).max(LocalDate::compareTo).orElse(null);
+        ServiceDateRange period = servicePeriodResolver.resolve(order, effective, items);
         boolean allFinished = !effective.isEmpty() && effective.stream().allMatch(VisitView::finished);
         OffsetDateTime disputeWindowEndsAt = order.getStatus() == OrderStatus.IN_PROGRESS && allFinished
                 && open.isEmpty() && order.getCompletionBasisAt() != null
@@ -156,7 +157,7 @@ public class OrderDetailService {
 
         List<String> actions = adminView ? adminActions(order) : allowedActions(order, role, effective, open, payments, hint, now);
         return new OrderDetailResponse(order.getId(), order.getStatus().name(), role.name(), counterpart,
-                order.getFirstServiceDate(), last, order.getReviewExpiresAt(), order.getBaseAmount(),
+                period.first(), period.last(), order.getReviewExpiresAt(), order.getBaseAmount(),
                 quote(order, mods, items), tier, pricingMode, groups,
                 effective.stream().map(v -> new OrderDetailResponse.VisitItem(v.visitId(), v.serviceDate(), v.planId(),
                         v.status().name(), v.completedAt(), v.careLogSubmitted())).toList(),
@@ -460,9 +461,7 @@ public class OrderDetailService {
                 .collect(Collectors.groupingBy(Payment::getOrderId));
         Set<UUID> withOpenMod = modificationRequestRepository.findByOrderIdInAndStatusIn(ids, ModificationRequest.OPEN_STATUSES)
                 .stream().map(ModificationRequest::getOrderId).collect(Collectors.toSet());
-        Map<UUID, List<OrderItem>> items = orderItemRepository.findByOrderIdIn(ids).stream()
-                .collect(Collectors.groupingBy(OrderItem::getOrderId));
-        Map<UUID, ServiceDateRange> ranges = visitQueryService.effectiveServiceDateRanges(ids);
+        Map<UUID, ServiceDateRange> ranges = servicePeriodResolver.resolveAll(orders);
         List<OrderCard> out = new ArrayList<>();
         for (Order o : orders) {
             List<Payment> ps = payments.getOrDefault(o.getId(), List.of());
@@ -471,21 +470,12 @@ public class OrderDetailService {
             int net = ps.stream().filter(p -> p.getStatus() == PaymentStatus.VERIFIED)
                     .mapToInt(p -> p.getDirection() == com.petsitter.domain.model.order.PaymentDirection.CHARGE ? p.getAmount() : -p.getAmount())
                     .sum();
-            LocalDate last = lastServiceDate(o, ranges.get(o.getId()), items.getOrDefault(o.getId(), List.of()));
+            ServiceDateRange period = ranges.get(o.getId());
             out.add(new OrderCard(o.getId(), o.getStatus().name(), names.get(asOwner ? o.getSitterId() : o.getOwnerId()),
-                    o.getFirstServiceDate(), last, o.getBaseAmount(), o.getTotalAmount(), withOpenMod.contains(o.getId()),
+                    period.first(), period.last(), o.getBaseAmount(), o.getTotalAmount(), withOpenMod.contains(o.getId()),
                     initialStatus, o.getCreatedAt(), history ? terminalAt(o) : null, history ? net : null));
         }
         return out;
-    }
-
-    /** 最後一個有效行程日（{@code range} 由整頁一次批次查詢取得）；無有效行程時退回群組日期、再退回首日。 */
-    static LocalDate lastServiceDate(Order o, ServiceDateRange range, List<OrderItem> items) {
-        if (range != null) {
-            return range.last();
-        }
-        return items.stream().flatMap(i -> Arrays.stream(i.getServiceDates())).max(LocalDate::compareTo)
-                .orElse(o.getFirstServiceDate());
     }
 
     static OffsetDateTime terminalAt(Order o) {

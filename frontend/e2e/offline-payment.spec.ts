@@ -28,20 +28,23 @@ import {
   buildModificationDetail,
   buildOrderDetail,
   buildOrderVisitItem,
+  asAdminPayment,
   buildPayment,
   buildSubmission,
   buildVisitList,
   buildVisitRow,
   taipeiDate
 } from './support/orderFixtures';
+import { expectSnapshotFour } from './support/paymentAssertions';
 
 /**
  * TS-007 線下付款憑證上傳與核對（mock）。
  * TS-007 整份為旅程型；本檔依 SD-ORDER §8.4 M30 改寫為「只驗畫面」的 mock spec：付款區塊依 E10 / E12 回應渲染、
  * 前端組 E11 / E14 / E15 / E16 請求、錯誤碼文案。覆蓋 P-02、P-04、P-05、P-05a、P-05b、P-05g、P-07、P-11、P-17、P-19、P-23、P-38、P-39、
  * PV-02、PV-06、PV-07、PV-09、PV-12、PV-13、PV-15、PV-28、PV-31、PV-34~36、PS-01、PS-02、PS-09、PS-12、PS-13、
- * PS-16、PS-17、PS-22、PS-23、PS-26、PS-30。退款帳號提示的真實後端步驟（P-05 ~ P-05f、P-07a）在
- * journeys/offline-payment.spec.ts；其餘狀態轉移、權限、冪等、競爭、排程、通知與 inspect 由後端 IT 負責。
+ * PS-16、PS-17、PS-22、PS-23、PS-26、PS-30。退款帳號提示與收款帳號快照可見規則（M41）的真實後端步驟
+ * （P-03a ~ P-03e、P-05 ~ P-05f、P-07a、P-07b、PV-07a、PV-29a、PV-35、PV-35a）在 journeys/offline-payment.spec.ts；
+ * mock 的 CHARGE VERIFIED / VOID 只有 ADMIN 頁帶快照（asAdminPayment），當事人頁不帶（SD-ORDER E10，M41）；其餘狀態轉移、權限、冪等、競爭、排程、通知與 inspect 由後端 IT 負責。
  */
 
 const ORDER_ID = 'a0000007-0000-4000-8000-000000000001';
@@ -113,6 +116,10 @@ const VISITS = [0, 1, 2, 3, 4].map((i) =>
   buildOrderVisitItem({ visitId: `visit-${i + 1}`, serviceDate: addDaysYmd(F, i) })
 );
 
+/**
+ * INITIAL（當事人視角）：快照依 buildPayment 預設的 M41 可見規則——UNPAID / SUBMITTED 帶 X、VERIFIED / VOID 不帶
+ * （SD-ORDER §6.3 E10）。ADMIN 頁請包 asAdminPayment（CHARGE 不論狀態皆帶 X）。
+ */
 const initial = (overrides: Partial<PaymentView> = {}): PaymentView =>
   buildPayment({
     paymentId: PAY_ID,
@@ -120,7 +127,6 @@ const initial = (overrides: Partial<PaymentView> = {}): PaymentView =>
     status: 'UNPAID',
     dueAt: TPE0(addDaysYmd(F, -1)),
     escalateAt: addMinutesIso(TPE0(F), 120),
-    accountSnapshot: ACCOUNT_X,
     ...overrides
   });
 
@@ -227,8 +233,9 @@ const refundUnpaidState = (role: 'OWNER' | 'SITTER'): OrderMockState => {
 
 /** P-05g：INITIAL VERIFIED + R1 MODIFICATION_REFUND VERIFIED（1 筆 ACCEPTED）+ R2 MODIFICATION_REFUND VOID（1 筆 SUBMITTED） */
 const verifiedVoidState = (role: 'OWNER' | 'SITTER' | 'ADMIN'): OrderMockState => {
+  const init = initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME });
   const payments = [
-    initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME }),
+    role === 'ADMIN' ? asAdminPayment(init) : init,
     refundPayment({
       paymentId: R1_ID,
       amount: 600,
@@ -1081,7 +1088,7 @@ test.describe('TS-007 §2.2 / §2.3 ADMIN 畫面', () => {
     await mockOrderApis(page, state);
     await mockProofUrl(page, ORDER_ID, PAY_ID, 'sub-x');
     const e16 = await mockApi(page, 'POST', apiPath.adminVoid(ORDER_ID, PAY_ID), () => {
-      const voided = initial({ status: 'VOID', voidedAt: MOCK_SERVER_TIME });
+      const voided = asAdminPayment(initial({ status: 'VOID', voidedAt: MOCK_SERVER_TIME }));
       state.payments = [voided];
       state.submissions = { [PAY_ID]: [buildSubmission({ submissionId: 'sub-x', voided: true })] };
       state.detail = detailOf('ADMIN', {
@@ -1163,7 +1170,7 @@ test.describe('TS-007 §2.2 / §2.3 ADMIN 畫面', () => {
 
   test('PV-35：待辦已處理後 ADMIN 唯讀頁無作廢入口', async ({ page }) => {
     await mockDemoSession(page, 'admin');
-    const verified = initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME });
+    const verified = asAdminPayment(initial({ status: 'VERIFIED', verifiedAt: MOCK_SERVER_TIME }));
     await mockOrderApis(page, {
       detail: detailOf('ADMIN', {
         status: 'CONFIRMED',
@@ -1183,13 +1190,14 @@ test.describe('TS-007 §2.2 / §2.3 ADMIN 畫面', () => {
       submissions: { [PAY_ID]: [buildSubmission({ submissionId: 'sub-x', status: 'ACCEPTED' })] }
     });
     await step(
-      'PV-35 ADMIN 開已處理訂單：可見快照與憑證紀錄、btn-admin-void 數量 0',
+      'PV-35 ADMIN 開已處理訂單（INITIAL VERIFIED）：快照四欄、憑證紀錄可見、btn-admin-void 數量 0',
       page,
       async () => {
         await page.goto(`/admin/orders/${ORDER_ID}`);
-        await expect(page.getByTestId('payment-account-snapshot')).toBeVisible();
+        const snap = await expectSnapshotFour(block(page, PAY_ID));
         await expect(page.getByTestId('submission-history')).toBeVisible();
         await expect(page.getByTestId('btn-admin-void')).toHaveCount(0);
+        return snap;
       }
     );
   });

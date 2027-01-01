@@ -3,11 +3,11 @@
 | 項目 | 內容 |
 |------|------|
 | 狀態 | Approved |
-| 對應 PRD | PRD-009（Approved 2026-11-22，含核准後回寫）；前置資料另用到 PRD-008（行程）、PRD-016 / PRD-023（變更）、PRD-020（ADMIN 待辦與調解 E28 / E29）、PRD-022（日誌） |
-| 對應 SD | SD-FULFILL §1.4、§9.2（畫面與 testid）、§6.3 FT1 / FT2、§10.2；SD-ORDER E2（`serverTime`、`completionHint`、`disputeWindowEndsAt`）、E3、E25、E26、E27、E28、E29、E30（`serverMonth`）、C8（`?orderId=`）、§1.9（後端測試類別）、§7.1 / §7.2、§9.3、§10.4（`inspect`、provision、setup） |
+| 對應 PRD | PRD-009（Approved 2026-11-22，含核准後回寫；2027-01-01 BR-27 服務期間修訂再核准，commit 8d24b38）；前置資料另用到 PRD-008（行程）、PRD-016 / PRD-023（變更）、PRD-020（ADMIN 待辦與調解 E28 / E29）、PRD-022（日誌） |
+| 對應 SD | SD-FULFILL §1.4、§9.2（畫面與 testid）、§6.3 FT1 / FT2、§10.2；SD-ORDER E2（`serverTime`、`completionHint`、`disputeWindowEndsAt`）、E3、E4、E25、E26、E27、E28、E29、E30（`serverMonth`）、C8（`?orderId=`）、§6.3「服務期間口徑」（M41）、§1.9（後端測試類別）、§7.1 / §7.2、§9.3（含 `owner-order-detail-service-period` / `sitter-order-detail-service-period`）、§10.4（`inspect`、provision、setup）；SD-FRONTEND-SPEC §6.4.2（服務期間格式） |
 | 類型 | 旅程（打真後端、正式站） |
-| 自動化路徑 | `frontend/e2e/journeys/order-completion.spec.ts` |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化路徑 | `frontend/e2e/journeys/order-completion.spec.ts`（旅程）；`frontend/e2e/order-completion.spec.ts`、`frontend/e2e/sitter-ledger.spec.ts`（mock，畫面渲染） |
+| 自動化狀態 | 🟡 部分：2027-01-01 BR-27 修訂步驟 OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84（10 / 10 步）🟡 spec 已寫、待正式站驗收（/e2e-write 2027-01-01）：journey 4 個 test（X2、L 組、H 組、SP1），依賴 SD-ORDER M41，須於 M41 部署正式站後由 /e2e-cycle 驗收；mock 同步加服務期間斷言並新增 OC-80 ~ OC-84 畫面 test（本機綠燈）。OC-81 V1 行程列依 PRD-008 §4 第 1 點改為「可見且標示已取消」（2027-01-01），journey 與 mock 皆斷言。其餘步驟的 mock 畫面 test 既有（見 mock spec 檔頭），真後端 spec 未撰寫 |
 
 > TS 只依 PRD 與 SD 撰寫，未參考程式碼。PRD-009 的狀態轉移、權限、冪等、跨角色互動、時間平移都要真後端，因此整份為旅程型。
 > 正式站無法注入時鐘：所有時間條件以「相對 E2 `serverTime`」的位移造出（SD-ORDER `shift-time COMPLETION_BASIS_AT`、SD-FULFILL FT1 / FT2），不斷言 AC 範例的絕對時刻；精確邊界列 §4 由後端整合測試覆蓋。
@@ -38,6 +38,8 @@
 
 ### 1.2 造單與工具程序（皆經 API；e2e-author 可封裝成 helper）
 
+> 送單日期：每張訂單 E1 的 n 個日期互不相同、皆為未來日期，依升冪記為 `{訂單}.d1`…`{訂單}.dn`（`YYYY-MM-DD`，Asia/Taipei 日期；V1…Vn 的 `serviceDate` 依序等於 d1…dn）。服務期間畫面文字依 SD-FRONTEND-SPEC §6.4.2：首末同日只顯示一個日期，不同日為「{首日} ~ {末日}」（下稱 `PERIOD(a, b)`）。
+
 | 程序 | 步驟 | 結果 |
 |------|------|------|
 | `MK-CONFIRMED(owner, sitter, n)` | owner E1 `POST /api/orders`（方案 `feed`、n 個未來日期、每日 1 次）→ sitter E6 `POST /api/orders/{orderId}/quote` 原價 → owner E10 `GET /api/orders/{orderId}/payments` 取 INITIAL `paymentId` → owner E11 `POST /api/orders/{orderId}/payments/{paymentId}/submissions`（憑證圖檔 fixture、後五碼、免責勾選、`Idempotency-Key`）→ sitter E14 `.../verify`（`submissionId`） | 訂單 `CONFIRMED`、已收淨額 = 500 × n、n 個 `PENDING` 行程 |
@@ -54,7 +56,7 @@
 | 代號 | owner / sitter | 建立 | 用於 |
 |------|---------------|------|------|
 | `X1` | ownerA / sitterS | `MK-INPROGRESS`，n=2 | AC-1.2 |
-| `X2` | ownerA / sitterS | `MK-INPROGRESS`，n=3 | AC-1.1、1.3、1.4、1.6、1.7、2.6（顯示）、2.7 |
+| `X2` | ownerA / sitterS | `MK-INPROGRESS`，n=3 | AC-1.1、1.3、1.4、1.6、1.7（含末日行程 V3 變更取消後的服務期間）、2.6（顯示）、2.7 |
 | `X3` | ownerA / sitterT | `MK-INPROGRESS`，n=2；`DONE+LOG(V1)`、`DONE+LOG(V2)` | AC-1.1（Email 關）、1.5、1.6 |
 | `Z1` | ownerA / sitterS | `MK-INPROGRESS`，n=2；`DONE+LOG(V1)`、`CLOSED(V2)` | AC-2.1、2.4、1.6（C8 先） |
 | `Z2` | ownerA / sitterS | 同 `Z1` | AC-2.6（視窗已過） |
@@ -63,12 +65,13 @@
 | `Y3`、`Y4` | ownerA / sitterS | `MK-INPROGRESS`，n=2；`DONE+LOG(V1)`、`DONE+LOG(V2)` | AC-2.8（驗證、越權、字數） |
 | `Y5` | ownerA / sitterS | `MK-INPROGRESS`，n=3；`DONE+LOG(V1)`，V2、V3 維持 `PENDING` | AC-2.7 |
 | `Y6` | ownerA / sitterS | `MK-INPROGRESS`，n=3；`DONE+LOG(V1)`、`DONE+LOG(V2)`，V3 `PENDING` | AC-1.3（`AWAITING_REFUND`）、2.3 (b) |
-| `L1` | ownerA / sitterL | `MK-INPROGRESS`，n=2；`DONE+LOG` ×2 → ownerA E25 | AC-3.1、3.8 |
+| `L1` | ownerA / sitterL | `MK-INPROGRESS`，n=2；`DONE+LOG` ×2 → ownerA E25 | AC-3.1（含收款列服務期間）、3.8 |
 | `L2` | ownerA / sitterL | E1 → E6 → ownerA E8 `withdraw`（`expectedStatus=PENDING_PAYMENT`） | AC-3.1（淨額 0 的 `CANCELLED` 不列） |
 | `L3` | ownerA / sitterL | `MK-INPROGRESS`，n=2 | AC-3.3（非終態不列） |
 | `L4` | ownerA / sitterL | `MK-INPROGRESS`，n=2；`DONE+LOG` ×2 → ownerA E26 | AC-3.3、3.8（O15 全額調解淨額 0） |
 | `F1` | ownerA / sitterF | `MK-INPROGRESS`，n=1；`DONE+LOG(V1)` → ownerA E25 | AC-3.5 |
-| H 組 | ownerH / sitterH | 依序建立：`H-PEND`（E1）、`H-PP`（E1 → E6）、`H-CONF`（`MK-CONFIRMED` n=2）、`H-INP`（`MK-INPROGRESS` n=2、`DONE+LOG(V1)`，V2 `PENDING`）、`H-DISP`（n=2、`DONE+LOG` ×2 → E26）、`H-COMP`（n=2、`DONE+LOG` ×2 → E25）、**最後**建立 `H-CANC`（E1 → E8 `expectedStatus=PENDING`），使 `H-CANC.cancelledAt` 晚於 `H-COMP.completedAt` | AC-1.4、1.8、3.6、3.7 |
+| H 組 | ownerH / sitterH | 依序建立：`H-PEND`（E1）、`H-PP`（E1 → E6）、`H-CONF`（`MK-CONFIRMED` n=2）、`H-INP`（`MK-INPROGRESS` n=2、`DONE+LOG(V1)`，V2 `PENDING`）、`H-DISP`（n=2、`DONE+LOG` ×2 → E26）、`H-COMP`（n=2、`DONE+LOG` ×2 → E25）、**最後**建立 `H-CANC`（E1 → E8 `expectedStatus=PENDING`），使 `H-CANC.cancelledAt` 晚於 `H-COMP.completedAt`；`H-PEND`、`H-PP`、`H-CANC` 的 E1 也是 n=2（送單日期記為 d1、d2）；`H-CANC` 於服務開始前取消，無任何有效行程 | AC-1.4、1.8（含無有效行程的服務期間）、3.6、3.7（含取消單卡片服務期間） |
+| `SP1` | ownerA / sitterS | `MK-CONFIRMED`，n=3；sitterS E17（`type=CHANGE`、`removeVisitIds=[V1]`、`surchargeAmount=500`、`adjustmentReason="維持原總額"`、`reason="首日取消"`）→ ownerA E23 `.../modifications/{id}/accept`（`diff=0` → `SETTLED`）；訂單維持 `CONFIRMED`，V1（原首日）`CANCELLED`、V2 / V3 `PENDING`；之後見 OC-82 推進到 `COMPLETED` | AC-1.7、3.1、3.6、3.7（原首日行程變更取消 → 首日為 d2，BR-27） |
 | H25 | ownerC / sitterU | 25 次 E1 → E8（`expectedStatus=PENDING`），記錄取消順序 | AC-3.6（載入更多） |
 
 清除：`cleanup-e2e-journeys`（SD-ORDER §10.4 訂單段與跨模組範圍：帳號、角色、方案、毛孩、通知與通知偏好、訂閱）。
@@ -100,8 +103,8 @@
 | OC-11 | AC-1.1；BR-20 | — | `INSPECT(X2).notifications` | — | 恰 1 筆 `type=ORDER_COMPLETED_BY_OWNER`、`recipientUserId=sitterS`、`recipientRole=SITTER`、`mandatory=false`、有 Email（sitterS 偏好開）；無收件者為 ownerA 或 ADMIN 的結案通知；無 `ORDER_AUTO_COMPLETED` | API JSON |
 | OC-12 | AC-1.6；EX-10 | ownerA | 以 K1 重送 E25 | — | 200，body 與 OC-10 完全相同；E2 `completedAt` 不變；`INSPECT(X2)` 的 `ORDER_COMPLETED` 仍 1 筆、`ORDER_COMPLETED_BY_OWNER` 仍 1 筆 | API JSON |
 | OC-13 | AC-1.4；EX-5；EX-11；BR-8 | ownerA | 新 key E25；ownerA E17（`type=CHANGE`、`reason="結案後變更"`）；新 key E26（`description="結案後回報"`） | — | 三者皆 409 `ORDER_STATE_CONFLICT`、payload `currentStatus=COMPLETED`；E2 `completedAt` 與 OC-10 相同；`INSPECT(X2)` 的 `orderLogs` 與 `notifications` 筆數與 OC-12 後相同 | API JSON |
-| OC-14 | AC-1.7 | ownerA | 開 `/owner/orders/{X2}`，點 `owner-order-detail-btn-view-log-{V1}` | 「已結案」；`owner-order-detail-completed-at` = {completedAt}；`owner-order-detail-visit-row-{V1}` 可見；開啟後 `owner-care-log-view` 可見；`owner-order-detail-btn-complete`、`owner-order-detail-btn-report-issue`、`owner-order-detail-btn-modify`、付款元件（`proof-submit-btn`）皆不存在 | — | 截圖 ×2 |
-| OC-15 | AC-1.7 | sitterS | 開 `/sitter/orders/{X2}` | 「已結案」；`sitter-order-detail-completed-at` 與 OC-14 同文字；無 `sitter-order-detail-btn-modify`、`sitter-order-detail-btn-cancel` 等任何操作按鈕；無 `sitter-order-detail-auto-complete-at` | — | 截圖 |
+| OC-14 | AC-1.7；BR-27 | ownerA | 開 `/owner/orders/{X2}`，點 `owner-order-detail-btn-view-log-{V1}` | 「已結案」；`owner-order-detail-completed-at` = {completedAt}；`owner-order-detail-service-period` 文字 = `PERIOD(X2.d1, X2.d2)`（不含 `X2.d3`：末日行程 V3 已於 OC-08 因變更 `CANCELLED`）；`owner-order-detail-visit-row-{V1}` 可見；開啟後 `owner-care-log-view` 可見；`owner-order-detail-btn-complete`、`owner-order-detail-btn-report-issue`、`owner-order-detail-btn-modify`、付款元件（`proof-submit-btn`）皆不存在 | ownerA E2 → `firstServiceDate = X2.d1`、`lastServiceDate = X2.d2`（不是 `X2.d3`） | 截圖 ×2 + API JSON |
+| OC-15 | AC-1.7；BR-27 | sitterS | 開 `/sitter/orders/{X2}` | 「已結案」；`sitter-order-detail-completed-at` 與 OC-14 同文字；`sitter-order-detail-service-period` 與 OC-14 `owner-order-detail-service-period` 同文字；無 `sitter-order-detail-btn-modify`、`sitter-order-detail-btn-cancel` 等任何操作按鈕；無 `sitter-order-detail-auto-complete-at` | sitterS E2 → `firstServiceDate` / `lastServiceDate` 與 OC-14 相同 | 截圖 + API JSON |
 | OC-16 | AC-1.7；BR-9 | ownerA | `/owner/orders` 點 `owner-orders-tab-history`，再點 `owner-orders-tab-active` | 歷史分頁有 `owner-order-card-{X2}`；進行中分頁無 `owner-order-card-{X2}` | E3 `tab=HISTORY` 含 `X2`；`tab=ACTIVE` 不含 | 截圖 ×2 + API JSON |
 | OC-17 | AC-1.5；EX-1 | ownerB | 對 `X3` 呼叫 E25 | — | 403 `FORBIDDEN`；E2 `X3` 仍 `IN_PROGRESS` | API JSON |
 | OC-18 | AC-1.5；EX-2 | sitterT、admin | sitterT（`currentRole=SITTER`）與 admin 各呼叫 E25 `X3` | — | 皆 403 `ROLE_MISMATCH` | API JSON |
@@ -154,7 +157,7 @@
 
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
-| OC-60 | AC-3.1；AC-3.3；AC-3.4；BR-15；BR-22 | sitterL | `L1`（`COMPLETED`）、`L2`（`CANCELLED` 未付款）、`L3`（`IN_PROGRESS` 已收 1000）、`L4`（`DISPUTED` 已收 1000）。開 `/sitter/ledger` | `sitter-ledger-select-month` 預設 = E30 `serverMonth`；`sitter-ledger-total-income`「$ 1,000」；只有 `sitter-ledger-item-{L1}`，無 L2 / L3 / L4；該列顯示訂單編號 = `L1` 前 8 碼大寫、飼主稱呼「飼主A」、服務期間 = 首末行程日、「已結案」、終態日期 = {L1 `completedAt` 的 Asia/Taipei 日期}、「$ 1,000」 | E30 `GET /api/orders/sitter/ledger?month={serverMonth}` → `totalIncome=1000`、`orders` 恰 1 筆 `{ orderId: L1, status: COMPLETED, ownerDisplayName: "飼主A", netPaid: 1000, terminalAt = L1 completedAt, firstServiceDate, lastServiceDate }`；`INSPECT(L2).payments` INITIAL `status=VOID` | 截圖 + API JSON |
+| OC-60 | AC-3.1；AC-3.3；AC-3.4；BR-15；BR-22；BR-27 | sitterL | `L1`（`COMPLETED`）、`L2`（`CANCELLED` 未付款）、`L3`（`IN_PROGRESS` 已收 1000）、`L4`（`DISPUTED` 已收 1000）。開 `/sitter/ledger` | `sitter-ledger-select-month` 預設 = E30 `serverMonth`；`sitter-ledger-total-income`「$ 1,000」；只有 `sitter-ledger-item-{L1}`，無 L2 / L3 / L4；該列顯示訂單編號 = `L1` 前 8 碼大寫、飼主稱呼「飼主A」、服務期間 = `PERIOD(L1.d1, L1.d2)`、「已結案」、終態日期 = {L1 `completedAt` 的 Asia/Taipei 日期}、「$ 1,000」 | E30 `GET /api/orders/sitter/ledger?month={serverMonth}` → `totalIncome=1000`、`orders` 恰 1 筆 `{ orderId: L1, status: COMPLETED, ownerDisplayName: "飼主A", netPaid: 1000, terminalAt = L1 completedAt, firstServiceDate = L1.d1, lastServiceDate = L1.d2 }`；`INSPECT(L2).payments` INITIAL `status=VOID` | 截圖 + API JSON |
 | OC-61 | AC-3.8 | sitterL | 點 `L1` 列的訂單編號 | 導向 `/sitter/orders/{L1}` | — | 截圖 |
 | OC-62 | AC-3.8；AC-3.3；BR-10 | admin、sitterL | admin E29 `POST /api/admin/orders/{L4}/mediation`（`adjustment.amount=1000`、`adjustment.basis="全額退款"`）；sitterL 重新整理帳務 | 列表依序 `sitter-ledger-item-{L4}`、`{L1}`；L4「已結案」「$ 0」；總收入仍「$ 1,000」；無分頁元件 | E29 → `status=COMPLETED`、`adjustmentPaymentIds` 1 筆；`INSPECT(L4)`：`adminTasks` 該 `SERVICE_DISPUTE` `status=RESOLVED`、`resolution` 有值、`resolvedAt` 有值；`payments` 含該 `adjustmentPaymentId`、`purpose=ADMIN_ADJUSTMENT`、`direction=REFUND`、`amount=1000`、`status=VERIFIED`、`verifiedAt` 有值；調解後 admin E27 `GET /api/admin/orders/{L4}` 仍 200（曾有待辦即在唯讀範圍，`status=COMPLETED`）；E30 `orders[0].orderId=L4`、`netPaid=0`；`totalIncome=1000` | 截圖 + API JSON |
 | OC-63 | AC-3.4；BR-22 | sitterL | 開 `/sitter/orders`，點 `sitter-orders-tab-history` | 不顯示總收入（無 `sitter-ledger-total-income`、無「總收入」文字）；有 `sitter-order-card-{L1}` | — | 截圖 |
@@ -169,13 +172,26 @@
 | 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
 |------|----|------|------|---------|---------------|------|
 | OC-70 | AC-3.6；BR-9 | ownerH | `/owner/orders` 依序點 `owner-orders-tab-evaluating`、`owner-orders-tab-active`、`owner-orders-tab-history` | 評估中：`owner-order-card-{H-PEND}`、`{H-PP}`；進行中：`{H-CONF}`、`{H-INP}`、`{H-DISP}`；歷史：恰 2 張 `{H-CANC}`、`{H-COMP}`，無 `owner-orders-history-btn-load-more`；三個分頁都沒有 ownerC 的訂單 | E3 `tab=EVALUATING` / `ACTIVE` / `HISTORY` 的 `orderId` 集合與畫面一致 | 截圖 ×3 + API JSON |
-| OC-71 | AC-3.7；BR-23 | ownerH | 歷史分頁（預設狀態全部、不篩月份） | 卡片順序 `H-CANC`、`H-COMP`；每張顯示保母名稱、服務期間（首末行程日）、狀態（已取消 / 已結案）、終態日期、實付淨額（`H-COMP`「$ 1,000」、`H-CANC`「$ 0」） | E3 `tab=HISTORY` → `content[0].orderId=H-CANC`、`terminalAt` 遞減；`H-COMP.netPaid=1000`、`H-CANC.netPaid=0` | 截圖 + API JSON |
+| OC-71 | AC-3.7；BR-23；BR-27 | ownerH | 歷史分頁（預設狀態全部、不篩月份） | 卡片順序 `H-CANC`、`H-COMP`；每張顯示保母名稱、服務期間、狀態（已取消 / 已結案）、終態日期、實付淨額（`H-COMP`「$ 1,000」、`H-CANC`「$ 0」）；服務期間：`owner-order-card-{H-COMP}` 內含 `PERIOD(H-COMP.d1, H-COMP.d2)`；`owner-order-card-{H-CANC}`（無有效行程）內含原預約首末日 `PERIOD(H-CANC.d1, H-CANC.d2)`，卡片內不出現「—」 | E3 `tab=HISTORY` → `content[0].orderId=H-CANC`、`terminalAt` 遞減；`H-COMP.netPaid=1000`、`H-CANC.netPaid=0`；`H-COMP` `firstServiceDate = H-COMP.d1`、`lastServiceDate = H-COMP.d2`；`H-CANC` `firstServiceDate = H-CANC.d1`、`lastServiceDate = H-CANC.d2`（皆不為 null） | 截圖 + API JSON |
 | OC-72 | AC-3.7 | ownerH | `owner-orders-history-filter-status` 選「已結案」 | 只剩 `owner-order-card-{H-COMP}` | 請求帶 `status=COMPLETED`，回應只有 `H-COMP` | 截圖 + API JSON |
 | OC-73 | AC-3.7 | ownerH | 狀態選「全部」、`owner-orders-history-select-month` 選當月；再改狀態「已取消」、月份選上個月 | 當月：`H-CANC` 在 `H-COMP` 之前；上個月 + 已取消：無卡片，`owner-orders-history-empty`「沒有符合條件的訂單」 | 請求分別帶 `month={當月}`、`status=CANCELLED&month={上月}` | 截圖 ×2 + API JSON |
 | OC-74 | AC-3.7 | ownerB | 開歷史分頁 | `owner-orders-history-empty`「尚無歷史訂單」 | E3 `tab=HISTORY` → `content=[]` | 截圖 |
 | OC-75 | AC-3.6；BR-23 | ownerC | 開歷史分頁 → 點 `owner-orders-history-btn-load-more` | 首批 20 張，第一張為最後取消的那筆，`owner-orders-history-btn-load-more` 可見；點擊後共 25 張、`orderId` 無重複、按鈕消失 | E3 `tab=HISTORY&page=0&size=20` → 20 筆；`page=1` → 5 筆 | 截圖 ×2 + API JSON |
-| OC-76 | AC-1.8；BR-24 | ownerH | 逐一開 `H-CONF`、`H-INP`、`H-DISP`、`H-COMP`、`H-PEND`、`H-PP`、`H-CANC` 的 `/owner/orders/{id}` | `H-CONF`：行程列 ×2，無查看日誌；`H-INP`：行程列 ×2，只有 V1 有 `owner-order-detail-btn-view-log-{V1}`；`H-DISP`、`H-COMP`：行程列 ×2 且皆有查看日誌；`H-PEND`、`H-PP`、`H-CANC`：無任何 `owner-order-detail-visit-row-*` | — | 截圖 ×7 |
+| OC-76 | AC-1.8；BR-24；BR-27 | ownerH、sitterH | 逐一開 `H-CONF`、`H-INP`、`H-DISP`、`H-COMP`、`H-PEND`、`H-PP`、`H-CANC` 的 `/owner/orders/{id}`；sitterH 開 `/sitter/orders/{H-CANC}` | `H-CONF`：行程列 ×2，無查看日誌；`H-INP`：行程列 ×2，只有 V1 有 `owner-order-detail-btn-view-log-{V1}`；`H-DISP`、`H-COMP`：行程列 ×2 且皆有查看日誌；`H-PEND`、`H-PP`、`H-CANC`：無任何 `owner-order-detail-visit-row-*`。服務期間：7 張詳情頁皆恰 1 個 `owner-order-detail-service-period`，文字皆 = `PERIOD({id}.d1, {id}.d2)`，皆不是「—」（`H-PEND`、`H-PP`、`H-CANC` 無有效行程，顯示原預約首末日）；sitterH 的 `sitter-order-detail-service-period` 與 ownerH 的 `H-CANC` 同文字 | ownerH 7 次 E2 → 各 `firstServiceDate = {id}.d1`、`lastServiceDate = {id}.d2`（皆不為 null）；`H-CANC` `visits=[]`；sitterH E2 `H-CANC` 首末相同 | 截圖 ×8 + API JSON |
 | OC-77 | AC-1.4；AC-2.7；EX-5 | ownerH | E25 對 `H-CONF`、`H-CANC`、`H-DISP`；E26 對 `H-CONF`、`H-COMP` | — | 皆 409 `ORDER_STATE_CONFLICT`，`currentStatus` 依序 `CONFIRMED`、`CANCELLED`、`DISPUTED`、`CONFIRMED`、`COMPLETED` | API JSON |
+
+### 2.6 服務期間取有效行程首末日（BR-27，2027-01-01）
+
+> 同一張 `SP1` 依序走過 `CONFIRMED` → `IN_PROGRESS` → `COMPLETED`，在每個會顯示服務期間的位置斷言「原首日行程 V1 因變更 `CANCELLED` 後，首日改為 `SP1.d2`」：列表卡（E3 / E4）、詳情頁（E2）、飼主歷史卡（E3 `HISTORY`）、保母收款列（E30）。斷言一律「含 `PERIOD(SP1.d2, SP1.d3)`」且「容器內不出現 `SP1.d1` 字串」。
+> 無有效行程退回原預約首末日的 E2E 斷言在 OC-71、OC-76（`H-CANC`、`H-PEND`、`H-PP`）；其餘反向情境見 §4。
+
+| 步驟 | AC | 角色 | 操作 | 畫面預期 | API / 資料斷言 | 證據 |
+|------|----|------|------|---------|---------------|------|
+| OC-80 | AC-3.6；BR-27 | sitterS、ownerA | 建立 `SP1`（§1.3：`MK-CONFIRMED` n=3 → sitterS E17 移除 V1、加價 500 維持原總額 → ownerA E23）。ownerA 開 `/owner/orders`，點 `owner-orders-tab-active`；sitterS 開 `/sitter/orders`，點 `sitter-orders-tab-active` | 飼主 `owner-order-card-{SP1}` 內含 `PERIOD(SP1.d2, SP1.d3)`、不含 `SP1.d1`；保母 `sitter-order-card-{SP1}` 內同一文字、不含 `SP1.d1` | E17 → 201 `status=QUOTED`、`diff=0`；E23 → `status=SETTLED`；F1 → V1 `status=CANCELLED`、V2 / V3 `PENDING`；E3 `tab=ACTIVE` 的 `SP1` → `status=CONFIRMED`、`firstServiceDate = SP1.d2`、`lastServiceDate = SP1.d3`；E4 `tab=ACTIVE` 的 `SP1` 首末相同 | 截圖 ×2 + API JSON |
+| OC-81 | AC-1.7（結案前同口徑）；BR-27（所有狀態） | ownerA、sitterS | 開 `/owner/orders/{SP1}`、`/sitter/orders/{SP1}` | `owner-order-detail-service-period` 與 `sitter-order-detail-service-period` 文字皆 = `PERIOD(SP1.d2, SP1.d3)`；`owner-order-detail-visit-row-{V1}` 可見且 `owner-order-detail-visit-status-{V1}` 為「已取消」（`data-status=CANCELLED`，PRD-008 §4 第 1 點：飼主行程清單含 `CANCELLED`），`{V2}`、`{V3}` 可見 | ownerA、sitterS E2 → `status=CONFIRMED`、`firstServiceDate = SP1.d2`、`lastServiceDate = SP1.d3`；`visits[]` 只含 V2、V3，首末 = `visits[]` 最早 / 最晚 `serviceDate` | 截圖 ×2 + API JSON |
+| OC-82 | AC-1.7；BR-27 | ownerA、sitterS | FT1 V2 `IN_PROGRESS`（O9）→ `DONE+LOG(V2)` → `DONE+LOG(V3)`；ownerA 於 UI 確認結案（同 OC-10 操作）；雙方重新整理詳情 | 「已結案」；`owner-order-detail-completed-at` = {completedAt}；`owner-order-detail-service-period` = `PERIOD(SP1.d2, SP1.d3)`（不出現 `SP1.d1`）；`sitter-order-detail-completed-at` 同文字、`sitter-order-detail-service-period` 同 `PERIOD(SP1.d2, SP1.d3)` | FT1 後 E2 `status=IN_PROGRESS`；E25 200 `status=COMPLETED`；雙方 E2 → `firstServiceDate = SP1.d2`、`lastServiceDate = SP1.d3`（結案後不變；不等於下單首日 `SP1.d1`） | 截圖 ×2 + API JSON |
+| OC-83 | AC-3.7；BR-23；BR-27 | ownerA | `/owner/orders` 點 `owner-orders-tab-history` | `owner-order-card-{SP1}` 可見，內含「已結案」與 `PERIOD(SP1.d2, SP1.d3)`、不含 `SP1.d1` | E3 `tab=HISTORY` 的 `SP1` → `status=COMPLETED`、`firstServiceDate = SP1.d2`、`lastServiceDate = SP1.d3`、`netPaid=1500` | 截圖 + API JSON |
+| OC-84 | AC-3.1；BR-22；BR-27 | sitterS | 開 `/sitter/ledger`（預設 `serverMonth`） | `sitter-ledger-item-{SP1}` 內含 `PERIOD(SP1.d2, SP1.d3)`、不含 `SP1.d1`；同列「已結案」「$ 1,500」 | E30 `month={serverMonth}` 的 `SP1` → `status=COMPLETED`、`netPaid=1500`、`firstServiceDate = SP1.d2`、`lastServiceDate = SP1.d3` | 截圖 + API JSON |
 
 ---
 
@@ -233,6 +249,10 @@
 | EX-14 | 單筆失敗注入 | `CompletionBasisIntegrationTest` |
 | EX-16（Resend 失敗，轉移照常、Email 重試 5 次） | 正式站不能讓 Resend 故障 | SD-NOTIFY 寄送測試；手動驗證 |
 | EX-21 | 併發 + 精確時鐘 | `CompletionIntegrationTest`、`CompletionBasisIntegrationTest` |
+| AC-1.8 後半（`CANCELLED` 訂單曾有行程、取消後行程全部 `CANCELLED` → 原預約首末日） | E2E 以「服務開始前取消、無有效行程」的 `H-CANC` 驗同一退回口徑（OC-71、OC-76）；行程真的全部變成 `CANCELLED` 的真實案例是 O17 調解取消，由 TS-007 P-07a（`O_ADJ`）與 TS-020 `M-O17N` 所在 test（AM-09 / AR-07 / AR-08，另含 ADMIN 頁 `admin-order-service-period`）依 PRD-009 §9.1 回寫驗證，本 TS 不重寫 | SD-ORDER `ServicePeriodIntegrationTest`（E2、E27：全部取消 → 原預約首末日）；交叉引用 TS-007、TS-020 |
+| AC-3.1 服務期間計算例 B（`CONFIRMED` 經 O10 整筆取消、淨額 200 列入收款列，顯示原預約首末日） | O10 需走完 PRD-023 退款結清，淨額才會是 200；收款列有效行程首日變更取消的情境已由 OC-84 驗 | `ServicePeriodIntegrationTest`（E30：B 類 O10 全取消）；`SitterLedgerIntegrationTest` |
+| BR-27 反例（O1 行程 d1 ~ d3，變更 `SETTLED` 新增 d4，之後 O10 整筆取消 → 仍為 `PERIOD(d1, d3)`，`MODIFICATION` 行程不算原預約） | 同上，O10 需退款結清 | `ServicePeriodIntegrationTest`（E2 / E3 / E4 / E27 / E30 各一） |
+| BR-27 資料異常（無有效行程且無 BOOKING 列 → API 首末皆 `orders.first_service_date`；前端 `firstServiceDate` 缺 →「—」） | 正式流程每張訂單 O1 必有 BOOKING 列，無法在正式站造出 | `ServicePeriodIntegrationTest`；前端 `servicePeriod.test.ts`（同日、不同日、`last` 缺、`first` 缺 →「—」，SD-ORDER §10.3） |
 | AC-1.2 / AC-1.8 / AC-2.2 的行程端欄位（`careLog.submitted`、`deadlineAt`）細項 | E2E 只讀結果，欄位語意由後端驗 | SD-FULFILL `OrderVisitListIntegrationTest`；E2 提示由 `OrderDetailCompletionHintIntegrationTest` |
 
 ---
@@ -257,3 +277,8 @@
 | 2026-11-22 | 使用者核准：狀態 Draft → Approved | 使用者 2026-11-22 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：`SHIFT-WINDOW` 改以 `INSPECT.completionBasisAt + 48h` 計算（§1.2；`DISPUTED` / 有未結束變更時 E2 不回 `disputeWindowEndsAt`，OC-48 明寫）；`emailStatus` 收斂為 `SUPPRESSED_TEST` / `SKIPPED_PREFERENCE`（§2 說明、OC-22、§3 EX-20；OC-11、32、43 沿用「有 Email」定義）；ADMIN 唯讀範圍改「`DISPUTED` 或曾有任何待辦」：OC-62 加調解後 E27 仍 200、OC-53 加從未有待辦 E27 403；OC-62 加 `payments` 的 `direction` / `amount`；OC-05、OC-23、OC-55 加 `owner/sitter-order-detail-btn-open-modification`；§5 `emailStatus` 項標已解決 | 核准後修訂（主流程交辦） |
 | 2026-12-05 | 核准後小修（狀態維持 Approved），使用者 2026-12-05 決定：OC-51 依全站輸入規則改為超過 500 字不截斷、即時欄位錯誤並停用送出（原為 code point 截斷），刪回 500 字後送出 | 使用者 2026-12-05 決定；SD-FRONTEND-SPEC §2.9 |
+| 2027-01-01 | 服務期間口徑修訂（狀態 Approved → In Review）：服務期間一律取有效行程首末日、無有效行程退回原預約首末日、API 不為 null；§1.2 新增送單日期代號 `{訂單}.dn` 與 `PERIOD(a, b)`；§1.3 新增 `SP1`（原首日行程變更取消）、H 組 E1 定為 n=2；修改 OC-14、OC-15（`owner-order-detail-service-period` / `sitter-order-detail-service-period`，X2 末日行程取消後的首末）、OC-60（收款列與 E30 首末）、OC-71（歷史卡與 E3 首末，`H-CANC` 原預約首末日）、OC-76（7 種狀態詳情頁皆顯示服務期間、無有效行程退回原預約首末日）；新增 §2.6 OC-80 ~ OC-84（E3 / E4 `ACTIVE`、E2 `CONFIRMED` / `COMPLETED`、E3 `HISTORY`、E30）；§4 補全部行程取消（交叉引用 TS-007 P-07a、TS-020 `M-O17N`）、O10 計算例 B、`MODIFICATION` 反例、資料異常「—」由 `ServicePeriodIntegrationTest` / `servicePeriod.test.ts` 覆蓋；自動化狀態待 /e2e-write | PRD-009 BR-27（2027-01-01 核准，commit 8d24b38）；SD-ORDER M41（commit 98fce02 核准、3e6cd90 實作） |
+| 2027-01-01 | 狀態 In Review → Approved（M41 回寫） | 使用者 2027-01-01「核准 TS-009、TS-007、TS-020」 |
+| 2027-01-01 | /e2e-write（狀態維持 Approved）：更新表頭自動化路徑與狀態；新建 journey `frontend/e2e/journeys/order-completion.spec.ts`（OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84）；mock spec 補服務期間斷言與 OC-80 ~ OC-84 | /e2e-write TS-009（M41） |
+| 2027-01-01 | OC-81 畫面斷言修正：V1（`CANCELLED`）行程列由「不存在」改為「可見且標示已取消」；自動化狀態改「spec 已寫、待正式站驗收」（狀態 Approved → In Review） | /e2e-write 發現 OC-81 與 PRD-008 §4 第 1 點（飼主行程清單含 `CANCELLED`）衝突；使用者 2027-01-01 同意照建議修正 |
+| 2027-01-01 | 狀態 In Review → Approved（OC-81 修正） | 使用者 2027-01-01「核准 TS-009」 |

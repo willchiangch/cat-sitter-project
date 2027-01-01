@@ -1630,6 +1630,8 @@ export interface BootstrappedOrder {
   paymentId?: string;
   /** until = CONFIRMED 時被確認的 submission */
   submissionId?: string;
+  /** 送單時的原預約首末日（groups[].dates 最早 / 最晚；PRD-009 BR-27 無有效行程時的服務期間） */
+  booked: { first: string; last: string };
 }
 
 /**
@@ -1672,7 +1674,12 @@ export async function bootstrapOrder(
     }),
     'E1 createOrder'
   );
-  const result: BootstrappedOrder = { orderId: created.orderId, baseAmount: created.baseAmount };
+  const allDates = groups.flatMap((g) => g.dates).sort();
+  const result: BootstrappedOrder = {
+    orderId: created.orderId,
+    baseAmount: created.baseAmount,
+    booked: { first: allDates[0], last: allDates[allDates.length - 1] }
+  };
   await awaitOrderStatus(request, sitter, created.orderId, ['PENDING']);
   if (opts.until === 'PENDING') return result;
 

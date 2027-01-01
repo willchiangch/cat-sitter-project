@@ -415,7 +415,7 @@ const SitterOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
       </div>
       <SectionCard>
         <KV label="飼主">{detail.counterpart?.displayName ?? '—'}</KV>
-        <KV label="服務期間">
+        <KV label="服務期間" testId="sitter-order-detail-service-period">
           {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.disputeWindowEndsAt && (

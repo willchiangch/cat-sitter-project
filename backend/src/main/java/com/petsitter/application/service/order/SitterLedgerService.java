@@ -3,7 +3,6 @@ package com.petsitter.application.service.order;
 import com.petsitter.application.dto.order.ModificationResponses;
 import com.petsitter.application.port.UserDisplayQuery;
 import com.petsitter.application.service.fulfill.ServiceDateRange;
-import com.petsitter.application.service.fulfill.VisitQueryService;
 import com.petsitter.domain.model.order.Order;
 import com.petsitter.domain.model.order.OrderStatus;
 import com.petsitter.domain.model.order.Payment;
@@ -33,7 +32,7 @@ public class SitterLedgerService {
     private final OrderCommandSupport support;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
-    private final VisitQueryService visitQueryService;
+    private final ServicePeriodResolver servicePeriodResolver;
     private final UserDisplayQuery userDisplayQuery;
     private final OrderClock clock;
 
@@ -50,7 +49,9 @@ public class SitterLedgerService {
                             p -> p.getDirection() == PaymentDirection.CHARGE ? p.getAmount() : -p.getAmount())));
             Map<UUID, String> names = orders.isEmpty() ? Map.of()
                     : userDisplayQuery.ownerDisplayNames(orders.stream().map(Order::getOwnerId).collect(Collectors.toSet()));
-            Map<UUID, ServiceDateRange> ranges = visitQueryService.effectiveServiceDateRanges(ids);
+            // 服務期間（PRD-009 BR-27）：只對列出的訂單計算，淨額 0 的 CANCELLED 不列、不補查 BOOKING（SD-ORDER §2.4.2 R8-8）
+            Map<UUID, ServiceDateRange> ranges = servicePeriodResolver.resolveAll(orders.stream()
+                    .filter(o -> !(o.getStatus() == OrderStatus.CANCELLED && net.getOrDefault(o.getId(), 0) == 0)).toList());
             int total = 0;
             List<ModificationResponses.LedgerOrder> rows = new ArrayList<>();
             for (Order o : orders) {
@@ -61,8 +62,7 @@ public class SitterLedgerService {
                 }
                 ServiceDateRange range = ranges.get(o.getId());
                 rows.add(new ModificationResponses.LedgerOrder(o.getId(), o.getStatus().name(), names.get(o.getOwnerId()),
-                        range == null ? o.getFirstServiceDate() : range.first(),
-                        range == null ? o.getFirstServiceDate() : range.last(),
+                        range.first(), range.last(),
                         OrderDetailService.terminalAt(o), n));
             }
             return new ModificationResponses.Ledger(ym.toString(), clock.monthTaipei().toString(), total, rows);
