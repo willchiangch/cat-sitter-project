@@ -10,6 +10,15 @@ import type {
 import { step, apiStep } from '../support/evidence';
 import { addDaysYmd, taipeiDate } from '../support/orderFixtures';
 import {
+  bookedPeriod,
+  expectApiNoSnapshot,
+  expectApiSnapshot,
+  expectServicePeriod,
+  expectSnapshotFour,
+  expectSnapshotZero,
+  paymentOf
+} from '../support/paymentAssertions';
+import {
   type ApiResult,
   type InspectNotification,
   type JourneyParties,
@@ -51,9 +60,10 @@ import {
 } from './helpers';
 
 /**
- * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2026-12-29）。打真後端（CI = 正式站）。
- * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR（含 §2.6.1 AR-09 ~ AR-25、§2.6.2 AR-26 ~ AR-30）、§3 AE（共 92 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
+ * TS-020：ADMIN 後台：待辦、訂單唯讀、作廢與爭議調解（Approved 2027-01-01，M41 回寫）。打真後端（CI = 正式站）。
+ * §2.1 AN、§2.2 AT、§2.3 AO、§2.4 AV、§2.5 AM、§2.6 AR（含 §2.6.1 AR-09 ~ AR-25、AR-31 ~ AR-33，§2.6.2 AR-26 ~ AR-30）、§3 AE（共 95 步）；§2.7 AU 在 e2e/admin-dashboard-ui.spec.ts（mock）。
  * AR-15、AR-17、AR-18、AR-22 ~ AR-25、AR-30 依賴 SD-ORDER M40 前端（退款帳號提示、「（未執行）」、服務期間），M40 未部署前跑正式站必失敗。
+ * AR-23 ~ AR-25、AR-31 ~ AR-33 依賴 SD-ORDER M41（E10 / E27 快照可見規則、E2 / E27 服務期間口徑、三個服務期間 testid），M41 前後端部署前跑正式站必失敗。
  *
  * - 每個 test 自己 provision 帳號與訂單（§1），可獨立重跑；清除由 cleanup-e2e-journeys 負責（§1.3 末）。
  * - ADMIN session 暫用 provisionAndLogin 密碼登入（TS §0、§5 Q-1，待 SD-IDENTITY R2）。
@@ -136,6 +146,8 @@ interface Order {
   initialSub: string;
   /** 依 serviceDate 排序的行程 id（V1、V2…） */
   V: string[];
+  /** E1 送出的原預約首末日（PRD-009 BR-27 無有效行程時的服務期間；送單時記錄，不以當下日期重算） */
+  booked: { first: string; last: string };
 }
 
 const sortedVisits = async (request: APIRequestContext, a: TestAccount, orderId: string) =>
@@ -169,7 +181,12 @@ async function mkPendingPayment(request: APIRequestContext, p: Parties, n: numbe
     }),
     'E11 INITIAL'
   );
-  return { orderId, initialId, initialSub: sub.submissionId };
+  return {
+    orderId,
+    initialId,
+    initialSub: sub.submissionId,
+    booked: bookedPeriod([{ dates }])
+  };
 }
 
 /** §1.2 MK-CONFIRMED(o, s, n) */
@@ -623,6 +640,27 @@ async function expectNoRefundHint(page: Page, paymentId: string) {
     hintCount: await block.getByTestId('payment-refund-account-hint').count(),
     status: await block.getByTestId('payment-status').getAttribute('data-status')
   };
+}
+
+/**
+ * §2.6.1「快照四欄」（ADMIN，PRD-007 AC-2.7）：payment-block-{id} 可見、其內 payment-account-snapshot 含保母
+ * payoutAccount 四值；區塊內無 input、無編輯按鈕
+ */
+async function expectAdminSnapshotFour(page: Page, paymentId: string) {
+  const block = page.getByTestId(`payment-block-${paymentId}`);
+  const snap = await expectSnapshotFour(block, DEFAULT_PAYOUT_ACCOUNT);
+  await expect(block.locator('input')).toHaveCount(0);
+  await expect(block.getByRole('button', { name: /編輯|修改/ })).toHaveCount(0);
+  await block.scrollIntoViewIfNeeded();
+  return { paymentId, ...snap, inputCount: await block.locator('input').count() };
+}
+
+/** §2.6.1「快照為 0」（當事人看 CHARGE VERIFIED / VOID）：payment-block-{id} 先可見，其內快照 0、不含帳號與戶名 */
+async function expectPartySnapshotZero(page: Page, paymentId: string) {
+  const block = page.getByTestId(`payment-block-${paymentId}`);
+  const res = await expectSnapshotZero(block, DEFAULT_PAYOUT_ACCOUNT);
+  await block.scrollIntoViewIfNeeded();
+  return { paymentId, ...res };
 }
 
 const payBrief = (x: PaymentView | undefined) =>
@@ -2307,7 +2345,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
   });
 
   // --------------------------------------------------------------------------
-  test('§2.5 O17 調解取消（AM-07 ~ 09）+ §2.6 AR-02、AR-07、AR-20、AR-08', async ({
+  test('§2.5 O17 調解取消（AM-07 ~ 09）+ §2.6 AR-02、AR-07、AR-20、AR-31、AR-08、AR-32', async ({
     request,
     browser
   }) => {
@@ -2522,11 +2560,82 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         return expectHistoryRows(ownerPage, o17n.mod);
       }
     );
+
+    // ---- AR-31 / AR-32 無有效行程 → 服務期間 = 原預約首末日（PRD-009 BR-27）；INITIAL 快照當事人 0、ADMIN 四欄（PRD-007 BR-2） ----
+    const booked = o17n.booked;
+    await step(
+      'AR-31 飼主 /owner/orders/{M-O17N}：服務期間 = 原預約 D+3 ~ D+6；payment-block-{I} 可見、快照為 0',
+      ownerPage,
+      async () => {
+        await expect(ownerPage).toHaveURL((u) => u.pathname === `/owner/orders/${o17n.orderId}`);
+        const period = await expectServicePeriod(ownerPage, 'OWNER', booked.first, booked.last);
+        const snap = await expectPartySnapshotZero(ownerPage, o17n.initialId);
+        return { booked, period, snap };
+      }
+    );
+    await step(
+      'AR-31 保母 /sitter/orders/{M-O17N}：服務期間 = 原預約 D+3 ~ D+6；payment-block-{I} 可見、快照為 0',
+      sitterPage,
+      async () => {
+        await sitterPage.goto(`/sitter/orders/${o17n.orderId}`);
+        await expect(sitterPage.getByTestId('sitter-order-detail-cancel-result')).toContainText(
+          '平台調解後取消'
+        );
+        const period = await expectServicePeriod(sitterPage, 'SITTER', booked.first, booked.last);
+        const snap = await expectPartySnapshotZero(sitterPage, o17n.initialId);
+        return { booked, period, snap };
+      }
+    );
+    await apiStep(
+      'AR-31 ownerA / sitterA E2：CANCELLED、firstServiceDate=D+3、lastServiceDate=D+6、visits=[]；INSPECT V1–V4 CANCELLED；雙方 E10 I VERIFIED 2000、無 accountSnapshot',
+      async () => {
+        expect(booked).toEqual({ first: addDaysYmd(p.D, 3), last: addDaysYmd(p.D, 6) });
+        const out: Record<string, unknown> = { booked };
+        for (const [role, who] of [
+          ['owner', p.owner],
+          ['sitter', p.sitter]
+        ] as const) {
+          const d = unwrap(await orderApi.getOrderDetail(request, who, o17n.orderId), `E2 ${role}`);
+          expect(d.status).toBe('CANCELLED');
+          expect(d.firstServiceDate).toBe(booked.first);
+          expect(d.lastServiceDate).toBe(booked.last);
+          expect(d.visits).toEqual([]);
+          const pays = unwrap(
+            await orderApi.listPayments(request, who, o17n.orderId),
+            `E10 ${role}`
+          );
+          const I = expectApiNoSnapshot(paymentOf(pays, o17n.initialId));
+          expect(I).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED', amount: 2000 });
+          out[role] = {
+            e2: {
+              status: d.status,
+              firstServiceDate: d.firstServiceDate,
+              lastServiceDate: d.lastServiceDate,
+              visits: d.visits
+            },
+            e10I: { ...payBrief(I), hasAccountSnapshot: 'accountSnapshot' in I }
+          };
+        }
+        const ins = await inspectOrder(request, o17n.orderId);
+        expect(ins.fulfill.visits.map((v) => v.status)).toEqual([
+          'CANCELLED',
+          'CANCELLED',
+          'CANCELLED',
+          'CANCELLED'
+        ]);
+        out.inspectVisits = ins.fulfill.visits.map((v) => [v.visitId, v.status]);
+        return out;
+      }
+    );
+
+    const adminE10n = trackApiCalls(adminPage, 'GET', `/api/orders/${o17n.orderId}/payments`);
+    let ar08Detail: OrderDetail | undefined;
     await step(
       'AR-08 ADMIN_OPEN(M-O17N)：調解結果內容與 AR-07 相同；無調解 / 作廢',
       adminPage,
       async () => {
         const { detail } = await adminOpen(adminPage, o17n.orderId);
+        ar08Detail = detail;
         const text = await expectMediationBlock(
           adminPage,
           'admin-order-mediation-result',
@@ -2538,6 +2647,52 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         expect(detail.mediation).toEqual(e2n.mediation);
         expect(detail.allowedActions ?? []).toEqual([]);
         return { e27Mediation: detail.mediation, allowedActions: detail.allowedActions ?? [] };
+      }
+    );
+    await step(
+      'AR-32 ADMIN M-O17N 頁首服務期間 = 原預約 D+3 ~ D+6（與 AR-31 相同）；admin-order-visit-* 0 列',
+      adminPage,
+      async () => {
+        const view = adminPage.getByTestId('admin-order-detail');
+        const period = await expectServicePeriod(adminPage, 'ADMIN', booked.first, booked.last);
+        await expect(view.locator('[data-testid^="admin-order-visit-"]')).toHaveCount(0);
+        await adminPage.getByTestId('admin-order-service-period').scrollIntoViewIfNeeded();
+        return {
+          booked,
+          period,
+          visitRows: await view.locator('[data-testid^="admin-order-visit-"]').count()
+        };
+      }
+    );
+    await step(
+      'AR-32 ADMIN M-O17N 付款區 payment-block-{I}：快照四欄（sitterA payoutAccount；同筆當事人為 0，AR-31）',
+      adminPage,
+      () => expectAdminSnapshotFour(adminPage, o17n.initialId)
+    );
+    await apiStep(
+      'AR-32 頁面 E27：CANCELLED、firstServiceDate=D+3、lastServiceDate=D+6、visits=[]；payments I VERIFIED、accountSnapshot 四欄（頁面 E10 同）',
+      async () => {
+        expect(ar08Detail).toBeDefined();
+        const d = ar08Detail as OrderDetail;
+        expect(d.status).toBe('CANCELLED');
+        expect(d.firstServiceDate).toBe(booked.first);
+        expect(d.lastServiceDate).toBe(booked.last);
+        expect(d.visits).toEqual([]);
+        const I = expectApiSnapshot(paymentOf(d.payments, o17n.initialId), DEFAULT_PAYOUT_ACCOUNT);
+        expect(I).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED' });
+        const pageE10 = await okResponseOf<PaymentView[]>(adminE10n, 'E10（ADMIN 頁）');
+        const I10 = expectApiSnapshot(paymentOf(pageE10, o17n.initialId), DEFAULT_PAYOUT_ACCOUNT);
+        expect(I10.status).toBe('VERIFIED');
+        return {
+          e27: {
+            status: d.status,
+            firstServiceDate: d.firstServiceDate,
+            lastServiceDate: d.lastServiceDate,
+            visits: d.visits
+          },
+          e27I: { ...payBrief(I), accountSnapshot: I.accountSnapshot },
+          e10I: { ...payBrief(I10), accountSnapshot: I10.accountSnapshot }
+        };
       }
     );
 
@@ -3028,7 +3183,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
   });
 
   // --------------------------------------------------------------------------
-  test('§2.6 補款爭議調解與通知（AR-03、AR-04、AR-21、AR-24、AR-25：M-SUP，ownerQ / sitterQ）', async ({
+  test('§2.6 補款爭議調解與通知（AR-03、AR-04、AR-21、AR-24、AR-25、AR-33：M-SUP，ownerQ / sitterQ）', async ({
     request,
     browser
   }) => {
@@ -3206,7 +3361,7 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
 
-    // ---- AR-24 / AR-25 MS 協商頁「應補款 $ 500（未執行）」（PRD-020 AC-3.7） ----
+    // ---- AR-24 / AR-25 MS 協商頁「應補款 $ 500（未執行）」（PRD-020 AC-3.7）；補款 S VOID 快照為 0（PRD-007 AC-1.1） ----
     const supDiff = async (page: Page) => {
       const res = await gotoModification(page, sup.orderId, sup.mod);
       const status = await expectMediatedStatus(
@@ -3227,20 +3382,102 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
         netPaid: 1500,
         diff: 500
       });
+      expect(res.payment?.paymentId).toBe(sup.S);
       await page.getByTestId('modification-detail-diff').scrollIntoViewIfNeeded();
       return { status, diff, buttons, e19: modAmounts(res) };
     };
+    /** 協商頁補款區塊：payment-block-* 恰 1 個且為 S；S 快照為 0；頁面 E10 S SUPPLEMENT VOID、有 voidedAt、無 accountSnapshot */
+    const supPaymentBlock = async (page: Page, e10: TrackedCall[]) => {
+      const blocks = page.locator('[data-testid^="payment-block-"]');
+      await expect(page.getByTestId(`payment-block-${sup.S}`)).toBeVisible();
+      await expect(blocks).toHaveCount(1);
+      const snap = await expectPartySnapshotZero(page, sup.S);
+      const pays = await okResponseOf<PaymentView[]>(e10, 'E10（協商頁）');
+      const S = expectApiNoSnapshot(paymentOf(pays, sup.S));
+      expect(S).toMatchObject({ purpose: 'SUPPLEMENT', status: 'VOID' });
+      expect(S.voidedAt, 'S voidedAt').toBeTruthy();
+      return {
+        blockIds: await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))),
+        snap,
+        e10S: { ...payBrief(S), voidedAt: S.voidedAt, hasAccountSnapshot: 'accountSnapshot' in S }
+      };
+    };
     const ownerQPage = await openBrowserAs(browser, p.owner);
+    const ownerQE10 = trackApiCalls(ownerQPage, 'GET', `/api/orders/${sup.orderId}/payments`);
     await step(
-      'AR-24 ownerQ /orders/{M-SUP}/modifications/{MS}：平台調解結束；金額卡「應補款 $ 500（未執行）」、$ 2,000 / $ 1,500、無「應退款」；無動作按鈕；頁面 E19 議定值 2000 / 1500 / 500',
+      'AR-24 ownerQ /orders/{M-SUP}/modifications/{MS}：平台調解結束；金額卡「應補款 $ 500（未執行）」、$ 2,000 / $ 1,500、無「應退款」；無動作按鈕；頁面 E19 議定值 2000 / 1500 / 500、payment = S',
       ownerQPage,
       () => supDiff(ownerQPage)
     );
+    const ar24 = await step(
+      'AR-24 ownerQ 協商頁補款區塊：payment-block 恰 1 個（S）、快照為 0；頁面 E10 S SUPPLEMENT VOID、有 voidedAt、不含 accountSnapshot',
+      ownerQPage,
+      () => supPaymentBlock(ownerQPage, ownerQE10)
+    );
     const sitterQPage = await openBrowserAs(browser, p.sitter);
+    const sitterQE10 = trackApiCalls(sitterQPage, 'GET', `/api/orders/${sup.orderId}/payments`);
     await step(
       'AR-25 sitterQ /orders/{M-SUP}/modifications/{MS}：同 AR-24（SITTER token）',
       sitterQPage,
       () => supDiff(sitterQPage)
+    );
+    const ar25 = await step(
+      'AR-25 sitterQ 協商頁補款區塊：同 AR-24（S 快照為 0；頁面 E10 以 SITTER token 不含 accountSnapshot）',
+      sitterQPage,
+      () => supPaymentBlock(sitterQPage, sitterQE10)
+    );
+
+    // ---- AR-33 ADMIN 看調解作廢 VOID 補款 S 與 VERIFIED INITIAL：兩筆快照四欄（PRD-007 AC-2.7） ----
+    const adminE10s = trackApiCalls(adminPage, 'GET', `/api/orders/${sup.orderId}/payments`);
+    let ar33Detail: OrderDetail | undefined;
+    await step(
+      'AR-33 ADMIN_OPEN(M-SUP) 付款區：I（VERIFIED）、S（VOID「已作廢」）兩容器快照四欄；無調解 / 作廢入口',
+      adminPage,
+      async () => {
+        const { detail } = await adminOpen(adminPage, sup.orderId);
+        ar33Detail = detail;
+        const I = await expectAdminSnapshotFour(adminPage, sup.initialId);
+        const S = await expectAdminSnapshotFour(adminPage, sup.S);
+        const sStatus = adminPage
+          .getByTestId(`payment-block-${sup.S}`)
+          .getByTestId('payment-status');
+        await expect(sStatus).toHaveText('已作廢');
+        await expect(adminPage.getByTestId('admin-mediation-btn-submit')).toHaveCount(0);
+        await expect(adminPage.getByTestId('btn-admin-void')).toHaveCount(0);
+        await adminPage.getByTestId(`payment-block-${sup.S}`).scrollIntoViewIfNeeded();
+        return { I, S, sStatus: await sStatus.innerText() };
+      }
+    );
+    await apiStep(
+      'AR-33 頁面 E27：COMPLETED、allowedActions=[]、待辦 RESOLVED；payments S SUPPLEMENT VOID 與 I INITIAL VERIFIED 皆 accountSnapshot 四欄（頁面 E10 同）；同筆 S 對 ownerQ / sitterQ 無 accountSnapshot（AR-24 / AR-25）',
+      async () => {
+        expect(ar33Detail).toBeDefined();
+        const d = ar33Detail as OrderDetail;
+        expect(d.status).toBe('COMPLETED');
+        expect(d.allowedActions ?? []).toEqual([]);
+        const tasks = d.adminTasks ?? [];
+        expect(tasks.find((t) => t.taskId === sup.taskId)?.status).toBe('RESOLVED');
+        expect(tasks.filter((t) => t.status !== 'RESOLVED')).toEqual([]);
+        const S = expectApiSnapshot(paymentOf(d.payments, sup.S), DEFAULT_PAYOUT_ACCOUNT);
+        expect(S).toMatchObject({ purpose: 'SUPPLEMENT', status: 'VOID' });
+        const I = expectApiSnapshot(paymentOf(d.payments, sup.initialId), DEFAULT_PAYOUT_ACCOUNT);
+        expect(I).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED' });
+        const pageE10 = await okResponseOf<PaymentView[]>(adminE10s, 'E10（ADMIN 頁）');
+        expectApiSnapshot(paymentOf(pageE10, sup.S), DEFAULT_PAYOUT_ACCOUNT);
+        expectApiSnapshot(paymentOf(pageE10, sup.initialId), DEFAULT_PAYOUT_ACCOUNT);
+        expect(ar24.e10S.hasAccountSnapshot).toBe(false);
+        expect(ar25.e10S.hasAccountSnapshot).toBe(false);
+        return {
+          e27: {
+            status: d.status,
+            allowedActions: d.allowedActions ?? [],
+            adminTasks: d.adminTasks
+          },
+          e27S: { ...payBrief(S), accountSnapshot: S.accountSnapshot },
+          e27I: { ...payBrief(I), accountSnapshot: I.accountSnapshot },
+          partyS: { owner: ar24.e10S, sitter: ar25.e10S }
+        };
+      }
     );
 
     await adminPage.context().close();
@@ -3574,11 +3811,11 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
       }
     );
 
-    // ---- AR-23 ADMIN 付款區 I / R / ADJ 提示 0、服務期間單日期 ----
+    // ---- AR-23 ADMIN 付款區 I / R / ADJ 提示 0、I 快照四欄、R / ADJ 快照 0；服務期間單日期 ----
     const ADJ = ar10.ADJ;
     const V1Date = (await sortedVisits(request, p.owner, end.orderId))[0].serviceDate;
     await step(
-      'AR-23 ADMIN 付款區 I / R / ADJ 三筆 payment-block 可見、各自退款提示 0；全頁提示 0、不含「（未執行）」',
+      'AR-23 ADMIN 付款區 I / R / ADJ 三筆 payment-block 可見、各自退款提示 0；I 快照四欄、R / ADJ 快照 0；全頁提示 0、不含「（未執行）」',
       adminPage,
       async () => {
         const detail = adminPage.getByTestId('admin-order-detail');
@@ -3587,55 +3824,63 @@ test.describe('TS-020 ADMIN 後台：待辦、訂單唯讀、作廢與爭議調�
           await adminPage.getByTestId(`payment-block-${id}`).scrollIntoViewIfNeeded();
           blocks.push(await expectNoRefundHint(adminPage, id));
         }
+        const snapshotI = await expectAdminSnapshotFour(adminPage, end.initialId);
+        const snapshotR = await expectPartySnapshotZero(adminPage, end.R);
+        const snapshotADJ = await expectPartySnapshotZero(adminPage, ADJ);
         await expect(detail.getByTestId('payment-refund-account-hint')).toHaveCount(0);
         await expect(detail).not.toContainText(NOT_EXECUTED);
         await adminPage.getByTestId(`payment-block-${ADJ}`).scrollIntoViewIfNeeded();
         return {
           blocks,
+          snapshot: { I: snapshotI, R: snapshotR, ADJ: snapshotADJ },
           pageHintCount: await detail.getByTestId('payment-refund-account-hint').count()
         };
       }
     );
     await step(
-      'AR-23 ADMIN 頁首「服務期間」= V1 serviceDate（單一日期、不含 ~）',
+      'AR-23 ADMIN 頁首 admin-order-service-period = V1 serviceDate（單一日期、不含 ~）',
       adminPage,
       async () => {
-        // SD 未定 testid（TS §5 Q-14）：以 admin-order-detail 內「服務期間」標籤所在列定位，列文字 = 標籤 + 值
-        const label = adminPage
-          .getByTestId('admin-order-detail')
-          .getByText('服務期間', { exact: true });
-        const row = label.locator('..');
-        await expect(row).toHaveText(new RegExp(`^服務期間\\s*${V1Date}$`));
-        await expect(row).not.toContainText('~');
-        await row.scrollIntoViewIfNeeded();
-        const value = await row.evaluate((el) => el.lastElementChild?.textContent ?? null);
-        expect(value).toBe(V1Date);
-        return { label: await label.textContent(), value, V1ServiceDate: V1Date };
+        const period = await expectServicePeriod(adminPage, 'ADMIN', V1Date);
+        const el = adminPage.getByTestId('admin-order-service-period');
+        await expect(el).not.toContainText('~');
+        await el.scrollIntoViewIfNeeded();
+        return { ...period, V1ServiceDate: V1Date };
       }
     );
     await apiStep(
-      'AR-23 頁面 E27 firstServiceDate = lastServiceDate = V1；頁面 E10：I INITIAL VERIFIED、R MODIFICATION_REFUND VOID、ADJ ADMIN_ADJUSTMENT / ADMIN_ADJUSTMENT VERIFIED 500',
+      'AR-23 頁面 E27 firstServiceDate = lastServiceDate = V1；頁面 E27 / E10：I INITIAL VERIFIED 快照四欄、R MODIFICATION_REFUND VOID 無快照、ADJ ADMIN_ADJUSTMENT / ADMIN_ADJUSTMENT VERIFIED 500 無快照',
       async () => {
         expect(adminDetail).toBeDefined();
         expect(adminDetail?.firstServiceDate).toBe(V1Date);
         expect(adminDetail?.lastServiceDate).toBe(V1Date);
-        const pays = await okResponseOf<PaymentView[]>(adminE10, 'E10（ADMIN 頁）');
-        const of = (id: string) => pays.find((x) => x.paymentId === id);
-        expect(of(end.initialId)).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED' });
-        expect(of(end.R)).toMatchObject({ purpose: 'MODIFICATION_REFUND', status: 'VOID' });
-        expect(of(ADJ)).toMatchObject({
-          purpose: 'ADMIN_ADJUSTMENT',
-          method: 'ADMIN_ADJUSTMENT',
-          status: 'VERIFIED',
-          amount: 500
-        });
+        const pageE10 = await okResponseOf<PaymentView[]>(adminE10, 'E10（ADMIN 頁）');
+        const check = (pays: PaymentView[] | undefined) => {
+          const I = expectApiSnapshot(paymentOf(pays, end.initialId), DEFAULT_PAYOUT_ACCOUNT);
+          expect(I).toMatchObject({ purpose: 'INITIAL', status: 'VERIFIED' });
+          const R = expectApiNoSnapshot(paymentOf(pays, end.R));
+          expect(R).toMatchObject({ purpose: 'MODIFICATION_REFUND', status: 'VOID' });
+          const adj = expectApiNoSnapshot(paymentOf(pays, ADJ));
+          expect(adj).toMatchObject({
+            purpose: 'ADMIN_ADJUSTMENT',
+            method: 'ADMIN_ADJUSTMENT',
+            status: 'VERIFIED',
+            amount: 500
+          });
+          return {
+            I: { ...payBrief(I), accountSnapshot: I.accountSnapshot },
+            R: { ...payBrief(R), hasAccountSnapshot: 'accountSnapshot' in R },
+            ADJ: { ...payBrief(adj), hasAccountSnapshot: 'accountSnapshot' in adj }
+          };
+        };
         return {
           e27: {
             firstServiceDate: adminDetail?.firstServiceDate,
-            lastServiceDate: adminDetail?.lastServiceDate
+            lastServiceDate: adminDetail?.lastServiceDate,
+            payments: check(adminDetail?.payments)
           },
           V1ServiceDate: V1Date,
-          e10: { I: payBrief(of(end.initialId)), R: payBrief(of(end.R)), ADJ: payBrief(of(ADJ)) }
+          e10: check(pageE10)
         };
       }
     );

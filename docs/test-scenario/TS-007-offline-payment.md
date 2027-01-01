@@ -7,7 +7,7 @@
 | 對應 SD | SD-ORDER（§6.3 E2（服務期間口徑，M41）、E10（快照可見規則與斷言方式，M41）–E16、E27、E28、C1–C10；§8.1 C2–C4；§9.1、§9.3 testid（含 `owner-order-detail-service-period`、`sitter-order-detail-service-period`、`admin-order-service-period`，M41）；§9.2「退款帳號提示」真值表與 E2E 斷言前提（M40）；§10.3 後端測試類別；§10.4 測試資料端點與 inspect） |
 | 類型 | 旅程（打真後端） |
 | 自動化路徑 | `frontend/e2e/offline-payment.spec.ts`（mock，畫面步驟，含 P-05 ~ P-05b、P-05g）；`frontend/e2e/journeys/offline-payment.spec.ts`（真後端，P-03a ~ P-03e、P-05 ~ P-05f、P-07a、P-07b、PV-07a、PV-29a、PV-35、PV-35a） |
-| 自動化狀態 | 🟡 部分：M40 回寫步驟 P-05、P-05a ~ P-05g 已自動化並驗收（2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS，9 / 9 PASS）；2027-01-01 M41 回寫：P-07a、PV-35 修改，P-03a ~ P-03e、P-07b、PV-07a、PV-29a、PV-35a 新增，皆 ⬜ 未自動化（待 /e2e-write）；其餘步驟未自動化 |
+| 自動化狀態 | 🟡 部分：M40 回寫步驟 P-05、P-05a ~ P-05g 已自動化並驗收（2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS，9 / 9 PASS）；2027-01-01 M41 回寫步驟 P-03a ~ P-03e、P-07a（改）、P-07b、PV-07a、PV-29a、PV-35（改）、PV-35a 🟡 spec 已寫、待正式站驗收（/e2e-write 2027-01-01，journey spec；待 M41 部署正式站後 /e2e-cycle 驗收；mock spec 另對齊 M41 快照資料，PV-35 mock 加快照四欄）；其餘步驟未自動化 |
 
 > TS 只依 PRD-007、PRD-009（BR-27）、SD-ORDER、SD-FULFILL、DOMAIN-BASELINE 撰寫，未參考程式碼。
 > 既有 spec：`frontend/e2e/offline-payment.spec.ts`（全 mock、打舊 API `payment-proof` / `verify-payment`，抽樣缺陷 #16）與 `frontend/e2e/payment-reject-button-contrast.spec.ts`（`btn-reject-payment` 對比度迴歸）。前者依 SD-ORDER §8.4 M30 由 e2e-author 刪除或改寫為只驗版面的 mock spec（須 `assertNoUnmockedApi`）；本 TS 的狀態轉移、權限、冪等、競爭一律在新的 journey spec 打真後端。後者改指向新付款區塊後保留。
@@ -297,6 +297,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2027-01-01 | 自動化狀態回寫（M41 /e2e-write）：P-03a ~ P-03e、P-07a、P-07b、PV-07a、PV-29a、PV-35、PV-35a 寫入 `frontend/e2e/journeys/offline-payment.spec.ts`；mock spec 當事人 CHARGE `VERIFIED` / `VOID` 移除快照、ADMIN 保留；狀態不變 | SD-ORDER M41（§6.3 E10 快照可見規則、§10.3 mock 盤點）；尚未對正式站執行 |
 | 2027-01-01 | 狀態 In Review → Approved（M41 回寫） | 使用者 2027-01-01「核准 TS-009、TS-007、TS-020」 |
 | 2027-01-01 | 狀態 Approved → In Review。依 PRD-007 BR-2 / §4.1 / US-1 / AC-1.1、AC-2.3、AC-2.6、AC-2.7（收款帳號快照當事人限 `UNPAID` / `SUBMITTED`、ADMIN 不論狀態）、PRD-009 BR-27 / AC-1.8（服務期間無有效行程 → 原預約首末日）與 SD-ORDER M41（E10 快照可見規則、斷言方式「不含 `accountSnapshot` 欄位」；E2 服務期間口徑；§9.3 服務期間 testid）回寫：§1.2 新增 builder `O_V16`、`O_EXP`、`O_SUPP_EXP`，補「快照四欄」「快照為 0」定義；新增 P-03a（`SUBMITTED` 雙方可見）、P-03b（`VERIFIED` 雙方 0）、P-03c（O16 `VOID`）、P-03d（O8 `VOID`）、P-03e（補款逾時 `VOID`，訂單頁與協商頁）、P-07b（`O_ADJ` 三方服務期間 = 原預約首末日，PRD-009 §9.1 TS-007 列）、PV-07a（駁回回 `UNPAID` 後恢復）、PV-29a（`DISPUTED` + `SUBMITTED` 補款雙方仍可見）、PV-35a（ADMIN 看 O16 後 `VOID` 仍四欄）；修改 P-07a（INITIAL `VERIFIED` 當事人 0、ADMIN 四欄）、PV-35（ADMIN `RESOLVED` 後四欄 + 當事人對照 0）；§4 補 3 列；§5 補第 7、8 點。步驟 117 → 126；新增與修改步驟皆 ⬜ 未自動化 | PRD-007 BR-2 / PRD-009 BR-27 / SD-ORDER M41（PRD-007、PRD-009、DOMAIN-BASELINE 2027-01-01 核准 8d24b38；SD-ORDER M41 2027-01-01 核准 98fce02、實作 3e6cd90） |
 | 2027-01-01 | 自動化狀態回寫（M40 正式站驗收）；狀態不變 | 2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS |

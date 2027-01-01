@@ -18,6 +18,7 @@ import {
   buildDoneVisitRow,
   buildOrderCard,
   buildOrderDetail,
+  buildOrderGroup,
   buildOrderList,
   buildOrderVisitItem,
   buildOwnerCareLog,
@@ -27,12 +28,16 @@ import {
   taipeiDate,
   taipeiMonth
 } from './support/orderFixtures';
+import { expectServicePeriod, servicePeriodText } from './support/paymentAssertions';
 
 /**
  * TS-009 訂單結案、服務爭議回報與飼主歷史訂單（mock）。
  * TS-009 整份為旅程型；本檔只放「畫面依 E2 completionHint / allowedActions / disputeWindowEndsAt、F1、E3 回應渲染」
  * 與「前端組 E25 / E26 請求」可在 mock 下驗證的步驟：OC-01、OC-03、OC-05、OC-08~OC-10、OC-14、OC-15、OC-23、
- * OC-31、OC-36、OC-37、OC-39~OC-41、OC-51、OC-53、OC-70~OC-76。帳務總覽（OC-60~65）見 sitter-ledger.spec.ts。
+ * OC-31、OC-36、OC-37、OC-39~OC-41、OC-51、OC-53、OC-70~OC-76、OC-80~OC-83。帳務總覽（OC-60~65、OC-84）見 sitter-ledger.spec.ts。
+ * 服務期間（PRD-009 BR-27，M41）：畫面只渲染 E2 / E3 / E4 的 firstServiceDate / lastServiceDate，首末日口徑（有效行程、
+ * 無有效行程退回原預約首末日）由後端決定，mock 只驗「依 API 值顯示、格式依 SD-FRONTEND-SPEC §6.4.2、不出現「—」」；
+ * 口徑本身由 journey 與 SD-ORDER ServicePeriodIntegrationTest 驗。
  * 狀態轉移、權限、冪等、排程、inspect 由 journey `order-completion.spec.ts`（journeys/）與後端 IT 負責。
  * （取代舊 dispute-and-completion.spec.ts：舊端點 / 舊契約。）
  */
@@ -289,10 +294,23 @@ test.describe('TS-009 §2.1 飼主確認結案畫面', () => {
     );
   });
 
-  test('OC-14：已結案飼主頁 → 結案時間、行程與日誌可看、無任何操作按鈕', async ({ page }) => {
+  /** X2：送單 d1 ~ d3，末日行程 V3 於 OC-08 因變更 CANCELLED → E2 首末 = d1、d2（BR-27） */
+  const X2 = { d1: D(-1), d2: D(0), d3: D(1) };
+  const x2Completed = (role: Role, completedAt: string) =>
+    detailOf(role, {
+      status: 'COMPLETED',
+      completedAt,
+      firstServiceDate: X2.d1,
+      lastServiceDate: X2.d2,
+      groups: [buildOrderGroup({ dates: [X2.d1, X2.d2, X2.d3], unitPrice: 500 })]
+    });
+
+  test('OC-14：已結案飼主頁 → 結案時間、服務期間不含已取消末日、行程與日誌可看、無任何操作按鈕', async ({
+    page
+  }) => {
     const completedAt = addMinutesIso(MOCK_SERVER_TIME, -60);
     await openAs(page, 'OWNER', {
-      detail: detailOf('OWNER', { status: 'COMPLETED', completedAt }),
+      detail: x2Completed('OWNER', completedAt),
       rows: rowsDone('OWNER', true)
     });
     await mockCareLog(
@@ -301,7 +319,7 @@ test.describe('TS-009 §2.1 飼主確認結案畫面', () => {
       buildOwnerCareLog({ visitId: V1, visitName: '到府貓咪照護' })
     );
     await step(
-      'OC-14 飼主開已結案 X2：已結案、結案時間、行程列、無結案 / 回報 / 變更 / 上傳',
+      `OC-14 飼主開已結案 X2：已結案、結案時間、服務期間「${servicePeriodText(X2.d1, X2.d2)}」（不含 d3）、行程列、無結案 / 回報 / 變更 / 上傳`,
       page,
       async () => {
         await page.goto(`/owner/orders/${ORDER_ID}`);
@@ -309,6 +327,8 @@ test.describe('TS-009 §2.1 飼主確認結案畫面', () => {
         await expect(page.getByTestId('owner-order-detail-completed-at')).toHaveText(
           tpe(completedAt)
         );
+        const period = await expectServicePeriod(page, 'OWNER', X2.d1, X2.d2);
+        await expect(page.getByTestId(period.testId)).not.toContainText(X2.d3);
         await expect(page.getByTestId(`owner-order-detail-visit-row-${V1}`)).toBeVisible();
         for (const id of [
           ownerIds.complete,
@@ -318,6 +338,7 @@ test.describe('TS-009 §2.1 飼主確認結案畫面', () => {
         ]) {
           await expect(page.getByTestId(id)).toHaveCount(0);
         }
+        return { servicePeriod: period, firstServiceDate: X2.d1, lastServiceDate: X2.d2 };
       }
     );
     await step('OC-14 點 V1 查看日誌：開啟日誌檢視', page, async () => {
@@ -327,23 +348,29 @@ test.describe('TS-009 §2.1 飼主確認結案畫面', () => {
     });
   });
 
-  test('OC-15：已結案保母頁 → 結案時間、無操作按鈕、無預計自動結案時間', async ({ page }) => {
+  test('OC-15：已結案保母頁 → 結案時間、服務期間同飼主、無操作按鈕、無預計自動結案時間', async ({
+    page
+  }) => {
     const completedAt = addMinutesIso(MOCK_SERVER_TIME, -60);
     await openAs(page, 'SITTER', {
-      detail: detailOf('SITTER', { status: 'COMPLETED', completedAt }),
+      detail: x2Completed('SITTER', completedAt),
       rows: rowsDone('SITTER', true)
     });
     await step(
-      'OC-15 保母開已結案 X2：結案時間同飼主、無變更 / 取消、無自動結案時間',
+      `OC-15 保母開已結案 X2：已結案、結案時間同飼主、服務期間「${servicePeriodText(X2.d1, X2.d2)}」、無變更 / 取消、無自動結案時間`,
       page,
       async () => {
         await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await expect(page.getByTestId('order-status-badge')).toHaveText('已結案');
         await expect(page.getByTestId('sitter-order-detail-completed-at')).toHaveText(
           tpe(completedAt)
         );
+        const period = await expectServicePeriod(page, 'SITTER', X2.d1, X2.d2);
+        await expect(page.getByTestId(period.testId)).not.toContainText(X2.d3);
         await expect(page.getByTestId('sitter-order-detail-btn-modify')).toHaveCount(0);
         await expect(page.getByTestId('sitter-order-detail-btn-cancel')).toHaveCount(0);
         await expect(page.getByTestId('sitter-order-detail-auto-complete-at')).toHaveCount(0);
+        return { servicePeriod: period };
       }
     );
   });
@@ -645,19 +672,38 @@ test.describe('TS-009 §2.5 飼主歷史訂單與行程清單', () => {
       lastServiceDate: D(-2),
       ...overrides
     });
+  /**
+   * H 組各單送單日期 d1、d2（n=2，各單互不相同以免張冠李戴）。H-PEND / H-PP / H-CANC 無有效行程，
+   * E2 / E3 首末 = 原預約首末日（BR-27）；其餘為有效行程首末（皆未取消 = d1、d2）。
+   */
+  const HD = {
+    PEND: [D(10), D(11)],
+    PP: [D(12), D(13)],
+    CONF: [D(4), D(5)],
+    INP: [D(-1), D(0)],
+    DISP: [D(-3), D(-2)],
+    COMP: [D(-5), D(-4)],
+    CANC: [D(14), D(15)]
+  } as const;
+  const period = (k: keyof typeof HD) => ({
+    firstServiceDate: HD[k][0],
+    lastServiceDate: HD[k][1]
+  });
   const H = {
-    PEND: card('h-pend', 'PENDING'),
-    PP: card('h-pp', 'PENDING_PAYMENT', { totalAmount: 1000 }),
-    CONF: card('h-conf', 'CONFIRMED', { totalAmount: 1000 }),
-    INP: card('h-inp', 'IN_PROGRESS', { totalAmount: 1000 }),
-    DISP: card('h-disp', 'DISPUTED', { totalAmount: 1000 }),
+    PEND: card('h-pend', 'PENDING', period('PEND')),
+    PP: card('h-pp', 'PENDING_PAYMENT', { totalAmount: 1000, ...period('PP') }),
+    CONF: card('h-conf', 'CONFIRMED', { totalAmount: 1000, ...period('CONF') }),
+    INP: card('h-inp', 'IN_PROGRESS', { totalAmount: 1000, ...period('INP') }),
+    DISP: card('h-disp', 'DISPUTED', { totalAmount: 1000, ...period('DISP') }),
     CANC: card('h-canc', 'CANCELLED', {
       netPaid: 0,
-      terminalAt: addMinutesIso(MOCK_SERVER_TIME, -10)
+      terminalAt: addMinutesIso(MOCK_SERVER_TIME, -10),
+      ...period('CANC')
     }),
     COMP: card('h-comp', 'COMPLETED', {
       netPaid: 1000,
-      terminalAt: addMinutesIso(MOCK_SERVER_TIME, -60)
+      terminalAt: addMinutesIso(MOCK_SERVER_TIME, -60),
+      ...period('COMP')
     })
   };
 
@@ -706,7 +752,7 @@ test.describe('TS-009 §2.5 飼主歷史訂單與行程清單', () => {
       expect(await cardIds(page)).toEqual(['h-conf', 'h-inp', 'h-disp']);
     });
     await step(
-      'OC-70 / OC-71 歷史分頁：恰 2 張（H-CANC 在前）、無載入更多、卡片內容',
+      'OC-70 / OC-71 歷史分頁：恰 2 張（H-CANC 在前）、無載入更多、卡片內容（含服務期間，H-CANC 為原預約首末日、無「—」）',
       page,
       async () => {
         await page.getByTestId('owner-orders-tab-history').click();
@@ -715,13 +761,21 @@ test.describe('TS-009 §2.5 飼主歷史訂單與行程清單', () => {
         await expect(page.getByTestId('owner-orders-history-btn-load-more')).toHaveCount(0);
         const comp = page.getByTestId('owner-order-card-h-comp');
         await expect(comp).toContainText('王保母');
-        await expect(comp).toContainText(`${D(-3)} ~ ${D(-2)}`);
+        await expect(comp).toContainText(servicePeriodText(HD.COMP[0], HD.COMP[1]));
         await expect(comp.getByTestId('order-status-badge')).toHaveText('已結案');
         await expect(comp).toContainText(tpe(H.COMP.terminalAt!).slice(0, 10));
         await expect(comp).toContainText('$ 1,000');
         const canc = page.getByTestId('owner-order-card-h-canc');
+        await expect(canc).toContainText('王保母');
+        await expect(canc).toContainText(servicePeriodText(HD.CANC[0], HD.CANC[1]));
+        await expect(canc).not.toContainText('—');
         await expect(canc.getByTestId('order-status-badge')).toHaveText('已取消');
+        await expect(canc).toContainText(tpe(H.CANC.terminalAt!).slice(0, 10));
         await expect(canc).toContainText('$ 0');
+        return {
+          'H-COMP': servicePeriodText(HD.COMP[0], HD.COMP[1]),
+          'H-CANC': servicePeriodText(HD.CANC[0], HD.CANC[1])
+        };
       }
     );
     await step('OC-72 狀態選「已結案」：只剩 H-COMP，請求帶 status=COMPLETED', page, async () => {
@@ -811,27 +865,39 @@ test.describe('TS-009 §2.5 飼主歷史訂單與行程清單', () => {
         careLog: role === 'OWNER' ? { submitted: false } : {}
       })
     ];
-    const cases: [string, OrderStatus, VisitRow[], { rows: number; logs: string[] }][] = [
-      ['H-CONF', 'CONFIRMED', pendingRows('OWNER'), { rows: 2, logs: [] }],
+    const cases: [
+      string,
+      keyof typeof HD,
+      OrderStatus,
+      VisitRow[],
+      { rows: number; logs: string[] }
+    ][] = [
+      ['H-CONF', 'CONF', 'CONFIRMED', pendingRows('OWNER'), { rows: 2, logs: [] }],
       [
         'H-INP',
+        'INP',
         'IN_PROGRESS',
         [rowsDone('OWNER', true)[0], pendingRows('OWNER')[1]],
         { rows: 2, logs: [V1] }
       ],
-      ['H-DISP', 'DISPUTED', rowsDone('OWNER', true), { rows: 2, logs: [V1, V2] }],
-      ['H-COMP', 'COMPLETED', rowsDone('OWNER', true), { rows: 2, logs: [V1, V2] }],
-      ['H-PEND', 'PENDING', pendingRows('OWNER'), { rows: 0, logs: [] }],
-      ['H-PP', 'PENDING_PAYMENT', pendingRows('OWNER'), { rows: 0, logs: [] }],
-      ['H-CANC', 'CANCELLED', pendingRows('OWNER'), { rows: 0, logs: [] }]
+      ['H-DISP', 'DISP', 'DISPUTED', rowsDone('OWNER', true), { rows: 2, logs: [V1, V2] }],
+      ['H-COMP', 'COMP', 'COMPLETED', rowsDone('OWNER', true), { rows: 2, logs: [V1, V2] }],
+      ['H-PEND', 'PEND', 'PENDING', pendingRows('OWNER'), { rows: 0, logs: [] }],
+      ['H-PP', 'PP', 'PENDING_PAYMENT', pendingRows('OWNER'), { rows: 0, logs: [] }],
+      ['H-CANC', 'CANC', 'CANCELLED', pendingRows('OWNER'), { rows: 0, logs: [] }]
     ];
-    for (const [label, status, rows, expected] of cases) {
+    const noValidVisits = ['PENDING', 'PENDING_PAYMENT', 'CANCELLED'];
+    for (const [label, key, status, rows, expected] of cases) {
+      const [d1, d2] = HD[key];
       await step(
-        `OC-76 ${label}（${status}）：行程列 ${expected.rows}、查看日誌 ${expected.logs.join('、') || '無'}`,
+        `OC-76 ${label}（${status}）：行程列 ${expected.rows}、查看日誌 ${expected.logs.join('、') || '無'}、服務期間「${servicePeriodText(d1, d2)}」`,
         page,
         async () => {
           state.detail = detailOf('OWNER', {
             status,
+            firstServiceDate: d1,
+            lastServiceDate: d2,
+            ...(noValidVisits.includes(status) ? { visits: [] } : {}),
             ...(status === 'COMPLETED' ? { completedAt: MOCK_SERVER_TIME } : {}),
             ...(status === 'CANCELLED'
               ? { cancellation: { cancelledBy: 'OWNER', reasonCode: 'OWNER_WITHDRAWN' } }
@@ -853,8 +919,289 @@ test.describe('TS-009 §2.5 飼主歷史訂單與行程清單', () => {
           for (const v of expected.logs) {
             await expect(page.getByTestId(`owner-order-detail-btn-view-log-${v}`)).toBeVisible();
           }
+          await expect(page.getByTestId('owner-order-detail-service-period')).toHaveCount(1);
+          const shown = await expectServicePeriod(page, 'OWNER', d1, d2);
+          expect(shown.text).not.toContain('—');
+          return { servicePeriod: shown };
         }
       );
     }
+  });
+
+  test('OC-76（保母）：H-CANC 保母詳情服務期間 = 飼主 H-CANC 同文字（原預約首末日）', async ({
+    page
+  }) => {
+    await openAs(page, 'SITTER', {
+      detail: detailOf('SITTER', {
+        status: 'CANCELLED',
+        cancellation: { cancelledBy: 'OWNER', reasonCode: 'OWNER_WITHDRAWN' },
+        payments: [],
+        quote: undefined,
+        visits: [],
+        firstServiceDate: HD.CANC[0],
+        lastServiceDate: HD.CANC[1]
+      }),
+      rows: []
+    });
+    await step(
+      `OC-76 sitterH 開 H-CANC：sitter-order-detail-service-period「${servicePeriodText(HD.CANC[0], HD.CANC[1])}」、不是「—」`,
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await expect(page.getByTestId('order-status-badge')).toHaveAttribute(
+          'data-status',
+          'CANCELLED'
+        );
+        await expect(page.getByTestId('sitter-order-detail-service-period')).toHaveCount(1);
+        const shown = await expectServicePeriod(page, 'SITTER', HD.CANC[0], HD.CANC[1]);
+        expect(shown.text).not.toContain('—');
+        return { servicePeriod: shown };
+      }
+    );
+  });
+});
+
+test.describe('TS-009 §2.6 服務期間取有效行程首末日（SP1：原首日行程變更取消）', () => {
+  /** SP1 送單 d1 ~ d3（n=3）；V1（d1）因 E17 / E23 變更 CANCELLED → 各處首末 = d2、d3（BR-27） */
+  const SP = { d1: D(-2), d2: D(-1), d3: D(0) };
+  const V3 = 'visit-3';
+  const SP_PERIOD = servicePeriodText(SP.d2, SP.d3);
+  const spGroups = [buildOrderGroup({ dates: [SP.d1, SP.d2, SP.d3], unitPrice: 500 })];
+  const spVisits = [
+    buildOrderVisitItem({ visitId: V2, serviceDate: SP.d2 }),
+    buildOrderVisitItem({ visitId: V3, serviceDate: SP.d3 })
+  ];
+  /** F1 含 CANCELLED 行程（SD-FULFILL F1「含 CANCELLED」） */
+  const cancelledV1 = (): VisitRow => {
+    const row = buildVisitRow({
+      visitId: V1,
+      serviceDate: SP.d1,
+      status: 'CANCELLED',
+      cancelledAt: addMinutesIso(MOCK_SERVER_TIME, -600)
+    });
+    delete row.zombieAt;
+    return row;
+  };
+  const pendingRow = (role: Role, visitId: string, serviceDate: string) =>
+    buildVisitRow({ visitId, serviceDate, careLog: role === 'OWNER' ? { submitted: false } : {} });
+  const spDetail = (role: Role, overrides: Partial<OrderDetail> = {}) =>
+    detailOf(role, {
+      status: 'CONFIRMED',
+      firstServiceDate: SP.d2,
+      lastServiceDate: SP.d3,
+      baseAmount: 1500,
+      quote: {
+        original: { baseAmount: 1500, totalAmount: 1500, quotedAt: MOCK_SERVER_TIME },
+        adjustments: [],
+        totalAmount: 1500
+      },
+      groups: spGroups,
+      visits: spVisits,
+      payments: [
+        buildPayment({
+          paymentId: 'payment-9',
+          amount: 1500,
+          status: 'VERIFIED',
+          verifiedAt: MOCK_SERVER_TIME
+        })
+      ],
+      ...overrides
+    });
+  const spCard = (role: Role, overrides: Partial<OrderCardDto> = {}) =>
+    buildOrderCard({
+      orderId: ORDER_ID,
+      status: 'CONFIRMED',
+      counterpartName: role === 'OWNER' ? '王保母' : '飼主A',
+      firstServiceDate: SP.d2,
+      lastServiceDate: SP.d3,
+      baseAmount: 1500,
+      totalAmount: 1500,
+      ...overrides
+    });
+
+  /** E3 / E4：只有指定分頁有 SP1，其餘分頁空（本 describe 局部 helper） */
+  async function mockList(page: Page, role: Role, tab: string, card: OrderCardDto) {
+    return mockApi(
+      page,
+      'GET',
+      role === 'OWNER' ? apiPath.ownerOrders() : apiPath.sitterOrders(),
+      (_r, url) =>
+        ok(
+          buildOrderList(url.searchParams.get('tab') === tab ? [card] : [], {
+            serverMonth: SERVER_MONTH
+          })
+        )
+    );
+  }
+  const SERVER_MONTH = taipeiMonth(MOCK_SERVER_TIME);
+
+  for (const role of ['OWNER', 'SITTER'] as const) {
+    const side = role === 'OWNER' ? 'owner' : 'sitter';
+    test(`OC-80（${role === 'OWNER' ? '飼主' : '保母'}）：進行中分頁 SP1 卡片服務期間 = d2 ~ d3、不含 d1`, async ({
+      page
+    }) => {
+      await mockDemoSession(page, role === 'OWNER' ? 'client' : 'sitter');
+      const calls = await mockList(page, role, 'ACTIVE', spCard(role));
+      await step(
+        `OC-80 ${side} 開 /${side}/orders 點 ${side}-orders-tab-active：${side}-order-card-{SP1} 含「${SP_PERIOD}」、不含 ${SP.d1}`,
+        page,
+        async () => {
+          await page.goto(`/${side}/orders`);
+          await page.getByTestId(`${side}-orders-tab-active`).click();
+          const card = page.getByTestId(`${side}-order-card-${ORDER_ID}`);
+          await expect(card).toContainText(SP_PERIOD);
+          await expect(card).not.toContainText(SP.d1);
+          await expect(card.getByTestId('order-status-badge')).toHaveText('已確認');
+          expect(calls.some((c) => c.query.tab === 'ACTIVE')).toBe(true);
+          return { card: await card.innerText() };
+        }
+      );
+    });
+  }
+
+  for (const role of ['OWNER', 'SITTER'] as const) {
+    const side = role === 'OWNER' ? 'owner' : 'sitter';
+    test(`OC-81（${role === 'OWNER' ? '飼主' : '保母'}）：CONFIRMED 詳情服務期間 = d2 ~ d3`, async ({
+      page
+    }) => {
+      await openAs(page, role, {
+        detail: spDetail(role),
+        rows: [cancelledV1(), pendingRow(role, V2, SP.d2), pendingRow(role, V3, SP.d3)]
+      });
+      await step(
+        `OC-81 ${side} 開 /${side}/orders/{SP1}：${side}-order-detail-service-period =「${SP_PERIOD}」${role === 'OWNER' ? '、V1 行程列標示已取消、V2 / V3 行程列可見' : ''}`,
+        page,
+        async () => {
+          await page.goto(`/${side}/orders/${ORDER_ID}`);
+          await expect(page.getByTestId('order-status-badge')).toHaveAttribute(
+            'data-status',
+            'CONFIRMED'
+          );
+          const shown = await expectServicePeriod(page, role, SP.d2, SP.d3);
+          await expect(page.getByTestId(shown.testId)).not.toContainText(SP.d1);
+          if (role === 'OWNER') {
+            await expect(page.getByTestId(`owner-order-detail-visit-row-${V2}`)).toBeVisible();
+            await expect(page.getByTestId(`owner-order-detail-visit-row-${V3}`)).toBeVisible();
+          }
+          // PRD-008 §4 第 1 點：飼主行程清單含 CANCELLED 並標示「已取消」
+          if (role === 'OWNER') {
+            await expect(page.getByTestId(`owner-order-detail-visit-row-${V1}`)).toBeVisible();
+            await expect(page.getByTestId(`owner-order-detail-visit-status-${V1}`)).toHaveText(
+              '已取消'
+            );
+          }
+          const v1Rows = await page.getByTestId(`owner-order-detail-visit-row-${V1}`).count();
+          return { servicePeriod: shown, ownerV1RowCount: role === 'OWNER' ? v1Rows : undefined };
+        }
+      );
+    });
+  }
+
+  test('OC-82（飼主）：確認結案後已結案、結案時間、服務期間仍 d2 ~ d3', async ({ page }) => {
+    const rows = [
+      cancelledV1(),
+      buildDoneVisitRow({ visitId: V2, serviceDate: SP.d2 }, { role: 'OWNER', submitted: true }),
+      buildDoneVisitRow({ visitId: V3, serviceDate: SP.d3 }, { role: 'OWNER', submitted: true })
+    ];
+    const state: OrderMockState = {
+      detail: spDetail('OWNER', {
+        status: 'IN_PROGRESS',
+        disputeWindowEndsAt: addMinutesIso(MOCK_SERVER_TIME, 47 * 60),
+        allowedActions: ['COMPLETE', 'REPORT_SERVICE_ISSUE']
+      }),
+      rows
+    };
+    await openAs(page, 'OWNER', state);
+    const completedAt = addMinutesIso(MOCK_SERVER_TIME, 1);
+    const e25 = await mockApi(page, 'POST', apiPath.complete(ORDER_ID), () => {
+      state.detail = spDetail('OWNER', { status: 'COMPLETED', completedAt, allowedActions: [] });
+      return ok({
+        orderId: ORDER_ID,
+        status: 'COMPLETED',
+        completedAt
+      } satisfies CompletedResponse);
+    });
+    await step('OC-82 飼主開 SP1（IN_PROGRESS）點確認結案：確認框', page, async () => {
+      await page.goto(`/owner/orders/${ORDER_ID}`);
+      await expect(page.getByTestId(ownerIds.complete)).toBeVisible();
+      await page.getByTestId(ownerIds.complete).click();
+      await expect(page.getByTestId('bottom-sheet-backdrop')).toContainText(
+        '確認結案後將無法再回報服務問題，確定要結案嗎？'
+      );
+    });
+    await step(
+      `OC-82 點確認後重新整理：已結案、結案時間、owner-order-detail-service-period =「${SP_PERIOD}」`,
+      page,
+      async () => {
+        await page.getByTestId('owner-order-complete-btn-confirm').click();
+        await expect(page.getByTestId('owner-order-detail-completed-at')).toHaveText(
+          tpe(completedAt)
+        );
+        await page.reload();
+        await expect(page.getByTestId('order-status-badge')).toHaveText('已結案');
+        await expect(page.getByTestId('owner-order-detail-completed-at')).toHaveText(
+          tpe(completedAt)
+        );
+        const shown = await expectServicePeriod(page, 'OWNER', SP.d2, SP.d3);
+        await expect(page.getByTestId(shown.testId)).not.toContainText(SP.d1);
+        expect(e25).toHaveLength(1);
+        return { servicePeriod: shown, e25Calls: e25.length };
+      }
+    );
+  });
+
+  test('OC-82（保母）：已結案詳情結案時間同飼主、服務期間 d2 ~ d3', async ({ page }) => {
+    const completedAt = addMinutesIso(MOCK_SERVER_TIME, 1);
+    await openAs(page, 'SITTER', {
+      detail: spDetail('SITTER', { status: 'COMPLETED', completedAt }),
+      rows: [
+        cancelledV1(),
+        buildDoneVisitRow({ visitId: V2, serviceDate: SP.d2 }, { role: 'SITTER', submitted: true }),
+        buildDoneVisitRow({ visitId: V3, serviceDate: SP.d3 }, { role: 'SITTER', submitted: true })
+      ]
+    });
+    await step(
+      `OC-82 保母重新整理 SP1：已結案、sitter-order-detail-completed-at、service-period =「${SP_PERIOD}」`,
+      page,
+      async () => {
+        await page.goto(`/sitter/orders/${ORDER_ID}`);
+        await expect(page.getByTestId('order-status-badge')).toHaveText('已結案');
+        await expect(page.getByTestId('sitter-order-detail-completed-at')).toHaveText(
+          tpe(completedAt)
+        );
+        const shown = await expectServicePeriod(page, 'SITTER', SP.d2, SP.d3);
+        await expect(page.getByTestId(shown.testId)).not.toContainText(SP.d1);
+        return { servicePeriod: shown };
+      }
+    );
+  });
+
+  test('OC-83：飼主歷史分頁 SP1 卡片已結案、服務期間 d2 ~ d3、不含 d1', async ({ page }) => {
+    await mockDemoSession(page, 'client');
+    const calls = await mockList(
+      page,
+      'OWNER',
+      'HISTORY',
+      spCard('OWNER', {
+        status: 'COMPLETED',
+        netPaid: 1500,
+        terminalAt: addMinutesIso(MOCK_SERVER_TIME, 1)
+      })
+    );
+    await step(
+      `OC-83 /owner/orders 點 owner-orders-tab-history：owner-order-card-{SP1} 已結案、含「${SP_PERIOD}」、不含 ${SP.d1}`,
+      page,
+      async () => {
+        await page.goto('/owner/orders');
+        await page.getByTestId('owner-orders-tab-history').click();
+        const card = page.getByTestId(`owner-order-card-${ORDER_ID}`);
+        await expect(card.getByTestId('order-status-badge')).toHaveText('已結案');
+        await expect(card).toContainText(SP_PERIOD);
+        await expect(card).not.toContainText(SP.d1);
+        await expect(card).toContainText('$ 1,500');
+        expect(calls.some((c) => c.query.tab === 'HISTORY')).toBe(true);
+        return { card: await card.innerText() };
+      }
+    );
   });
 });

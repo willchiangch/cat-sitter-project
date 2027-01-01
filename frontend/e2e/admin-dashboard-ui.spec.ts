@@ -13,6 +13,7 @@ import {
 } from './support/mockApi';
 import {
   MOCK_SERVER_TIME,
+  asAdminPayment,
   buildModificationDetail,
   buildOrderDetail,
   buildOrderVisitItem,
@@ -105,7 +106,8 @@ const disputedDetail = (o: Partial<OrderDetail> = {}): OrderDetail =>
       buildOrderVisitItem({ visitId: 'v-1', serviceDate: '2026-12-04', status: 'DONE' }),
       buildOrderVisitItem({ visitId: 'v-2', serviceDate: '2026-12-05', status: 'PENDING' })
     ],
-    payments: [verifiedInitial()],
+    // ADMIN 視角：CHARGE 不論狀態皆回快照（SD-ORDER §6.3 E10 快照可見規則，M41）
+    payments: [asAdminPayment(verifiedInitial())],
     allowedActions: ['MEDIATE'],
     modifications: [],
     adminTasks: [
