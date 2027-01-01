@@ -211,3 +211,44 @@ D 段結論：無阻擋；整卡維持 Draft，不進核准流程。D-1 若不�
 | Z-2 | PRD-007 §4.1「協商頁只列該變更的 payment」 | 出處標 PRD-023，但 PRD-023 與 SD-ORDER §9.1 都沒寫這條，只有實作這樣做。建議改出處並列入 SD-ORDER 回寫（PRD-007 第 3 輪 #1） |
 | Z-3 | PRD-020 AC-3.7 對照組 (1) vs PRD-016 AC-1.3 / PRD-023 AC-1.6 | 一致。未同意的 `REJECTED` 的 E19 `diff` 是報價時的值（SD-ORDER 第 1703 行），金額卡會顯示，fixture 造得出來 |
 | Z-4 | 調解前的 M1 協商頁（`DISPUTED`、退款 `UNPAID`） | PRD-007 §4.1 第 6 小點規定兩方仍顯示提示，PRD-020 AC-3.7 斷言差額不加註，兩者不衝突 |
+
+---
+
+# 第 5 輪跨卡檢查：PRD-009 服務期間、PRD-007 收款帳號快照（2027-01-01）
+
+> 範圍：PRD-009 BR-27（第 2 輪審查）、PRD-007 BR-2 快照可見範圍（第 4 輪審查）對 baseline、PRD-020、PRD-023、PRD-024、PRD-026、PRD-027、SD-ORDER / SD-FULFILL / SD-FRONTEND-SPEC 與既有 TS。單卡問題見各自的審查紀錄。
+> 結論：沒有阻擋項。有兩個重要落差：baseline §1.2 沒同步（AA-1），以及觸發修訂的那條路徑（調解作廢補款、協商頁）沒列進 PRD-007 的 AC 和回寫清單（AA-2）。其他都是回寫清單漏列。
+
+| # | 對象 | 結果 |
+|---|------|------|
+| AA-1 | PRD-007 BR-2 vs BASELINE §1.2 第 41 行 | **重要**。baseline 寫「付款方可讀快照」，沒有狀態條件，也沒有收款方；PRD-007 改成當事人只在 `UNPAID` / `SUBMITTED` 可讀。baseline 要同步（PRD-007 第 4 輪 #2） |
+| AA-2 | PRD-007 §4.1 / AC-1.1 vs PRD-020 調解作廢 `SUBMITTED` 補款（第 99、149、225 行）、TS-020 AR-24 / AR-25 | **重要**。規則只看狀態，所以邏輯上涵蓋，但本卡的 `VOID` 舉例、AC-1.1、§9.1 都沒提到調解作廢，也沒提到協商頁，而驗收第 3 點正是這條路徑（PRD-007 第 4 輪 #1） |
+| AA-3 | PRD-007 BR-2 vs PRD-023 §3 第 40 行、PRD-024 §3 第 35 行 | 字面不一致（沒有狀態條件），已由 PRD-007 CQ-20 決定下次修訂時改引用。PRD-023 AC-1.2（補款 `UNPAID`）、PRD-024 AC-2.5（ADMIN）在新規則下都成立，沒有會失敗的 AC |
+| AA-4 | PRD-007 BR-2 vs PRD-020 §3 第 36 行、§4.3 第 72 行、AC-1.4 | 一致：ADMIN 不論狀態都能讀快照（AC-1.4 是 INITIAL `VERIFIED`） |
+| AA-5 | PRD-007 新規則 vs 既有 TS | TS-006 Q-26、TS-007 P-02 / P-03、TS-023 SA-03 / SA-04 / SA-06、TS-025 PA-07 / PA-22–24、TS-JOURNEY-02 J2-10 / J2-54、TS-JOURNEY-04 J4-09 / J4-16 / J4-18 在當事人視角都是 `UNPAID` / `SUBMITTED`；TS-007 PV-34 / PV-35 / PS-22、TS-024 PF-09 是 ADMIN。沒有 TS 步驟要改。mock `payment-dispute.spec.ts` 第 57–63 行 `VERIFIED` 帶快照，要看是否用在當事人頁（PRD-007 第 4 輪 #4） |
+| AA-6 | PRD-009 BR-27 vs PRD-020 §4.3 第 72 行（ADMIN 訂單頁「服務期間」） | PRD-020 沒定義，規則和 testid `admin-order-service-period` 都在 PRD-009。不矛盾，但 PRD-020 要在下次修訂時改引用 BR-27（PRD-009 第 2 輪 #7） |
+| AA-7 | PRD-009 BR-27 的 E4（保母訂單列表） | BR-27 說要同口徑，但 PRD-009 §3 排除 E4，其他卡也沒有 AC 涵蓋；§9.1 後端測試列漏了 E4（PRD-009 第 2 輪 #1） |
+| AA-8 | PRD-009 BR-27 vs SD-FULFILL §2.3.1 第 162 行 / SD-ORDER §2.4.2 第 445 行 | 兩處都寫「無有效行程的訂單不在 Map 內，呼叫端 fallback」，要跟 BR-27 一起改；§9.1 只列了 SD-ORDER。另外 fallback 要讀 `order_items.source = 'BOOKING'`（SD-ORDER 的 table），不能規定放進 SD-FULFILL 的 `VisitQueryService`（PRD-009 第 2 輪 #2） |
+| AA-9 | PRD-009 BR-27 vs PRD-023（變更取消 / 新增、補款逾時） | 一致：減少的行程在同意當下 `CANCELLED`，首日立刻改變；補款逾時時新增行程不會建，不影響首末。唯一要寫清楚的是「變更新增後又 O10 整筆取消」時 fallback 用 O1 日期（PRD-009 第 2 輪 #3） |
+| AA-10 | PRD-009 BR-27 vs PRD-026 / PRD-027 / PRD-023 取消結果畫面 | 這幾張卡都沒定義服務期間，不衝突 |
+| AA-11 | PRD-009 BR-27「—」vs SD-FRONTEND-SPEC §6.4.2 | 一致：前端保留「`firstServiceDate` 缺 →『—』」當作異常資料的處理；`lastServiceDate` 缺的分支以後 API 不會走到，PRD-009 §9.1 已經列了要補末句 |
+
+---
+
+# 第 6 輪跨卡檢查：第 5 輪修正後（2027-01-01）
+
+> 範圍：PRD-009 第 3 輪、PRD-007 第 5 輪、BASELINE 第 4 輪審查的修正後版本（未 commit）。單卡問題見各自的審查紀錄。
+> 結論：第 5 輪 AA-1 ~ AA-11 全部解決或維持一致，沒有新的矛盾，沒有阻擋或重要項。剩下的衝突都在 SD 和 TS，已列在兩卡 §9.1，要等兩卡與 baseline 核准後才回寫。
+
+| # | 對象 | 結果 |
+|---|------|------|
+| AB-1 | AA-1：PRD-007 BR-2 vs BASELINE §1.2 | 已解決：baseline 第 41 行同步（付款方、收款方、限 `UNPAID` / `SUBMITTED`；ADMIN 不限），baseline 退回 In Review。建議 §7 補 CQ-86（baseline 第 4 輪 B4-S1） |
+| AB-2 | AA-2：調解作廢補款 / 協商頁 | 已解決：PRD-007 §4.1、AC-1.1、§9.1 後端測試列與 TS-020 AR-24 / AR-25 列都有了 |
+| AB-3 | 新 baseline §1.2 vs SD-ORDER E10 第 1639 行、第 84 行 AC 對應 | SD 仍是舊規則，已列在 PRD-007 §9.1 第 295–298 行。SD-ORDER 是 Approved，回寫時要退回 In Review |
+| AB-4 | 新 baseline §1.2 vs SD-SUPPLY（收款帳號、`取得帳號以快照`）、SD-TRUST M11、SD-GLOBAL-SPEC log / 稽核遮蔽、SD-NOTIFY BR-10 | 不衝突：這些只管即時帳號、建立快照和遮蔽，沒有定義誰能讀快照 |
+| AB-5 | 新 baseline §1.2 vs PRD-006、PRD-020、PRD-025 | 一致（PRD-006 只寫建立；PRD-020 / PRD-025 只寫 ADMIN 可讀；PRD-025 AC-1.4 是 `UNPAID`） |
+| AB-6 | 新 baseline §1.2 vs PRD-023 §3 第 40 行、PRD-024 §3 第 35 行 | 字面仍只有「付款方」、沒有狀態條件；依 PRD-007 CQ-20 下次修訂時改引用，現有 AC 都成立，不阻擋 |
+| AB-7 | AA-6 / AA-7 / AA-8 / AA-9：PRD-009 BR-27 | 已解決：E4 由 AC-3.6 驗；SD-FULFILL §2.3.1 列入 §9.1、fallback 由 SD-ORDER 處理；原預約 = BOOKING item、附反例；PRD-020 §4.3 下次修訂改引用 |
+| AB-8 | PRD-009 §9.1 TS-007 P-07a（`O_ADJ`）vs TS-007 第 54 行 | 一致：`O_ADJ` 是 O17、行程皆未開始，原預約首末日可以從 BOOKING item 算出。PRD-009 AC-1.8 的 O17 真實案例掛在 TS-007 / TS-020，TS-009 追溯表要記一筆（PRD-009 第 3 輪 #2） |
+| AB-9 | PRD-007 AC-2.6 新增 `DISPUTED` + `SUBMITTED` 補款子句 vs PRD-024 / TS-024 PD-07 | 一致：這個狀態組合 PRD-024 和 PRD-020 M-SUP 都造得出來，也都沒有反過來要求隱藏快照 |
+
