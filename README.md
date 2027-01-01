@@ -9,7 +9,7 @@
 - **Database**: PostgreSQL 16（本地開發用 Docker；正式環境為 Supabase Postgres, ap-southeast-2）
 - **Migration**: Flyway 11.x
 - **ORM**: Hibernate 7.x (Jakarta Persistence 3.2)
-- **Auth**: Spring Security 7 + JJWT 0.12.6 (Stateless JWT)
+- **Auth**: Spring Security 7 + Nimbus JOSE+JWT 10.11.1 (Stateless JWT, HS256 only)
 - **Monitoring**: Spring Boot Actuator (健康檢查曝露限制 /actuator/health)
 - **OpenAPI**: Springdoc OpenAPI / Swagger UI (`/swagger-ui.html`、`/v3/api-docs` 僅非 prod profile 匿名開放，正式環境需驗證)
 
