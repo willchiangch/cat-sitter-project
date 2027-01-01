@@ -2,6 +2,7 @@ package com.petsitter.order;
 
 import com.petsitter.application.exception.StorageUnavailableException;
 import com.petsitter.application.service.MediaStorageService;
+import com.petsitter.application.service.order.PayoutSnapshotCipher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,10 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -32,10 +36,61 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * PaymentSubmissionConcurrency / PaymentReview，合併為 nested 類共用同一 context 與 GCS 替身）。
  */
 @DisplayName("E10–E15 PaymentIntegrationTest")
-class PaymentIntegrationTest extends OrderIntegrationTestBase {
+class PaymentIntegrationTest extends AdminMediationTestBase {
 
     @MockitoSpyBean
     private MediaStorageService storage;
+
+    /** SD-ORDER §10.3 M41（R8-2）：快照不可見時以 paymentId 逐筆斷言未解密。 */
+    @MockitoSpyBean
+    private PayoutSnapshotCipher cipher;
+
+    private static final String ACCOUNT = "1234567890123";
+
+    private JsonNode e10Payment(UUID orderId, UUID paymentId, String token) throws Exception {
+        JsonNode list = body(mvc.perform(getAs("/api/orders/{o}/payments", token, orderId)).andExpect(status().isOk()));
+        for (JsonNode p : list) {
+            if (p.get("paymentId").asString().equals(paymentId.toString())) {
+                return p;
+            }
+        }
+        throw new AssertionError("payment " + paymentId + " 不在 E10：" + list);
+    }
+
+    /** 快照可見：四欄位。 */
+    private JsonNode assertSnapshotShown(UUID orderId, UUID paymentId, String token, String as) throws Exception {
+        JsonNode p = e10Payment(orderId, paymentId, token);
+        assertThat(p.has("accountSnapshot")).as(as + " accountSnapshot 存在").isTrue();
+        JsonNode s = p.get("accountSnapshot");
+        assertThat(s.get("bankCode").asString()).as(as).isEqualTo("812");
+        assertThat(s.get("branch").asString()).as(as).isEqualTo("台北分行");
+        assertThat(s.get("accountNumber").asString()).as(as).isEqualTo(ACCOUNT);
+        assertThat(s.get("accountName").asString()).as(as).isEqualTo("王小明");
+        return p;
+    }
+
+    /** 快照不可見（R8-3）：欄位不存在；（R8-2）該筆 paymentId 未呼叫 decrypt；其餘欄位照常。 */
+    private JsonNode assertSnapshotHidden(UUID orderId, UUID paymentId, String token, String expectedStatus, String as) throws Exception {
+        clearInvocations(cipher);
+        JsonNode p = e10Payment(orderId, paymentId, token);
+        assertThat(p.has("accountSnapshot")).as(as + " accountSnapshot 不存在").isFalse();
+        org.mockito.Mockito.verify(cipher, never()).decrypt(any(), anyShort(), eq(paymentId));
+        assertThat(p.get("status").asString()).as(as).isEqualTo(expectedStatus);
+        assertThat(p.has("amount")).as(as).isTrue();
+        assertThat(p.toString()).as(as + " 回應不含帳號").doesNotContain(ACCOUNT);
+        return p;
+    }
+
+    private void makeAdminReadable(UUID orderId) {
+        jdbc.update("INSERT INTO admin_tasks (id, type, order_id, status, resolution, resolved_at, opened_by, opened_by_role) "
+                + "VALUES (?, 'SERVICE_DISPUTE', ?, 'RESOLVED', 'SITTER_VERIFIED', ?, ?, 'OWNER')", UUID.randomUUID(), orderId,
+                OffsetDateTime.now(clock), owner);
+    }
+
+    private void cron(String path) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/internal/cron/" + path)
+                .header("X-Internal-Secret", "local-secret-123")).andExpect(status().isOk());
+    }
 
     private UUID quotedOrder() throws Exception {
         UUID orderId = book(today().plusDays(6));
@@ -114,6 +169,105 @@ class PaymentIntegrationTest extends OrderIntegrationTestBase {
             JsonNode adminView = body(mvc.perform(getAs("/api/orders/{o}/payments", bearer(admin, "ADMIN"), orderId)).andExpect(status().isOk()));
             assertThat(adminView.get(0).get("accountSnapshot")).isNotNull();
             mvc.perform(getAs("/api/orders/{o}/payments/{p}/submissions", ownerToken(), other, paymentId)).andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-1.1 快照可見規則（M41）：INITIAL UNPAID / SUBMITTED 飼主與保母皆四欄位；E14 核對 VERIFIED 後雙方欄位不存在且不解密；可讀範圍 ADMIN 仍四欄位")
+        void snapshotByStatusInitial() throws Exception {
+            UUID orderId = quotedOrder();
+            UUID pay = initialPayment(orderId);
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotShown(orderId, pay, t, "UNPAID");
+            }
+            UUID sub = submitProof(orderId, pay, ownerToken());
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotShown(orderId, pay, t, "SUBMITTED");
+            }
+            verify(orderId, pay, sub, sitterToken()).andExpect(status().isOk());
+            assertSnapshotHidden(orderId, pay, ownerToken(), "VERIFIED", "飼主 VERIFIED");
+            assertSnapshotHidden(orderId, pay, sitterToken(), "VERIFIED", "保母 VERIFIED");
+            makeAdminReadable(orderId);
+            assertSnapshotShown(orderId, pay, adminToken(), "ADMIN VERIFIED");
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-1.1 快照可見規則（M41）：O16 ADMIN 作廢、O8 逾期作廢的 INITIAL VOID → 雙方欄位不存在且不解密（amount / status / currentSubmissionId 照常）；可讀範圍 ADMIN 四欄位")
+        void snapshotHiddenAfterInitialVoid() throws Exception {
+            // O16：SUBMITTED + OPEN 待辦 → ADMIN 作廢
+            UUID o16 = quotedOrder();
+            UUID p16 = initialPayment(o16);
+            UUID sub16 = submitProof(o16, p16, ownerToken());
+            jdbc.update("INSERT INTO admin_tasks (id, type, order_id, payment_id, status, opened_by_role) VALUES (?, 'INITIAL_PAYMENT_UNVERIFIED', ?, ?, 'OPEN', 'SYSTEM')",
+                    UUID.randomUUID(), o16, p16);
+            mvc.perform(postJson("/api/admin/orders/{o}/payments/{p}/void", adminToken(), key(), Map.of("reason", "x"), o16, p16))
+                    .andExpect(status().isOk());
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                JsonNode p = assertSnapshotHidden(o16, p16, t, "VOID", "O16");
+                assertThat(p.get("amount").asInt()).isEqualTo(500);
+                assertThat(p.get("currentSubmissionId").asString()).isEqualTo(sub16.toString());
+            }
+            assertSnapshotShown(o16, p16, adminToken(), "ADMIN O16");
+
+            // O8：UNPAID 逾期 → C3 作廢
+            UUID o8 = quotedOrder();
+            UUID p8 = initialPayment(o8);
+            OffsetDateTime due = jdbc.queryForObject("SELECT due_at FROM payments WHERE id = ?", OffsetDateTime.class, p8);
+            clock.advance(Duration.between(OffsetDateTime.now(clock), due));
+            cron("payments/initial-expiry");
+            assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, p8)).isEqualTo("VOID");
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotHidden(o8, p8, t, "VOID", "O8");
+            }
+            makeAdminReadable(o8);
+            assertSnapshotShown(o8, p8, adminToken(), "ADMIN O8");
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-1.1 快照可見規則（M41）：補款逾時 T8 VOID → 雙方欄位不存在且不解密；同次 E10 內 VERIFIED 的 INITIAL 亦不存在；可讀範圍 ADMIN 兩筆皆四欄位")
+        void snapshotHiddenAfterSupplementExpiry() throws Exception {
+            UUID[] ids = awaitingSupplement();
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotShown(ids[0], ids[1], t, "補款 UNPAID");
+            }
+            advance(Duration.ofHours(72));
+            cron("modifications/supplement-expiry");
+            assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, ids[1])).isEqualTo("VOID");
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotHidden(ids[0], ids[1], t, "VOID", "T8");
+                assertSnapshotHidden(ids[0], initialPayment(ids[0]), t, "VERIFIED", "INITIAL");
+            }
+            makeAdminReadable(ids[0]);
+            assertSnapshotShown(ids[0], ids[1], adminToken(), "ADMIN T8");
+            assertSnapshotShown(ids[0], initialPayment(ids[0]), adminToken(), "ADMIN INITIAL");
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-2.6 快照可見規則（M41）：訂單 DISPUTED 且補款 SUBMITTED → 雙方仍四欄位（不看訂單主狀態）；E29 調解作廢 SUBMITTED 補款 VOID → 雙方欄位不存在且不解密；ADMIN 四欄位")
+        void snapshotDisputedAndMediationVoid() throws Exception {
+            UUID[] ids = awaitingSupplement();
+            submitProof(ids[0], ids[1], ownerToken());
+            advance(Duration.ofHours(72));
+            paymentDispute(ids[0], sitterToken(), "未核對").andExpect(status().isOk());
+            assertThat(orderStatus(ids[0])).isEqualTo("DISPUTED");
+            for (String t : java.util.List.of(ownerToken(), sitterToken(), adminToken())) {
+                assertSnapshotShown(ids[0], ids[1], t, "DISPUTED + SUBMITTED");
+            }
+            mediate(ids[0], Map.of("basis", "此筆補款由雙方自行處理")).andExpect(status().isOk());
+            assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, ids[1])).isEqualTo("VOID");
+            for (String t : java.util.List.of(ownerToken(), sitterToken())) {
+                assertSnapshotHidden(ids[0], ids[1], t, "VOID", "E29 作廢");
+            }
+            assertSnapshotShown(ids[0], ids[1], adminToken(), "ADMIN E29 作廢");
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-1.1 REFUND 一律無快照（任何角色、含 ADMIN）")
+        void refundNeverHasSnapshot() throws Exception {
+            UUID[] ids = awaitingRefund();
+            makeAdminReadable(ids[0]);
+            for (String t : java.util.List.of(ownerToken(), sitterToken(), adminToken())) {
+                assertThat(e10Payment(ids[0], ids[1], t).has("accountSnapshot")).isFalse();
+            }
         }
     }
 
@@ -331,6 +485,22 @@ class PaymentIntegrationTest extends OrderIntegrationTestBase {
             assertThat(count("SELECT count(*) FROM notifications WHERE related_order_id = ? AND type = 'PAYMENT_REJECTED' AND mandatory = true", orderId)).isEqualTo(1);
             submitProof(orderId, paymentId, ownerToken());
             assertThat(count("SELECT count(*) FROM payment_submissions WHERE payment_id = ?", paymentId)).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-2.3 駁回後 payment UNPAID，飼主 E10 accountSnapshot 恢復四欄位（需依快照重匯）；重新上傳、E14 核對後同筆對飼主與保母皆不存在且不解密")
+        void rejectRestoresSnapshotThenVerifyHides() throws Exception {
+            UUID orderId = quotedOrder();
+            UUID pay = initialPayment(orderId);
+            UUID sub = submitProof(orderId, pay, ownerToken());
+            reject(orderId, pay, sub, sitterToken(), "金額不符").andExpect(status().isOk());
+            JsonNode p = assertSnapshotShown(orderId, pay, ownerToken(), "駁回後 UNPAID");
+            assertThat(p.get("status").asString()).isEqualTo("UNPAID");
+            assertSnapshotShown(orderId, pay, sitterToken(), "保母 駁回後 UNPAID");
+            UUID sub2 = submitProof(orderId, pay, ownerToken());
+            verify(orderId, pay, sub2, sitterToken()).andExpect(status().isOk());
+            assertSnapshotHidden(orderId, pay, ownerToken(), "VERIFIED", "飼主");
+            assertSnapshotHidden(orderId, pay, sitterToken(), "VERIFIED", "保母");
         }
 
         @Test

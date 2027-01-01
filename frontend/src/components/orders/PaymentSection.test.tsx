@@ -56,21 +56,46 @@ const ADJUSTMENT: PaymentView = {
   status: 'VERIFIED',
   allowedActions: []
 };
+const SNAPSHOT = {
+  bankCode: '812',
+  branch: '台北分行',
+  accountNumber: '0001234567890',
+  accountName: '保母A'
+};
+/**
+ * M41（PRD-007 BR-2、SD-ORDER §6.3 E10「快照可見規則」）：當事人（OWNER / SITTER）視角 CHARGE
+ * `VERIFIED` / `VOID` 後端不回 `accountSnapshot`（鍵不存在）；ADMIN 視角保留。
+ */
 const INITIAL: PaymentView = {
   paymentId: 'p-init',
   direction: 'CHARGE',
   purpose: 'INITIAL',
   amount: 1500,
   status: 'VERIFIED',
-  accountSnapshot: {
-    bankCode: '812',
-    branch: '台北分行',
-    accountNumber: '0001234567890',
-    accountName: '保母A'
-  },
+  allowedActions: []
+};
+const INITIAL_ADMIN: PaymentView = { ...INITIAL, accountSnapshot: SNAPSHOT };
+const SUPPLEMENT_VOID: PaymentView = {
+  paymentId: 'p-sup-void',
+  direction: 'CHARGE',
+  purpose: 'SUPPLEMENT',
+  amount: 200,
+  status: 'VOID',
+  allowedActions: []
+};
+const SUPPLEMENT_VOID_ADMIN: PaymentView = { ...SUPPLEMENT_VOID, accountSnapshot: SNAPSHOT };
+const SUPPLEMENT_UNPAID: PaymentView = {
+  paymentId: 'p-sup-unpaid',
+  direction: 'CHARGE',
+  purpose: 'SUPPLEMENT',
+  amount: 300,
+  status: 'UNPAID',
+  accountSnapshot: SNAPSHOT,
   allowedActions: []
 };
 const ALL = [REFUND_UNPAID, REFUND_VOID, ADJUSTMENT, INITIAL];
+const paymentsFor = (role: PaymentViewerRole) =>
+  role === 'ADMIN' ? [REFUND_UNPAID, REFUND_VOID, ADJUSTMENT, INITIAL_ADMIN] : ALL;
 
 let container: HTMLDivElement;
 let root: Root;
@@ -116,6 +141,7 @@ describe('PaymentSection 退款帳號提示（PRD-007 AC-1.2）', () => {
   ];
   for (const [role, text] of cases) {
     it(`${role}：UNPAID 退款 block ${text ? '1 個對應句' : '0 個'}，其他 block 皆 0`, () => {
+      state.payments = paymentsFor(role);
       render(role);
       const unpaid = block(REFUND_UNPAID.paymentId)!;
       expect(unpaid).not.toBeNull();
@@ -148,5 +174,35 @@ describe('PaymentSection 退款帳號提示（PRD-007 AC-1.2）', () => {
     expect(container.querySelectorAll('[data-testid^="payment-block-"]')).toHaveLength(1);
     expect(block(REFUND_UNPAID.paymentId)).not.toBeNull();
     expect(hints(block(REFUND_UNPAID.paymentId)!)[0].textContent).toBe(OWNER_HINT);
+  });
+});
+
+describe('PaymentSection 收款帳號快照（PRD-007 BR-2、SD-ORDER M41）', () => {
+  const snapshots = (id: string) =>
+    block(id)!.querySelectorAll<HTMLElement>('[data-testid="payment-account-snapshot"]');
+
+  for (const role of ['OWNER', 'SITTER'] as const) {
+    it(`${role}：API 無快照（VERIFIED / VOID）→ 不渲染 payment-account-snapshot；UNPAID 有快照 → 渲染`, () => {
+      state.payments = [INITIAL, SUPPLEMENT_VOID, SUPPLEMENT_UNPAID];
+      render(role);
+      expect(snapshots(INITIAL.paymentId)).toHaveLength(0);
+      expect(snapshots(SUPPLEMENT_VOID.paymentId)).toHaveLength(0);
+      expect(snapshots(SUPPLEMENT_UNPAID.paymentId)).toHaveLength(1);
+      expect(block(INITIAL.paymentId)!.textContent).not.toContain(SNAPSHOT.accountNumber);
+    });
+  }
+
+  it('API 回 accountSnapshot: null → 不渲染（前端只看有無，不看狀態）', () => {
+    state.payments = [{ ...INITIAL, accountSnapshot: null } as unknown as PaymentView];
+    render('OWNER');
+    expect(snapshots(INITIAL.paymentId)).toHaveLength(0);
+  });
+
+  it('ADMIN：API 有快照（VERIFIED / VOID）→ 渲染', () => {
+    state.payments = [INITIAL_ADMIN, SUPPLEMENT_VOID_ADMIN];
+    render('ADMIN');
+    expect(snapshots(INITIAL.paymentId)).toHaveLength(1);
+    expect(snapshots(INITIAL.paymentId)[0].textContent).toContain(SNAPSHOT.accountNumber);
+    expect(snapshots(SUPPLEMENT_VOID.paymentId)).toHaveLength(1);
   });
 });

@@ -18,6 +18,8 @@ import com.petsitter.application.service.order.OrderCommandSupport;
 import com.petsitter.application.service.order.OrderLockService;
 import com.petsitter.application.service.order.OrderLogWriter;
 import com.petsitter.application.service.order.OrderNotifier;
+import com.petsitter.application.service.order.ServicePeriodResolver;
+import com.petsitter.application.service.fulfill.VisitQueryService;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import org.springframework.data.repository.Repository;
@@ -37,6 +39,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  *   <li>訂單服務不得依賴 SD-IDENTITY 的門禁 / 熟客名單 Repository 與實體，只能經 port（PRD-001 BR-28；SD-ORDER §10.3，2026-12-20）</li>
  *   <li>{@code ModificationRequest.setAgreedAt} 只能由 {@code ModificationService} 呼叫；builder 的 {@code agreedAt(...)} 只能由
  *       {@code OrderCronItemProcessor}（T9）與 {@code ModificationService} 呼叫（SD-ORDER M39，守 §3.3 endedReason 推導不變式）</li>
+ *   <li>{@code VisitQueryService.effectiveServiceDateRanges} 只能由 {@code ServicePeriodResolver} 呼叫（SD-ORDER M41、R8-5，PRD-009 BR-27）</li>
  * </ul>
  */
 @DisplayName("SD-ORDER §3.6.1 OrderAggregateArchTest（ArchUnit）")
@@ -118,6 +121,24 @@ class OrderAggregateArchTest {
         // 防空轉：builder 方法改名 / Lombok 結構變動時上面規則會永遠通過
         classes().that().haveFullyQualifiedName(OrderCronItemProcessor.class.getName())
                 .should().callMethodWhere(BUILDER_AGREED_AT)
+                .check(MAIN);
+    }
+
+    /** 對 VisitQueryService（介面或其實作）的 effectiveServiceDateRanges 呼叫。 */
+    private static final DescribedPredicate<JavaMethodCall> EFFECTIVE_RANGES = DescribedPredicate.describe(
+            "VisitQueryService.effectiveServiceDateRanges(...)",
+            c -> c.getName().equals("effectiveServiceDateRanges") && c.getTargetOwner().isAssignableTo(VisitQueryService.class));
+
+    @Test
+    @DisplayName("PRD-009 BR-27 SD-ORDER M41（R8-5）：VisitQueryService.effectiveServiceDateRanges 只能由 ServicePeriodResolver 呼叫（服務期間唯一計算處，無有效行程時的原預約首末日 fallback 不得繞過）")
+    void effectiveServiceDateRangesOnlyFromServicePeriodResolver() {
+        noClasses().that().doNotHaveFullyQualifiedName(ServicePeriodResolver.class.getName())
+                .should().callMethodWhere(EFFECTIVE_RANGES)
+                .because("E2 / E3 / E4 / E27 / E30 服務期間一律由 ServicePeriodResolver 計算（SD-ORDER §6.3「服務期間口徑」）")
+                .check(MAIN);
+        // 防空轉：方法改名 / 移除時上面規則會永遠通過
+        classes().that().haveFullyQualifiedName(ServicePeriodResolver.class.getName())
+                .should().callMethodWhere(EFFECTIVE_RANGES)
                 .check(MAIN);
     }
 

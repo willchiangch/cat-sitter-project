@@ -628,12 +628,7 @@ describe('退款帳號提示與服務期間（PRD-007 AC-1.2、SD-ORDER M40 / CQ
     expect(document.body.textContent).not.toContain('請將退款帳號提供給保母');
   });
 
-  const periodText = () => {
-    const row = [...document.querySelectorAll<HTMLElement>('.kv-row')].find(
-      (r) => r.firstElementChild?.textContent === '服務期間'
-    );
-    return row?.lastElementChild?.textContent;
-  };
+  const periodText = () => q('admin-order-service-period')?.textContent;
 
   it('首末同一天 → 只顯示一個日期（不含「~」）', () => {
     state.detail = detailOf({ firstServiceDate: '2026-12-31', lastServiceDate: '2026-12-31' });
@@ -645,5 +640,16 @@ describe('退款帳號提示與服務期間（PRD-007 AC-1.2、SD-ORDER M40 / CQ
     state.detail = detailOf({ firstServiceDate: '2026-12-01', lastServiceDate: '2026-12-02' });
     render();
     expect(periodText()).toBe('2026-12-01 ~ 2026-12-02');
+  });
+
+  it('M41：admin-order-service-period 每頁唯一、不含標籤；CANCELLED 仍渲染', () => {
+    state.detail = detailOf({
+      status: 'CANCELLED',
+      firstServiceDate: '2026-11-21',
+      lastServiceDate: '2026-11-23'
+    });
+    render();
+    expect(document.querySelectorAll('[data-testid="admin-order-service-period"]')).toHaveLength(1);
+    expect(periodText()).toBe('2026-11-21 ~ 2026-11-23');
   });
 });

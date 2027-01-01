@@ -99,3 +99,35 @@ describe('OwnerOrderDetail 調解結果', () => {
     expect(q('owner-order-detail-mediation-result')).toBeNull();
   });
 });
+
+describe('OwnerOrderDetail 服務期間（PRD-009 BR-27、CQ-18、SD-ORDER M41）', () => {
+  const period = () => q('owner-order-detail-service-period');
+
+  it('不同日 →「first ~ last」，值元素不含標籤、每頁唯一', () => {
+    state.detail = { ...base, firstServiceDate: '2026-11-21', lastServiceDate: '2026-11-23' };
+    render();
+    expect(
+      container.querySelectorAll('[data-testid="owner-order-detail-service-period"]')
+    ).toHaveLength(1);
+    expect(period()?.textContent).toBe('2026-11-21 ~ 2026-11-23');
+  });
+
+  it('同日 → 單一日期', () => {
+    state.detail = { ...base, firstServiceDate: '2026-11-21', lastServiceDate: '2026-11-21' };
+    render();
+    expect(period()?.textContent).toBe('2026-11-21');
+  });
+
+  it('CANCELLED 仍渲染', () => {
+    state.detail = {
+      ...base,
+      status: 'CANCELLED',
+      completedAt: undefined,
+      cancellation: { cancelledBy: 'OWNER', reasonCode: 'OWNER_WITHDRAWN' },
+      firstServiceDate: '2026-11-21',
+      lastServiceDate: '2026-11-23'
+    };
+    render();
+    expect(period()?.textContent).toBe('2026-11-21 ~ 2026-11-23');
+  });
+});
