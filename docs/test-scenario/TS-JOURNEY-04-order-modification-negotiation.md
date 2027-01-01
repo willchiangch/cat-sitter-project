@@ -7,7 +7,7 @@
 | 對應 SD | SD-ORDER（§3.2、§3.3、§4.3、§6.3 E2、E10–E14、E17–E24、E27–E29、C5、§6.5、§7.1、§7.2、§8.1、§9.1、§9.3、§10.4）——訂單、payment、變更、稽核、通知步驟；SD-FULFILL（§2.3.3、§6.3 F1、§10.2 `inspect.fulfill`；`createVisits` / `cancelVisits`）——行程步驟（SD-ORDER M33 分工）；SD-FRONTEND-SPEC §4、§6.4、§6.4.1 |
 | 類型 | 旅程（打真後端）：跨 PRD 端到端主線，不重複模組 TS 細項；每步標出 PRD AC 與對應模組 TS 步驟 |
 | 自動化路徑 | `frontend/e2e/journeys/order-modification-negotiation.spec.ts` |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | 🟡 部分：J4-18（M40 改寫）已自動化並驗收（2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS，1 / 1 PASS）；其餘步驟狀態未逐步盤點 |
 
 > TS 只依 PRD 與 SD 撰寫，**不得參考程式碼**——照程式寫出的 TS 只會把 bug 驗證成規格。
 > 本檔全文重寫。舊版（`MODIFYING` / `REFUND_VERIFY` 訂單狀態、`previous_status` 復原、`/sitter/orders/:id/quote` 與 `/owner/orders/:id/modification-confirm` 兩頁、`POST /api/orders/{id}/modify`）依 baseline §3.4（變更協商期間訂單主狀態不變，CQ-1）全部作廢；細項驗證分別移至 TS-016 / TS-023 / TS-024。
@@ -173,6 +173,7 @@
 
 | 日期 | 步驟 | 現象 | 修正 commit |
 |------|------|------|------------|
+| 2027-01-01 | 自動化狀態回寫（M40 正式站驗收）；狀態不變 | 2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS |
 | 2026-12-25 | J4-32 E29 body 補頂層 `basis`（SD-ORDER M35，PRD-020 BR-9）；斷言不變，狀態維持 Approved | SD-ORDER M35 實作 |
 | 2026-12-18 | J4-16 起（J4-16、J4-20） | 飼主同意減少行程後，協商頁「報價內容」由「減少：{D+7} 到府照護」變成「減少：28dbd866」（N1 visitId 前綴）。根因：前端以 E2 `visits[]` 對照減少目標，E2 只列有效行程，同意即把 N1 改 `CANCELLED`，對照不到就退回 `id.slice(0, 8)`。修正：E19 內容新增 `removeVisits[]`（含已取消行程的日期與方案名稱，SD-ORDER §6.3 E19），前端優先使用，解析不到顯示「已移除的行程」；迴歸測試 `ModificationQueryIntegrationTest.removeVisitsResolvedAfterAccept`、`modificationDraft.test.ts`；本 TS J4-14 / J4-15 / J4-16 / J4-20 補斷言 | 見 git log `fix: 協商頁同意後報價內容顯示行程 UUID 前綴` |
 

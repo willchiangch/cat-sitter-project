@@ -6,8 +6,8 @@
 | 對應 PRD | PRD-023（Approved 2026-11-22）；旅程中順帶使用 PRD-016（發起與報價，只作前置）、PRD-007（憑證上傳 / 確認 / 駁回）、PRD-008（行程開始）、PRD-009（結案 E25、帳務總覽 E30，只作後續觀察） |
 | 對應 SD | SD-ORDER（§3.2、§3.3、§4.3、§4.4、§6.3 E2、E10–E15、E17–E23、E25、E30、C1–C10、§6.5、§7.1、§7.2、§8.1 C2 / C5 / C6、§9.1、§9.3、§10.4）；SD-FULFILL（§6.3 F1、F3、FT1、FT2） |
 | 類型 | 旅程（打真後端）：同意三分支、拒絕、補款、補款逾時、退款、結清後主狀態、跨角色併發、冪等 |
-| 自動化路徑 | `frontend/e2e/journeys/order-modification-settlement.spec.ts` |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化路徑 | `frontend/e2e/order-modification-settlement.spec.ts`（mock，現況）；`frontend/e2e/journeys/order-modification-settlement.spec.ts`（真後端，未建立） |
+| 自動化狀態 | 🟡 部分：SA-06 畫面欄以 mock 自動化並驗收（2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS）；SA-06 API 欄（E23 payment、F1 V3 CANCELLED、E10 無 accountSnapshot、`inspect.notifications` REFUND_REQUIRED）NOT_COVERED（無真後端 spec）；其餘步驟未逐步盤點 |
 
 > TS 只依 PRD 與 SD 撰寫，**不得參考程式碼**——照程式寫出的 TS 只會把 bug 驗證成規格。
 
@@ -163,3 +163,4 @@
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：§1 補報價明細三段、協商頁入口、`emailStatus=SUPPRESSED_TEST`、狀態文字依 SD-FRONTEND-SPEC §6.4、`inspect.payments` 金額欄；SA-01 改由 `owner-order-detail-btn-open-modification` 進入；SA-02、SS-02、SS-04、SS-06、SS-11、SR-02、SR-04、SR-08 補報價明細三段（E2 `quote.adjustments` 與 `order-detail-quote-*`，含 `SUPPLEMENT_EXPIRED` 列、系統退款不列、`amountChange=0` 不列——SA-02 差額 0 的 SETTLED 與 SS-06 純新增補款逾時皆無變更列、整段不顯示）；SA-03、SA-06、SA-11、SS-01、SS-02 補狀態文字；SA-11 歷史列可點；SE-14 `emailStatus`；狀態維持 Approved | 第 2 批核准後修訂 |
 | 2026-12-29 | SA-06 依退款帳號提示新規則改寫：斷言限定在退款 `payment-block-{退款 id}` 內並先斷言容器可見，以 `payment-refund-account-hint` 計數；補飼主視角「請將退款帳號提供給保母」且不出現保母句，保母視角同理不出現飼主句；AC 欄補 PRD-007 AC-1.2。步驟數不變（修改，未新增）；修改後步驟未自動化；狀態 Approved → In Review | PRD-007 AC-1.2 與 §9.1 需回寫文件（2026-12-29 再核准）；SD-ORDER M40 §9.2、§9.3 |
 | 2026-12-29 | 狀態 In Review → Approved | 使用者 2026-12-29「核准 TS-007、TS-020、TS-023、TS-JOURNEY-04」 |
+| 2027-01-01 | 自動化狀態回寫（M40 正式站驗收）；狀態不變 | 2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS |

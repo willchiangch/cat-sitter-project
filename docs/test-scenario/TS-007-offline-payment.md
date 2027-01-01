@@ -7,7 +7,7 @@
 | 對應 SD | SD-ORDER（§6.3 E2、E10–E16、E27、E28、C1–C10；§8.1 C2–C4；§9.1、§9.3 testid；§9.2「退款帳號提示」真值表與 E2E 斷言前提（M40）；§10.3 後端測試類別；§10.4 測試資料端點與 inspect） |
 | 類型 | 旅程（打真後端） |
 | 自動化路徑 | `frontend/e2e/offline-payment.spec.ts`（mock，畫面步驟，含 P-05 ~ P-05b、P-05g）；`frontend/e2e/journeys/offline-payment.spec.ts`（真後端，P-05 ~ P-05f、P-07a） |
-| 自動化狀態 | ⬜ 未自動化 |
+| 自動化狀態 | 🟡 部分：M40 回寫步驟 P-05、P-05a ~ P-05g、P-07a 已自動化並驗收（2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS，9 / 9 PASS）；其餘步驟未自動化 |
 
 > TS 只依 PRD-007、SD-ORDER、SD-FULFILL、DOMAIN-BASELINE 撰寫，未參考程式碼。
 > 既有 spec：`frontend/e2e/offline-payment.spec.ts`（全 mock、打舊 API `payment-proof` / `verify-payment`，抽樣缺陷 #16）與 `frontend/e2e/payment-reject-button-contrast.spec.ts`（`btn-reject-payment` 對比度迴歸）。前者依 SD-ORDER §8.4 M30 由 e2e-author 刪除或改寫為只驗版面的 mock spec（須 `assertNoUnmockedApi`）；本 TS 的狀態轉移、權限、冪等、競爭一律在新的 journey spec 打真後端。後者改指向新付款區塊後保留。
@@ -278,6 +278,7 @@
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2027-01-01 | 自動化狀態回寫（M40 正式站驗收）；狀態不變 | 2027-01-01 /e2e-cycle：deploy run 52561173640（main 7c96b49）489 passed / 2 failed（ENAMETOOLONG，TEST_BUG，PR #66 修 evidence.ts）/ 1 skipped；第 2 輪 local（main 33188b5）2 / 2 passed；e2e-acceptance ACCEPT_WITH_GAPS |
 | 2026-12-29 | 狀態 In Review → Approved | 使用者 2026-12-29「核准 TS-007、TS-020、TS-023、TS-JOURNEY-04」 |
 | 2026-12-29 | 依 PRD-007 AC-1.2（2026-12-29 再核准）與 SD-ORDER M40（§9.2「退款帳號提示」、§9.3 `payment-refund-account-hint`）回寫：P-05 改以 `payment-refund-account-hint` 計數並限定 `payment-block-{退款 P}` 內，補「不含飼主句」；新增 P-05a（保母協商頁，只列該變更 payment）、P-05b（飼主訂單頁與協商頁「請將退款帳號提供給保母」、不出現保母句、無輸入 / 聯絡入口）、P-05c（ADMIN `UNPAID` / `SUBMITTED` 數量 0）、P-05d（`DISPUTED` 仍顯示）、P-05e（`SUBMITTED` 兩方仍顯示）、P-05f（`VERIFIED` 真實後端兩方 0）、P-05g（mock：`VERIFIED` / `VOID` 三方 0，含對照組）、P-07a（`O_ADJ` 真實後端：調解作廢的 `VOID` 退款與 `ADMIN_ADJUSTMENT` 三方 0）；`O_ADJ` builder 補 E29 `basis` 與原退款 `VOID`；表頭對應 SD 補 §9.2；§5 補第 5、6 點。步驟 109 → 117；新增步驟皆未自動化；狀態 Approved → In Review | PRD-007 §9.1 需回寫文件；SD-ORDER M40 Approved 2026-12-29 |
 | 2026-11-22 | 依核准後修訂同步（使用者 2026-11-22 同意）：ADMIN 唯讀範圍改為「`DISPUTED` 或曾有任何待辦」——新增 PV-35（待辦 RESOLVED 與調解後 E10 / E12 / E13 / E27 仍 200、無作廢入口），原 PV-35 / PV-36 改為 PV-36（從未有待辦 → 403）/ PV-37；PS-25 Given 改「從未有任何 ADMIN 待辦」，PS-26、PS-27 補 E27 仍 200；inspect 斷言補 `payments[]` `amount` / `direction` / `purpose`（P-18）；Email 斷言收斂為 `emailStatus=SUPPRESSED_TEST`（P-18、PS-03、PV-37），PS-03 補 `SKIPPED_PREFERENCE` 對照；P-02 改用報價明細三段 testid；狀態文字標依 SD-FRONTEND-SPEC §6.4；§5-2 標已解決；狀態維持 Approved | PRD-007 AC-2.7 / AC-3.7 核准後回寫（baseline CQ-84）；SD-ORDER §6.3 E2 / E27、§10.4 inspect 修訂 |
