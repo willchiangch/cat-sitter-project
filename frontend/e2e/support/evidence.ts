@@ -162,6 +162,29 @@ const UNCLIP_CSS =
 
 type EvidenceKind = 'screenshot' | 'api' | 'dialog' | 'data';
 
+/**
+ * Playwright 把 attach by path 的副本存成 attachments/<sanitizeForFilePath(name)>-<sha1 40 碼><ext>，
+ * sanitize 只把 ASCII 標點 / 空白收成 '-'、不截斷，中文一字 3 bytes；檔名超過 255 bytes（ext4 / APFS 上限）
+ * 就 ENAMETOOLONG（e2e-cycle 20270101-0929 F1/F2：AR-24 回傳值 260 bytes、AR-26 291 bytes）。
+ * attach 名稱以 UTF-8 bytes 截到 200（200 + '-' + 40 + '.json' 5 = 246 ≤ 255，sanitize 只會變短）。
+ * 只影響 HTML report 的顯示名稱與 attachments/ 檔名；manifest 的 label 與 evidence/ 檔名維持全文 / 既有規則。
+ */
+export const ATTACH_NAME_MAX_BYTES = 200;
+
+/** 依 UTF-8 bytes 截斷（含結尾 '…' 共 ≤ max bytes）；for…of 逐 code point，不切壞 surrogate pair */
+export function truncateUtf8(s: string, max: number): string {
+  if (Buffer.byteLength(s) <= max) return s;
+  let out = '';
+  let bytes = 0;
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch);
+    if (bytes + b > max - 3) break; // 保留 '…' 的 3 bytes
+    out += ch;
+    bytes += b;
+  }
+  return out + '…';
+}
+
 /** 落地成檔 + attach by path + 追加 manifest，回傳檔案路徑 */
 async function record(
   kind: EvidenceKind,
@@ -180,7 +203,10 @@ async function record(
   fs.writeFileSync(file, typeof body === 'string' ? redactSecrets(body) : body);
   const contentType =
     ext === 'png' ? 'image/png' : ext === 'json' ? 'application/json' : 'text/plain';
-  await info.attach(`${idx}-${label}`, { path: file, contentType });
+  await info.attach(truncateUtf8(`${idx}-${label}`, ATTACH_NAME_MAX_BYTES), {
+    path: file,
+    contentType
+  });
   const line = {
     idx,
     kind,
@@ -217,7 +243,10 @@ export async function step<T>(label: string, page: Page, body: () => Promise<T>)
       result = await body();
     } catch (err) {
       const safeErr = redactError(err);
-      await snap(page, `FAIL-${label}`).catch(() => {});
+      // FAIL 截圖失敗不蓋掉原錯誤，但要留痕：過去整個吞掉，分不出「沒截到」與「attach 失敗」（20270101-0929）
+      await snap(page, `FAIL-${label}`).catch((snapErr) => {
+        console.warn(`[evidence] FAIL 截圖失敗（${label}）：${redactError(snapErr)}`);
+      });
       throw safeErr;
     }
     await snap(page, label);
