@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |------|------|
-| 狀態 | In Review |
+| 狀態 | Approved |
 | 對應 PRD | PRD-009（Approved 2026-11-22，含核准後回寫；2027-01-01 BR-27 服務期間修訂再核准，commit 8d24b38）；前置資料另用到 PRD-008（行程）、PRD-016 / PRD-023（變更）、PRD-020（ADMIN 待辦與調解 E28 / E29）、PRD-022（日誌） |
 | 對應 SD | SD-FULFILL §1.4、§9.2（畫面與 testid）、§6.3 FT1 / FT2、§10.2；SD-ORDER E2（`serverTime`、`completionHint`、`disputeWindowEndsAt`）、E3、E4、E25、E26、E27、E28、E29、E30（`serverMonth`）、C8（`?orderId=`）、§6.3「服務期間口徑」（M41）、§1.9（後端測試類別）、§7.1 / §7.2、§9.3（含 `owner-order-detail-service-period` / `sitter-order-detail-service-period`）、§10.4（`inspect`、provision、setup）；SD-FRONTEND-SPEC §6.4.2（服務期間格式） |
 | 類型 | 旅程（打真後端、正式站） |
@@ -281,3 +281,4 @@
 | 2027-01-01 | 狀態 In Review → Approved（M41 回寫） | 使用者 2027-01-01「核准 TS-009、TS-007、TS-020」 |
 | 2027-01-01 | /e2e-write（狀態維持 Approved）：更新表頭自動化路徑與狀態；新建 journey `frontend/e2e/journeys/order-completion.spec.ts`（OC-14、OC-15、OC-60、OC-71、OC-76、OC-80 ~ OC-84）；mock spec 補服務期間斷言與 OC-80 ~ OC-84 | /e2e-write TS-009（M41） |
 | 2027-01-01 | OC-81 畫面斷言修正：V1（`CANCELLED`）行程列由「不存在」改為「可見且標示已取消」；自動化狀態改「spec 已寫、待正式站驗收」（狀態 Approved → In Review） | /e2e-write 發現 OC-81 與 PRD-008 §4 第 1 點（飼主行程清單含 `CANCELLED`）衝突；使用者 2027-01-01 同意照建議修正 |
+| 2027-01-01 | 狀態 In Review → Approved（OC-81 修正） | 使用者 2027-01-01「核准 TS-009」 |
