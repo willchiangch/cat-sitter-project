@@ -102,8 +102,8 @@
 | PRD-009 | AC-1.4 | E25、E17 | `orders.status` | 同上 | `CompletionIntegrationTest` |
 | PRD-009 | AC-1.5 | E25 | — | G1–G6 | `CompletionIntegrationTest` |
 | PRD-009 | AC-1.6 | E25 vs C8；鎖逾時 | `idempotency_records` | 訂單鎖 vs 排程鎖 | `CompletionIntegrationTest` |
-| PRD-009 | AC-1.7 | `/owner/orders/:orderId`、`/sitter/orders/:orderId`；`owner-order-detail-completed-at`、`sitter-order-detail-completed-at` | — | 唯讀 | 畫面 TS-009 |
-| PRD-009 | AC-1.8 | F1 + E2；`owner-order-detail-visit-row-{visitId}`、`owner-order-detail-btn-view-log-{visitId}` | `visit_service_reports.status` | 唯讀 | `OrderVisitListIntegrationTest`；畫面 TS-009 |
+| PRD-009 | AC-1.7 | `/owner/orders/:orderId`、`/sitter/orders/:orderId`；`owner-order-detail-completed-at`、`sitter-order-detail-completed-at`；服務期間 `owner-order-detail-service-period`、`sitter-order-detail-service-period`（testid 定義 SD-ORDER §9.3；E2 首末依 SD-ORDER §6.3「服務期間口徑」，原首日行程變更取消 → 首日為下一個有效行程日，BR-27） | `visits.status`（有效行程首末） | 唯讀 | SD-ORDER `ServicePeriodIntegrationTest`（E2）；畫面 TS-009 |
+| PRD-009 | AC-1.8 | F1 + E2；`owner-order-detail-visit-row-{visitId}`、`owner-order-detail-btn-view-log-{visitId}`；無有效行程的 `CANCELLED` 訂單 `owner-order-detail-service-period` / `sitter-order-detail-service-period` 為原預約首末日（E2 不為 null，BR-27） | `visit_service_reports.status`；原預約首末取 SD-ORDER `order_items`（BOOKING） | 唯讀 | `OrderVisitListIntegrationTest`；SD-ORDER `ServicePeriodIntegrationTest`（E2）；畫面 TS-009 |
 | PRD-009 | AC-2.1 | C8 | `orders.completed_at`；`notifications` `ORDER_AUTO_COMPLETED` | 排程鎖（SD-ORDER） | `CompletionIntegrationTest` |
 | PRD-009 | AC-2.2 | C8、E25；E2 `completionHint.code=CARE_LOG_EXPIRED` | `completion_basis_at` | 同上 | `CompletionIntegrationTest`、`CompletionBasisIntegrationTest`、`OrderDetailCompletionHintIntegrationTest`；`OrderVisitListIntegrationTest`（`deadlineAt`）；畫面 TS-009 |
 | PRD-009 | AC-2.3 | C8 | `orders`、`modification_requests` | 同上 | `CompletionIntegrationTest`、`CompletionBasisIntegrationTest` |
@@ -112,13 +112,13 @@
 | PRD-009 | AC-2.6 | E26 vs C8；`owner-order-detail-dispute-window-ends-at`、`sitter-order-detail-auto-complete-at`（E2 `serverTime`） | `completion_basis_at` | 鎖後時間判斷視窗 | `CompletionIntegrationTest`、`CompletionBasisIntegrationTest`、`OrderDetailCompletionHintIntegrationTest`（`serverTime`）；畫面 TS-009 |
 | PRD-009 | AC-2.7 | E26 | — | 判斷順序 | `CompletionIntegrationTest` |
 | PRD-009 | AC-2.8 | E26 | `order_logs` payload | G5 / G6 / G7 | `CompletionIntegrationTest`；計數器 TS-009 |
-| PRD-009 | AC-3.1 | E30；`sitter-ledger-*` | `payments` 加總 | 唯讀 | `SitterLedgerIntegrationTest` |
+| PRD-009 | AC-3.1 | E30；`sitter-ledger-*`；`sitter-ledger-item-{orderId}` 服務期間（A 類首日變更取消、B 類 O10 全取消 → 原預約首末日，BR-27） | `payments` 加總 | 唯讀 | `SitterLedgerIntegrationTest`；SD-ORDER `ServicePeriodIntegrationTest`（E30）；畫面 TS-009 |
 | PRD-009 | AC-3.2 | E30 | `completed_at` / `cancelled_at`（Asia/Taipei 月） | 唯讀 | `SitterLedgerIntegrationTest` |
 | PRD-009 | AC-3.3 | E30 | — | 唯讀 | `SitterLedgerIntegrationTest` |
 | PRD-009 | AC-3.4 | E30（`serverMonth`）；`/sitter/ledger` 預設月份 | — | 唯讀 | `SitterLedgerIntegrationTest`（`serverMonth`）；畫面 TS-009 |
 | PRD-009 | AC-3.5 | E30 | — | G3 | `SitterLedgerIntegrationTest` |
-| PRD-009 | AC-3.6 | E3 `tab=HISTORY`；`owner-orders-tab-history`、`owner-orders-history-btn-load-more` | `ix_orders_owner_terminal` | 唯讀 | `OrderHistoryIntegrationTest`；畫面 TS-009 |
-| PRD-009 | AC-3.7 | E3 `status` / `month`；`owner-orders-history-filter-status`、`-select-month`、`-empty` | — | 唯讀 | `OrderHistoryIntegrationTest`；畫面 TS-009 |
+| PRD-009 | AC-3.6 | E3 `tab=HISTORY`；`owner-orders-tab-history`、`owner-orders-history-btn-load-more`；E3 / E4 `tab=ACTIVE` 卡片 `owner-order-card-{orderId}` / `sitter-order-card-{orderId}` 服務期間（首日變更取消，BR-27） | `ix_orders_owner_terminal` | 唯讀 | `OrderHistoryIntegrationTest`；SD-ORDER `ServicePeriodIntegrationTest`（E3 / E4）；畫面 TS-009 |
+| PRD-009 | AC-3.7 | E3 `status` / `month`；`owner-orders-history-filter-status`、`-select-month`、`-empty`；歷史卡服務期間（`COMPLETED` 首日變更取消、`CANCELLED` 全取消 → 原預約首末日，BR-27） | — | 唯讀 | `OrderHistoryIntegrationTest`；SD-ORDER `ServicePeriodIntegrationTest`（E3 `HISTORY`）；畫面 TS-009 |
 | PRD-009 | AC-3.8 | E30 | `payments` | 唯讀 | `SitterLedgerIntegrationTest` |
 
 **合計 79 / 79 條 AC**（PRD-008 21、PRD-028 10、PRD-022 24、PRD-009 24）。
@@ -159,7 +159,7 @@
 | `VisitCommandService.cancelVisits(LockedOrder, Set<UUID>, OffsetDateTime now)` | 全部為 `PENDING` 才整批取消；任一不是 → 拋 `VisitNotPendingException(visitIds)`，不改任何列 | 同上 |
 | `VisitCommandService.closeZombieVisits(LockedOrder, OffsetDateTime now, Duration zombieAfter)` | 防線：`order.status` 不在 `CONFIRMED` / `IN_PROGRESS` / `DISPUTED` → 回空。否則把 `PENDING` 且 `service_date 00:00（Asia/Taipei）+ zombieAfter ≤ now` 的行程 → `CLOSED_BY_SYSTEM`、`closed_at = now`；本批非空時同交易 `enqueue` 保母與飼主各 1 則（§7.2，列出本批所有日期與行程名稱）；本批為空 → 不通知、回空（SD-ORDER 據此略過，PRD-008 EX-23）。SD-ORDER §8.1 C7 的呼叫寫成 `closeZombieVisits(orderId, now)`，與本簽名不一致，由原作者修正（§12 CQ-3） | 同上 |
 | `VisitQueryService.listVisits(UUID orderId)` | `VisitView`：`visitId`、`orderItemId`、`planId`、`serviceDate`、`status`、`completedAt`、`closedAt`、`careLogSubmitted`（`visit_service_reports.status = SUBMITTED`）；一次查詢（LEFT JOIN 日誌），不 N+1 | `SUPPORTS` |
-| `VisitQueryService.effectiveServiceDateRanges(Collection<UUID> orderIds)` | `Map<UUID, ServiceDateRange>`：各訂單 `status ≠ CANCELLED` 行程的 `MIN` / `MAX(service_date)`，一次 `GROUP BY order_id` 查詢（`ix_visits_order_status`）；空集合不查 DB；無有效行程的訂單不在 Map 內 | `SUPPORTS` |
+| `VisitQueryService.effectiveServiceDateRanges(Collection<UUID> orderIds)` | `Map<UUID, ServiceDateRange>`：各訂單 `status ≠ CANCELLED` 行程的 `MIN` / `MAX(service_date)`，一次 `GROUP BY order_id` 查詢（`ix_visits_order_status`）；空集合不查 DB；無有效行程的訂單不在 Map 內（本 SD 只看 `visits`，不回退任何日期）。無有效行程時的 fallback（原預約首末日 = `order_items.source='BOOKING'` 行程首末）由呼叫端 SD-ORDER `ServicePeriodResolver` 依 PRD-009 BR-27 處理，E2 / E3 / E4 / E27 / E30 API 不回 null（SD-ORDER §6.3「服務期間口徑」，2027-01-01 註記，合約不變） | `SUPPORTS` |
 | `VisitQueryService.findOrderIdsWithZombieVisits(LocalDate maxServiceDate, Set<OrderStatus>, int limit, CronScope scope)` | `visits.status='PENDING' AND service_date <= :max`，唯讀 JOIN `orders.status IN (:statuses)`（SD-ORDER CQ-22 排程候選例外），`DISTINCT order_id`，`LIMIT`。`CronScope`（使用者 2026-11-22 TS 回饋）：`orderId` 有值時只取該訂單；無值（Cloud Scheduler 自動觸發）時唯讀 JOIN `users` 排除 owner 或 sitter 為 `@e2e-journey.test` 帳號的訂單。`closeZombieVisits` 本身不變（範圍由候選決定） | `SUPPORTS` |
 
 - 寫入方法丟出的例外只有 `VisitNotPendingException`（業務）；其餘 DB 例外使呼叫端交易回滾。
@@ -1259,6 +1259,7 @@ Request：無 body。Response 201：`{ "mediaId", "mediaType", "caption", "sizeB
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2027-01-01 | 同步註記（狀態不變：本 SD 的介面合約、資料表、畫面定義皆未改）：§2.3.1 `effectiveServiceDateRanges` 註明 Map 仍只含有有效行程的訂單、fallback 由 SD-ORDER 依 PRD-009 BR-27 處理；§1.4 PRD-009 AC-1.7、AC-1.8、AC-3.1、AC-3.6、AC-3.7 對應列補服務期間畫面斷言（testid 定義在 SD-ORDER §9.3）與 SD-ORDER `ServicePeriodIntegrationTest`。本列引用的 SD-ORDER §6.3「服務期間口徑」、§9.3 testid 與測試類別屬 SD-ORDER M41（In Review），**生效以使用者核准 SD-ORDER M41 為準**；SD-FULFILL 維持 Approved（使用者 2027-01-01 決定；SD-ORDER 審查第 8 輪 R8-6） | PRD-009 §9.1（2027-01-01 再核准）；SD-ORDER M41 |
 | 2026-12-24 | 同步註記（狀態不變）：§9.1 `/admin/orders/:orderId` 行程區塊改引用 SD-ORDER §9.1 / CQ-56（行程取 E27 `visits[]`、日誌連 F13 頁），刪除「其餘 PRD-020 改寫時定義」 | SD-ORDER 審查第 3 輪 O-3；使用者決定 2026-12-24 |
 | 2026-12-15 | 核准後實作細節回寫（狀態維持 Approved），落實 SD-NOTIFY §13.4 U-1 ~ U-3：§7.2 標題範本改引用 SD-NOTIFY §7.3、補 `NotificationCommand` 的 `subjectUserId` / `category` 與型別化參數（`serviceDate` `LocalDate`、`careLogDeadlineAt` `OffsetDateTime`、`visits` `List<NotificationParams>`，不傳 `orderId` / `visitId`）（U-1）；偏好關閉者改「`SKIPPED_PREFERENCE`」、§8.4 依賴表 `SERVICE_RECORD` 改引用 SD-NOTIFY §5.1.2（U-2）；§12 CQ-9 註記已由 SD-NOTIFY 決定（U-3） | SD-NOTIFY 同批文件回寫（實作審查 #2） |
 | 2026-12-15 | 引用更新（狀態維持 Approved）：§7.2 通知列表 `type` 由引用 SD-GLOBAL-SPEC §4.4（已刪除）改引用 SD-NOTIFY §6 | SD-NOTIFY 實作回寫，使用者已同意的前端決定 |
