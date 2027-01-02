@@ -473,7 +473,7 @@ test.describe('TS-023 子模組 1：飼主同意與拒絕（mock）', () => {
       )
     );
     await step(
-      'SA-06 點同意 → 待退款、應退款 $ 500、無 btn-verify-payment、無補款區塊',
+      'SA-06 點同意 → 待退款、應退款 $ 500、退款提示「請將退款帳號提供給保母」、無 btn-verify-payment、無補款區塊',
       page,
       async () => {
         await openModificationPage(page, 'owner');
@@ -482,7 +482,13 @@ test.describe('TS-023 子模組 1：飼主同意與拒絕（mock）', () => {
         await expect(page.getByTestId('modification-detail-diff')).toContainText(
           `應退款 ${money(500)}`
         );
-        await expect(page.getByTestId(`payment-block-${REF}`)).toBeVisible();
+        const block = page.getByTestId(`payment-block-${REF}`);
+        await expect(block).toBeVisible();
+        const hint = block.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText('請將退款帳號提供給保母');
+        await expect(block).not.toContainText('退款帳號請與飼主自行聯繫');
+        await expect(block.getByTestId('payment-account-snapshot')).toHaveCount(0);
         await expect(page.getByTestId('btn-verify-payment')).toHaveCount(0);
         await expect(page.getByText('補款', { exact: true })).toHaveCount(0);
         expect(calls).toHaveLength(1);
@@ -490,7 +496,9 @@ test.describe('TS-023 子模組 1：飼主同意與拒絕（mock）', () => {
     );
   });
 
-  test('SA-06 保母頁退款區塊：「退款帳號請與飼主自行聯繫」、不顯示收款帳號', async ({ page }) => {
+  test('SA-06 保母頁退款區塊：提示「退款帳號請與飼主自行聯繫」、無飼主句、不顯示收款帳號', async ({
+    page
+  }) => {
     await mockDemoSession(page, 'sitter');
     const payRef = {
       paymentId: REF,
@@ -523,12 +531,20 @@ test.describe('TS-023 子模組 1：飼主同意與拒絕（mock）', () => {
         allowedActions: []
       })
     );
-    await step('SA-06 保母協商頁退款區塊', page, async () => {
-      await openModificationPage(page, 'sitter');
-      const block = page.getByTestId(`payment-block-${REF}`);
-      await expect(block).toContainText('退款帳號請與飼主自行聯繫');
-      await expect(page.getByTestId('payment-account-snapshot')).toHaveCount(0);
-    });
+    await step(
+      'SA-06 保母協商頁退款區塊：提示 1 個「退款帳號請與飼主自行聯繫」、無飼主句、無帳號快照',
+      page,
+      async () => {
+        await openModificationPage(page, 'sitter');
+        const block = page.getByTestId(`payment-block-${REF}`);
+        await expect(block).toBeVisible();
+        const hint = block.getByTestId('payment-refund-account-hint');
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText('退款帳號請與飼主自行聯繫');
+        await expect(block).not.toContainText('請將退款帳號提供給保母');
+        await expect(block.getByTestId('payment-account-snapshot')).toHaveCount(0);
+      }
+    );
   });
 
   test('SA-07 同意時部分行程已開始（409 VISIT_ALREADY_STARTED）→「部分行程已開始，請重新協商」', async ({

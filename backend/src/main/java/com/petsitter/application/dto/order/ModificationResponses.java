@@ -63,7 +63,7 @@ public final class ModificationResponses {
                          Content requestedContent, Content quotedContent, Integer systemAmount, Integer surchargeAmount,
                          Integer discountAmount, String adjustmentReason, Integer newTotalAmount, Integer netPaid,
                          Integer diff, OffsetDateTime expiresAt, OffsetDateTime endedAt, String rejectReason,
-                         UUID sourceModificationId, PaymentRef payment, OffsetDateTime disputeAvailableAt,
+                         UUID sourceModificationId, String endedReason, PaymentRef payment, OffsetDateTime disputeAvailableAt,
                          List<String> allowedActions) {
     }
 

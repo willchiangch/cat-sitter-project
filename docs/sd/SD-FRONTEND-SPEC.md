@@ -262,12 +262,15 @@ frontend/
 | 跨角色共用頁：通知偏好 | `preferences-*` | SD-NOTIFY §9.1 |
 | 全域元件：角色前綴路由守衛 | `role-switch-prompt`、`role-switch-prompt-*`、`role-switch-guard-loading`、`role-switch-error` | §2.12 |
 | 全域元件：角色切換入口未讀圓點 | `btn-role-toggle-unread-dot` | SD-NOTIFY §9.3 |
+| 跨角色共用元件：付款區塊（2026-12-28 補登） | `payment-block-{paymentId}` 與其內 `payment-*`（含 `payment-amount`、`payment-status`、`payment-due-at`、`payment-account-snapshot`、`payment-action-error`、`payment-refund-dispute-link`、`payment-refund-account-hint`）；同一區塊內其他既有 testid 一併登記（既有漏登，2026-12-28 補，審查第 6 輪 R6-5）：`submission-history`、`submission-history-item-{submissionId}`、`submission-history-image-{submissionId}`、`proof-disclaimer-checkbox`、`proof-last5-input`、`proof-file-input`、`proof-submit-btn`、`btn-verify-payment`、`btn-reject-payment`、`reject-reason-input`、`reject-submit-btn`、`reject-overdue-dialog`（及 `-btn-confirm` / `-btn-cancel`）、`btn-admin-void`、`admin-void-input-reason`、`admin-void-btn-confirm` | SD-ORDER §9.3；PRD-007 §9 |
 
 **開發紀律**：在開發或修改 Component UI 的同時，必須同步檢視並維護對應的 `e2e/` 腳本，避免因 UI 重構導致測試大面積損壞。
 
 ### 4.0 證據出口（`e2e/support/evidence.ts`）的回傳值（2026-10-26，fix-batch14 N4）
 
 `step(label, page, fn)` 的 `fn` 若回傳非 `undefined` 的值（量到的對比度、computed style、`boundingBox` 等），在該步驟截圖之後以 `NN-<label>-回傳值.json`（manifest `kind: "data"`）附進報告，遮蔽規則與 `apiStep()` 相同（`token|password|secret|authorization` key 的非空值 → `***`、null 保留、字串內 JWT 遮蔽）；回傳值本身原樣交還呼叫方。回傳 Locator / Page 等類別實例或無法轉成 JSON 時不附 JSON，改附一個 `.txt` 說明並在 manifest 記 `note.unserializable`。過去 `step()` 丟掉回傳值，`ui-layout-contrast` K9 / K10 的 `return { ratio }` 從未進報告（驗收 20261026-1517 N4）。選擇改 `step()` 而不是把這些測試改用 `apiStep()`：量測都依賴頁面狀態，需要 `step()` 的截圖與失敗截圖；`apiStep()` 沒有截圖。K4 / K6 / K9 / K10 / L2 的量測步驟一律回傳整組量測值（`ContrastResult` 含 color / backgroundColor / backgroundImage / ratio；按鈕外觀含 class / 字型 / 圓角 / 框線）。自我測試：`e2e/evidence-step-result.spec.ts`。`npm run e2e:lint` 規則不需調整（仍禁止 journey 直接 `testInfo.attach` / `test.step`）。
+
+**附件名稱的 bytes 上限（2027-01-01，e2e-cycle 20270101-0929 F1 / F2）**：`record()` 落地的 `evidence/NN-<label>.<ext>` 檔名規則不變（label 非法字元換 `_`、截 80 個 UTF-16 code unit，最多約 248 bytes）；但 `info.attach()` 的名稱過去帶全文 label，Playwright 複製到 `attachments/` 的檔名 = `sanitizeForFilePath(name)` + `-` + sha1 40 碼 + 副檔名，sanitize 不截斷、中文一字 3 bytes，超過 255 bytes（ext4 / APFS 單一檔名上限）就 `ENAMETOOLONG`，該步驟證據沒進 manifest、後續步驟不跑（TS-020 AR-24 回傳值 260 bytes、AR-26 291 bytes）。現在 attach 名稱以 `truncateUtf8(name, ATTACH_NAME_MAX_BYTES = 200)` 依 UTF-8 bytes 截斷（逐 code point、不切壞 surrogate pair、結尾 `…`），`attachments/` 檔名最多 246 bytes；涵蓋 `FAIL-`、`-回傳值`、對話框與 idx ≥ 100。manifest 的 `label` 仍是全文，驗收 agent 只讀 manifest，比對不受影響；只有 HTML report 中超過 200 bytes 的附件顯示名稱以 `…` 結尾。不改成縮短 label：長 label 來自 TS 步驟原文，逐支改只會等下一支新 label 再撞。`step()` 失敗時的 FAIL 截圖若本身失敗，仍不蓋掉原錯誤，但改 `console.warn` 留痕（過去整個吞掉，FAIL 截圖遺失無跡可查）。自我測試：`e2e/evidence-attach-name.spec.ts`（300 bytes 中文 label 走 apiStep / step 含回傳值 / FAIL 路徑，斷言 `attachments/` 檔名 ≤ 255 bytes、manifest label 全文）。
 
 ### 4.1 mock E2E 的隔離規範（2026-10，驗收 N9 / backlog 第 6 批）
 
@@ -323,14 +326,14 @@ CI 的 mock spec 是對**正式站**跑的（`BASE_URL` = Firebase Hosting，`/a
 *   **字型來源**（2026-11-22，NFR-003 CQ-21）：自行託管於 `frontend/public/fonts/`，不從 Google Fonts 載入（§2.6）。
 
 ### 6.4 狀態顯示文字（中文對照表，2026-10）
-畫面上任何狀態碼都不得直接顯示英文，一律經由 `src/components/ui/statusLabels.ts` 轉換；新增狀態碼時只改這個檔案。查無對照時顯示「未知狀態」。訂單徽章元件 `StatusBadge`（`data-testid="order-status-badge"`、`data-status=<狀態碼>`）只負責顏色。
+畫面上任何狀態碼都不得直接顯示英文，一律經由 `src/components/ui/statusLabels.ts` 轉換；新增狀態碼時只改這個檔案。查無對照時顯示「未知狀態」。訂單徽章元件 `StatusBadge`（`data-testid="order-status-badge"`、`data-status=<狀態碼>`）只負責顏色。子流程徽章 `StatusChip` 輸出 `data-status=<狀態碼>` 與 `data-tone=<statusTone>`（2026-12-27 起，供 E2E 以屬性斷言色調、不斷言色碼），有衍生顯示時經通用選填 prop `dataAttrs`（`data-*` → 值）另帶對應屬性（例：變更 `data-ended-reason`；`StatusChip` 不加任何領域專屬 prop）；依（狀態碼, 衍生欄位）取文字與色調的函式也只放 `statusLabels.ts` / `statusTone.ts`。
 
 | 類別 | 狀態碼 → 顯示文字 |
 | :--- | :--- |
 | 訂單 `orders.status` | `PENDING` 待評估、`PENDING_PAYMENT` 待付款、`CONFIRMED` 已確認、`IN_PROGRESS` 服務進行中、`DISPUTED` 爭議處理中、`COMPLETED` 已結案、`CANCELLED` 已取消（baseline §3.1 七個主狀態；2026-11-22 刪除已廢止的 `PAID`、`MODIFYING`、`REFUND_VERIFY`，baseline CQ-1） |
 | 付款 `payments.status` | `UNPAID` 待付款、`SUBMITTED` 待核對、`VERIFIED` 已確認、`VOID` 已作廢（baseline §3.3） |
 | 憑證 `payment_submissions.status` | `SUBMITTED` 待核對、`ACCEPTED` 已確認、`REJECTED` 已駁回（baseline §3.3） |
-| 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4） |
+| 變更 `modification_requests.status` | `REQUESTED` 待保母報價、`QUOTED` 待飼主回應、`AWAITING_SUPPLEMENT` 待補款、`AWAITING_REFUND` 待退款、`SETTLED` 已生效、`REJECTED` 已拒絕、`WITHDRAWN` 已撤回、`EXPIRED` 已逾期（baseline §3.4）；衍生顯示（2026-12-27，PRD-020 BR-19）：`REJECTED` 且回應 `endedReason=ADMIN_MEDIATED` 顯示「平台調解結束」、色調 `neutral`（不是新狀態碼，`data-status` 仍為 `REJECTED`；判斷與說明文字見 SD-ORDER §9.2），其餘 `REJECTED` 仍「已拒絕」、`danger` |
 | 照護日誌 `visit_service_reports.status` | `DRAFT` 草稿、`SUBMITTED` 已送出；逾期為衍生「已逾期，未送出」（PRD-022） |
 | 行程 `visits.status` | `PENDING` 待執行、`IN_PROGRESS` 執行中、`DONE` 已完工、`CLOSED_BY_SYSTEM` 系統結案、`CANCELLED` 已取消（2026-11-22 移除舊值 `CONFIRMED`，baseline §6）；`DONE` 且完成來源 `SYSTEM` 時另加註「系統自動結束」（PRD-008 BR-17、SD-FULFILL） |
 | 保母認證 `kyc_standings.kyc_status`（2026-12-10 起；原 `profiles.kyc_status` 由 SD-TRUST 遷出並刪除） | `UNVERIFIED` 未認證、`PENDING_REVIEW` 審核中、`VERIFIED` 已認證、`REJECTED` 未通過、`SUSPENDED` 已停權 |
@@ -344,6 +347,13 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 畫面上所有金額一律經由 `src/utils/money.ts` 的 `formatMoney(amount)` 輸出 `$ 1,200`（負數 `-$ 600`：負號在幣別符號前，2026-10-26 fix-batch13 起；過去是 `$ -600`，與 TS-JOURNEY-04 寫的 `-$600` 不一致。選負號在前是因為 en-US 慣例與 `Intl.NumberFormat('en-US', {style:'currency'})` 都是 `-$600.00`，`$ -600` 讀起來像「幣別後接負數」。迴歸：`order-modification.spec.ts` 飼主確認頁差額整段 `-$ 600 (負值為退款)` + code point `[-, $, U+00A0]`、Journey D 退款 5-6），不得在頁面自己寫 `$ {x.toLocaleString()}` 或直接印 `$ {plan.price}`。千分位固定 `en-US`，不跟瀏覽器語系（無參數 `toLocaleString()` 在 de-DE 會是 `1.200`）。過去方案卡（`SitterPlans`）、預約頁方案價格是沒有千分位的 `$ 1200`，公開頁是 `NT$ 600`，其餘頁面 `$ 1,200`。迴歸：`e2e/service-plans.spec.ts` 新增方案卡斷言 `$ 1,200`；Journey A 步驟 8 公開頁斷言 `$ 600` / `$ 900`。
 
 `$` 與數字之間是不斷行空白 U+00A0（`MONEY_SEPARATOR`，2026-10-25 fix-batch12 U2）：一般空白在窄欄會斷成「$ / 1,200」（驗收截圖 D1 08/11/12、D2 14 的「總額: $ / 1,200」「應補款 $ / 600」）。E2E 的 `toHaveText('$ 1,200')` 會把 U+00A0 正規化成空白，既有斷言不受影響；要驗分隔字元請比對 code point。迴歸：`ui-layout-contrast.spec.ts` U2（1px 寬容器內仍為 1 行）。
+
+**差額文案（2026-12-28 補登）**：變更差額一律經 `components/orders/modificationDraft.ts` 取得：`diff > 0`「應補款 $ X」、`diff < 0`「應退款 $ X」（X 為 `|diff|`）、`diff = 0`「無差額」，不顯示負號（現況實作，PRD-016 §4.3）。調解結束的變更（`status=REJECTED` 且 `endedReason=ADMIN_MEDIATED`）在飼主 / 保母**協商頁金額卡**（`modification-detail-diff`）的前兩者後加「（未執行）」（全形括號、不加空白，例「應退款 $ 500（未執行）」）；「無差額」不加；變更精靈 / 報價表單試算差額不加（PRD-020 BR-19、AC-3.7；規則與判斷函式見 SD-ORDER §9.2「協商頁差額加註」、M40）。
+
+### 6.4.2 服務期間顯示（2026-12-28，SD-ORDER CQ-59，使用者決定）
+畫面上的「服務期間」一律經 `src/utils/servicePeriod.ts` 輸出：`lastServiceDate` 缺或與 `firstServiceDate` 同一天 → 只顯示 `firstServiceDate`（例「2026-12-31」）；不同日 →「{first} ~ {last}」（`~` 前後各一個半形空白）；`firstServiceDate` 缺 →「—」。日期為 API 回傳的 `YYYY-MM-DD`，不做時區換算。適用飼主 / 保母訂單詳情、訂單列表、保母收款分頁、ADMIN 訂單頁；過去 ADMIN 訂單頁一律顯示「{first} ~ {last}」（同日顯示兩次，TS-020 驗收 `.e2e-runs/20261228-0306/acceptance.md`「另外發現」第 2 點），由 SD-ORDER M40 對齊。M40 實作時（2026-12-29）飼主 / 保母訂單詳情、訂單列表、保母收款分頁、ADMIN 訂單頁五處全部改用 `formatServicePeriod(first, last)`，頁面不得再自行內聯組字串。改用前飼主 / 保母訂單詳情的內聯寫法與本規則相同；訂單列表與保母收款分頁在 `firstServiceDate` 缺值時輸出空白，改用後變「—」。
+
+**首末日的資料口徑（2027-01-01，PRD-009 BR-27，SD-ORDER §6.3「服務期間口徑」、M41）**：API（E2 / E3 / E4 / E27 / E30）的 `firstServiceDate` / `lastServiceDate` 一律為有效行程首末日；訂單無有效行程（例：服務開始前取消、O10 整筆取消、O17 調解取消）時為原預約首末日；兩欄皆不為 null。因此「—」不是業務情境，只在資料異常（`firstServiceDate` 缺）時由 `formatServicePeriod` 防呆輸出；頁面不得為取消單或任何狀態自行改顯示「—」或改用其他日期來源。詳情頁與 ADMIN 訂單頁的服務期間值元素 testid 為 `owner-order-detail-service-period`、`sitter-order-detail-service-period`、`admin-order-service-period`（SD-ORDER §9.3）。
 
 ### 6.5 按鈕對比度（WCAG AA，2026-10）
 - 文字對背景對比度至少 4.5:1（一般文字）。
@@ -373,6 +383,9 @@ PRD 文字中的「NT$ 2,900」等寫法一律以本節 `formatMoney` 格式（`
 
 | 日期 | 變更 | 原因 |
 |------|------|------|
+| 2027-01-01 | 規格補充（隨 SD-ORDER 2027-01-01 修訂 M41 送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：§6.4.2 刪除「實務上只影響異常資料」，改為 PRD-009 BR-27 口徑（有效行程首末、無有效行程為原預約首末日、API 不為 null，「—」只用於資料異常）；登記三個服務期間 testid | PRD-009 §9.1 SD-FRONTEND-SPEC 列（2027-01-01 再核准）；SD-ORDER M41 |
+| 2026-12-28 | 規格補充（隨 SD-ORDER 2026-12-28 修訂 M40 送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：§6.4.1 新增「差額文案」段（現況三種文字補登；調解結束變更在協商頁金額卡加「（未執行）」，「無差額」與試算不加）；§4 不加角色前綴例外表補「付款區塊」列（`payment-block-{paymentId}` 與其內 `payment-*`，含新 testid `payment-refund-account-hint`；`payment-action-error` 原在 SD-ORDER §9.3 引用本節例外但未登記，一併補登）；新增 §6.4.2 服務期間顯示（同一天只顯示一個日期，使用者決定 2026-12-28，SD-ORDER CQ-59）。同日依 SD-ORDER 審查第 6 輪：R6-4 §6.4.2 更正列表 / 收款分頁缺值行為差異；R6-5 §4 付款區塊列補登既有 testid | PRD-020 §9.2 SD-FRONTEND-SPEC 回寫列（BR-19，使用者決定 2026-12-28）；PRD-007 §9.1 testid 列；SD-ORDER §9.2、§9.3 |
+| 2026-12-27 | §6.4 規格補充（隨 SD-ORDER 2026-12-27 修訂送審，本文件無狀態欄，生效以使用者核准 SD-ORDER 為準）：變更狀態列補 `REJECTED` + `endedReason=ADMIN_MEDIATED` 衍生顯示「平台調解結束」（`neutral`，非新狀態碼）；`StatusChip` 一律輸出 `data-tone`、新增通用 `dataAttrs` prop（依 SD-ORDER 審查第 5 輪 R5-5），衍生顯示屬性與（狀態, 衍生欄位）取文字 / 色調函式歸 `statusLabels.ts` / `statusTone.ts` | PRD-020 §9.2 SD-FRONTEND-SPEC 回寫列（BR-19，使用者決定 2026-12-27）；SD-ORDER §9.2、§11.4（CQ-58） |
 | 2026-12-24 | 審查回寫：§2.13 `/admin/sitters` 過渡轉址至 `/admin/trust-scores`（P29-6 上線時反轉，SD-ORDER CQ-57）、`/admin/trust-scores` 列改寫；`/owner/sitters` 入口暫放 `/demo`（`btn-go-owner-sitters`）；`/owner/favorites` 去留以 SD-SUPPLY 為準；`/owner/referrals/:referralId` 須與 SD-NOTIFY N-1 同批；新增 `/sitter/referral/:ownerId` 列（P10-0 影響、P10-4 建議新路由） | 使用者決定 2026-12-24；`_sd-cross-check.md` Z3、Z8 |
 | 2026-12-24 | §5 第 273 行刪除「Admin Dashboard 延後至 Phase 6 獨立實作」，改為 ADMIN 後台在 PWA 內以 `/admin/*` 提供、桌機優先（PRD-020 BR-1、CQ-9）；新增 §2.13 登入後預設頁（ADMIN → `/admin/tasks`）與新增路由表（`/admin/sitters`、`/admin/trust-scores` 轉址、`/admin/subscription?sitterId=`、`/owner/sitters`、`/owner/favorites` 轉址建議、`/owner/referrals/:referralId`）。屬規格變更（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更；同日決定非 ADMIN 直接開 `/admin/*` 一律 `RequireRole` 導回角色首頁（SD-ORDER CQ-53），§2.13 同步 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
 | 2026-12-18 | §4 敏感標頭遮蔽限縮格式：只遮 call log 標頭行（`- Name: value`）與 JSON 標頭鍵，不再遮一般文字的 `Name:` / `Name=`；`check-e2e-redact.mjs` 補業務文字反例。測試工具實作細節，狀態維持 Approved | `.e2e-runs/20261217-round2/acceptance.md` O5 |

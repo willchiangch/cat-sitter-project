@@ -1,4 +1,6 @@
 import type React from 'react';
+import type { ModificationEndedReason } from '../../api/orderApi';
+import { isMediatedModification } from './statusLabels';
 
 /**
  * 狀態徽章 / 訊息的色調（fix-batch12 U7）。全部是實色底 + 深色字，對比度 ≥ 4.5:1（WCAG AA）：
@@ -68,6 +70,12 @@ export const SUB_STATUS_TONE: Record<string, StatusTone> = {
 
 export const subStatusTone = (s: string | null | undefined): StatusTone =>
   (s && SUB_STATUS_TONE[s]) || 'neutral';
+
+/** 變更狀態色調（狀態碼, 衍生 `endedReason`）：調解結束 → `neutral`，一般 `REJECTED` 仍 `danger`（PRD-020 BR-19） */
+export const modificationTone = (
+  status: string | null | undefined,
+  endedReason?: ModificationEndedReason | null
+): StatusTone => (isMediatedModification(status, endedReason) ? 'neutral' : subStatusTone(status));
 
 /** 保母認證狀態 → 色調（SD-TRUST §9.2；文字由 statusLabels.ts `kycStatusLabel` 決定） */
 export const KYC_STATUS_TONE: Record<string, StatusTone> = {

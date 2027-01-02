@@ -100,17 +100,23 @@ const AdminTasksPage: React.FC = () => {
               variant="secondary"
               disabled={page === 0}
               onClick={() => setPage(page - 1)}
+              data-testid="admin-tasks-btn-prev-page"
               style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               上一頁
             </Button>
-            <span className="muted" style={{ whiteSpace: 'nowrap' }}>
+            <span
+              className="muted"
+              style={{ whiteSpace: 'nowrap' }}
+              data-testid="admin-tasks-page-indicator"
+            >
               {page + 1} / {totalPages}
             </span>
             <Button
               variant="secondary"
               disabled={page + 1 >= totalPages}
               onClick={() => setPage(page + 1)}
+              data-testid="admin-tasks-btn-next-page"
               style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               下一頁

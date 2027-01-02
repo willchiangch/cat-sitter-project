@@ -6,6 +6,7 @@ import { LoadingBlock, PageContainer, QueryErrorBlock } from '../../components/o
 import { useSitterLedgerQuery } from '../../hooks/useOrders';
 import { formatMoney } from '../../utils/money';
 import { formatDateTime, toTaipeiMonth } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 
 const shiftMonth = (ym: string, delta: number) => {
   const [y, m] = ym.split('-').map(Number);
@@ -103,10 +104,8 @@ const SitterLedger: React.FC = () => {
                   <StatusBadge status={o.status} />
                 </div>
                 <span className="muted" style={{ overflowWrap: 'anywhere' }}>
-                  {o.ownerDisplayName ?? '—'}・{o.firstServiceDate ?? ''}
-                  {o.lastServiceDate && o.lastServiceDate !== o.firstServiceDate
-                    ? ` ~ ${o.lastServiceDate}`
-                    : ''}
+                  {o.ownerDisplayName ?? '—'}・
+                  {formatServicePeriod(o.firstServiceDate, o.lastServiceDate)}
                 </span>
                 <div className="kv-row">
                   <span>結束於 {formatDateTime(o.terminalAt)}</span>

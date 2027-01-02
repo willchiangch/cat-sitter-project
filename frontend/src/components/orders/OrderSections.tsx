@@ -1,9 +1,12 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import StatusChip from '../ui/StatusChip';
-import { subStatusTone } from '../ui/statusTone';
+import { modificationTone, subStatusTone } from '../ui/statusTone';
 import {
-  modificationStatusLabel,
+  isMediatedModification,
+  MODIFICATION_MEDIATED_NOTE,
+  modificationChipDataAttrs,
+  modificationDisplayLabel,
   modificationTypeLabel,
   partyLabel,
   visitStatusFullLabel,
@@ -172,11 +175,21 @@ export const ModificationHistory: React.FC<{ orderId: string }> = ({ orderId }) 
                 {modificationTypeLabel(m.type)}（{partyLabel(m.initiatedBy)}提出）
               </span>
               <StatusChip
-                label={modificationStatusLabel(m.status)}
-                tone={subStatusTone(m.status)}
+                label={modificationDisplayLabel(m.status, m.endedReason)}
+                tone={modificationTone(m.status, m.endedReason)}
                 status={m.status}
+                testId={`modification-history-status-${m.modificationId}`}
+                dataAttrs={modificationChipDataAttrs(m.status, m.endedReason)}
               />
             </div>
+            {isMediatedModification(m.status, m.endedReason) && (
+              <span
+                className="muted"
+                data-testid={`modification-history-mediated-note-${m.modificationId}`}
+              >
+                {MODIFICATION_MEDIATED_NOTE}
+              </span>
+            )}
             <span className="muted">{formatDateTime(m.createdAt)}</span>
             {m.reason && (
               <span className="muted" style={{ overflowWrap: 'anywhere' }}>
