@@ -15,9 +15,10 @@ import {
   taipeiDate,
   taipeiMonth
 } from './support/orderFixtures';
+import { servicePeriodText } from './support/paymentAssertions';
 
 /**
- * TS-009 §2.4 保母帳務總覽（mock）：OC-60~OC-65。
+ * TS-009 §2.4 保母帳務總覽（mock）：OC-60~OC-65；§2.6 OC-84（收款列服務期間取有效行程首末日，BR-27）。
  * 畫面依 E30 `serverMonth` / `totalIncome` / `orders` 渲染；「哪些訂單算收入」「淨額計算」由後端 E30 決定，
  * 由 journey `order-completion.spec.ts`（journeys/）與後端 IT 驗證。OC-66~68（400 / 權限 / 方案不影響）屬 API 斷言，不在本檔。
  */
@@ -98,7 +99,7 @@ test.describe('TS-009 §2.4 保母帳務總覽', () => {
     await mockApi(page, 'GET', apiPath.modifications(L1), ok([]));
 
     await step(
-      'OC-60 開 /sitter/ledger：月份 = serverMonth、總收入 $ 1,000、只有 L1 且欄位齊全',
+      `OC-60 開 /sitter/ledger：月份 = serverMonth、總收入 $ 1,000、只有 L1 且欄位齊全（服務期間「${servicePeriodText(D(-3), D(-2))}」）`,
       page,
       async () => {
         await page.goto('/sitter/ledger');
@@ -108,7 +109,7 @@ test.describe('TS-009 §2.4 保母帳務總覽', () => {
         const row = item(page, L1);
         await expect(row).toContainText(`#${L1.slice(0, 8).toUpperCase()}`);
         await expect(row).toContainText('飼主A');
-        await expect(row).toContainText(`${l1.firstServiceDate} ~ ${l1.lastServiceDate}`);
+        await expect(row).toContainText(servicePeriodText(D(-3), D(-2)));
         await expect(row.getByTestId('order-status-badge')).toHaveText('已結案');
         await expect(row).toContainText(tpe(l1.terminalAt!).slice(0, 10));
         await expect(row).toContainText('$ 1,000');
@@ -181,6 +182,49 @@ test.describe('TS-009 §2.4 保母帳務總覽', () => {
       await expect(page.getByTestId('sitter-ledger-total-income')).toHaveCount(0);
       await expect(page.getByText('總收入')).toHaveCount(0);
     });
+  });
+});
+
+test.describe('TS-009 §2.6 收款列服務期間（SP1）', () => {
+  /** SP1 送單 d1 ~ d3；V1（d1）因變更 CANCELLED → E30 首末 = d2、d3 */
+  const SP1 = 'd5e6f7a8-0000-4000-8000-000000000081';
+  const SP = { d1: D(-2), d2: D(-1), d3: D(0) };
+
+  test('OC-84：收款列 SP1 服務期間 = d2 ~ d3、不含 d1、已結案、$ 1,500', async ({ page }) => {
+    await mockDemoSession(page, 'sitter');
+    const sp1: LedgerOrder = {
+      orderId: SP1,
+      status: 'COMPLETED',
+      ownerDisplayName: '飼主A',
+      firstServiceDate: SP.d2,
+      lastServiceDate: SP.d3,
+      terminalAt: addMinutesIso(MOCK_SERVER_TIME, -5),
+      netPaid: 1500
+    };
+    const e30 = await mockLedgerByMonth(page, () =>
+      buildLedger({
+        month: SERVER_MONTH,
+        serverMonth: SERVER_MONTH,
+        totalIncome: 1500,
+        orders: [sp1]
+      })
+    );
+    const period = servicePeriodText(SP.d2, SP.d3);
+    await step(
+      `OC-84 開 /sitter/ledger：sitter-ledger-item-{SP1} 含「${period}」、不含 ${SP.d1}、已結案、$ 1,500`,
+      page,
+      async () => {
+        await page.goto('/sitter/ledger');
+        await expect(page.getByTestId('sitter-ledger-select-month')).toHaveValue(SERVER_MONTH);
+        const row = item(page, SP1);
+        await expect(row).toContainText(period);
+        await expect(row).not.toContainText(SP.d1);
+        await expect(row.getByTestId('order-status-badge')).toHaveText('已結案');
+        await expect(row).toContainText('$ 1,500');
+        expect(e30.at(-1)?.query.month).toBe(SERVER_MONTH);
+        return { row: await row.innerText() };
+      }
+    );
   });
 });
 

@@ -84,3 +84,105 @@
 ## 待使用者回答
 
 無。
+
+# 審查：PRD-020（第 3 輪，2026-12-27）
+
+結論：可核准
+
+> 受審範圍：2026-12-27 修訂（未 commit）——§4.5 第 3 點、§4.6 第 3 點、BR-19、AC-3.6、§9 API / 畫面列、§9.2 新增 4 列、CQ-15~18、變更紀錄 2026-12-27 列；00-PRD-PLAN 第 88 行。其他 AC 不重審。
+> AC 數：8 / 8 / 6 = 22（子模組 3 由 5 增為 6，≤ 8）。阻擋 0、重要 0、建議 6；新增 CQ 0。
+> 對照：baseline §3.4 狀態圖（第 185–210 行）、可發起時機（第 215 行）、CQ-32（第 220 行）；`.e2e-runs/20261227-1753/acceptance.md`「另外發現」第 1 點；PRD-016 §4.6（第 96 行）、AC-1.5、AC-2.6、§9 testid（第 246 行）；PRD-023 AC-1.6；PRD-024 §4.5、T2、BR-6、AC-2.3、AC-2.4；PRD-009 BR-4；SD-ORDER E18 / E19 授權（第 366–367、1518–1519 行，已含 ADMIN）、§3.5 `AdminOrderAccessPolicy`（第 656 行，E18 / E19 已在 ADMIN 讀取範圍）、§9.1 `/orders/:orderId/modifications/:modificationId`、變更歷史、`/admin/orders/:orderId` 列（第 2235–2240 行）；SD-FRONTEND-SPEC 第 333 行；TS-016 MQ-18、TS-023 SA-11、TS-024 PF-04 / PF-08、TS-JOURNEY-04 J4-32 / J4-33。
+
+## 本輪檢查結果
+
+- **出處**：BR-19、§4.6 第 3 點對應 acceptance.md「另外發現」第 1 點（建議文案「平台調解結束」與 `endedReason=ADMIN_MEDIATED` 皆來自該條）＋使用者決定 2026-12-27；CQ-16、CQ-17 標已決並寫回 §4.6 第 3 點與 BR-19；CQ-15、CQ-18 屬實作層（testid、序列化），交 SD 合理，非自創需求。
+- **狀態機**：不新增狀態，`REJECTED` 維持（baseline §3.4）。衍生條件「`REJECTED` 且曾進入 `AWAITING_*`」與「經 O15 / O17 結束」等價：baseline 狀態圖中 `AWAITING_SUPPLEMENT` / `AWAITING_REFUND` → `REJECTED` 只有「ADMIN 調解」一條（第 204–205 行），`REQUESTED` / `QUOTED` → `REJECTED` 為 PRD-016 T4 / PRD-023 T4；且 `DISPUTED` 只能由 O13（無未結束變更）或 O14（變更已 `AWAITING_*`）進入，調解時未結束的變更必為 `AWAITING_*`。系統建立的 `AWAITING_REFUND`（第 190 行）被調解同樣落入條件，行為一致。
+- **AC-3.6 前提可造**：M0 = 飼主發起 `REQUESTED` → 保母拒絕（PRD-016 AC-2.6）→ `REJECTED`；之後依 PRD-016 AC-1.5（前一筆 `REJECTED` 且仍有 `PENDING` 行程 → 201）可再發起 M1 減少 V3 → 飼主同意 → `AWAITING_REFUND`（V3 同意時即 `CANCELLED`，baseline CQ-32）→ O14 → O15。正式站可用既有 API 串出，不需新增測試掛鉤。
+- **ADMIN 可見範圍**：調解後訂單 `COMPLETED` / `CANCELLED`，但曾有待辦（`RESOLVED`）→ 在 BR-4 唯讀範圍內；E18、E19 本來就允許 ADMIN 並走 `AdminOrderAccessPolicy`（SD-ORDER 第 656、1518–1519 行），CQ-16「E19 對 ADMIN token 回 `endedReason`」不需新增授權；E27 `modifications[]` 同 E18，含 M0 與 M1。ADMIN 頁變更歷史列沿用 `modification-history-item-{id}`（SD-ORDER 第 2240 行），現況為不可點的 `div`（`AdminOrderPage.tsx` 第 342–346 行），與「不新增 ADMIN 詳情頁」一致。
+- **跨卡**：PRD-024 T2 / BR-6 / AC-2.3 / AC-2.4 只斷言 `REJECTED` 與結束時間，不斷言畫面文字，無矛盾；PRD-009 BR-4 `REJECTED` 不推遲 `completion_basis_at`，衍生欄位不影響；PRD-016 AC-2.6、PRD-023 AC-1.6（一般 `REJECTED` 顯示「已拒絕」，TS-016 MQ-18、TS-023 SA-11 斷言 `modification-detail-status`=「已拒絕」）不受影響，AC-3.6 的 M0 對照組正好守住這兩條。
+- **SD-FRONTEND-SPEC 衝突**：第 333 行 `REJECTED` 已拒絕 → §9.2 已列回寫（衍生顯示、非新狀態碼），位置與行號正確。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §9.2 回寫表 | 變更歷史列（`modification-history-item-{id}`）與協商頁唯讀結果的擁有者是 PRD-016（§4.6 第 96 行「終態唯讀結果：狀態、結束時間、金額、原因」、§9 第 246 行 testid），本次改了它們的 `REJECTED` 呈現但 §9.2 沒列 PRD-016；PRD-024 §4.5 O15 / O17 列也未指向 BR-19。不矛盾，但讀 PRD-016 的人看不到例外 | §9.2 加一列：PRD-016 §4.6 / §9 補註「調解結束的 `REJECTED` 顯示依 PRD-020 BR-19」；PRD-024 §4.5 O15 / O17 列附帶引用 BR-19。TS-JOURNEY-04 第 49 行寫「文案變動時同步修訂本 TS」，可一併列為選擇性回寫（J4-32 / J4-33 可加斷 `endedReason`，非必要） |
+| 2 | 建議 | AC-3.6「不使用紅字拒絕樣式」 | 樣式本身不可觀察（沒有 testid / 屬性），斷言方式依賴 CQ-15 的 SD 決定；TS 撰寫時若 SD 尚未定，容易寫成截圖目測 | AC 改為「不使用 `REJECTED` 的拒絕樣式（斷言方式依 SD-ORDER §9.1，CQ-15）」，並在 CQ-15 註明 TS 前必須定案。現行前端 `StatusChip` 已帶 `status` 屬性，SD 可直接定為 `data-ended-reason` 或 `data-tone` |
+| 3 | 建議 | AC-3.6 末句 O17 | 「其被結束的變更同樣回 `endedReason=ADMIN_MEDIATED` 並顯示…」沒寫哪個端點、哪個畫面，TS 只能自行選 | 改為「E19（OWNER token）回 `endedReason=ADMIN_MEDIATED`；飼主 `modification-history-item-{M}` 顯示「平台調解結束」與說明」 |
+| 4 | 建議 | AC-3.6 Given | 「AC-2.1 的 O15 訂單，且…另有一筆 M0」等於改寫 AC-2.1 的前提；AC-2.1、AC-3.3、AC-3.5、AC-1.8 都引用「AC-2.1 的訂單」，TS 若共用同一 fixture，E18 / E27 變更筆數與 `order_logs` 計數會受影響 | 改為「與 AC-2.1 同條件的另一筆 O15 訂單，且在 M1 之前另有 M0…」 |
+| 5 | 建議 | §4.6 第 3 點第 3 小點；AC-3.6 | 只寫「ADMIN 只在訂單唯讀頁的變更歷史列看到」，沒寫 ADMIN 列是否可點。現況不可點，但沒有規格保護；若日後改用共用 `OrderSections`（`Link` 到協商頁），ADMIN 會被 `RequireRole` 彈回 `/admin/tasks` | §4.6 第 3 點補「ADMIN 的變更歷史列不連到協商頁」；AC-3.6 ADMIN 段補一句「`modification-history-item-{M1}` 不是連結（點擊不導頁）」 |
+| 6 | 建議 | 00-PRD-PLAN 第 88 行 | 歷程漏了 2026-12-26「Approved → In Review（AC-2.1 前提 O14、AC-2.2 金額、Email 狀態、size 50）→ 同日再核准」，直接從「2026-12-25 重新核准」跳到 2026-12-27 | 補「2026-12-26 依 TS-020 Q-2 / Q-3 / Q-9 修訂退回 In Review，同日重新核准」 |
+
+## 待使用者回答
+
+無（CQ-15、CQ-18 交 SD-ORDER，不需使用者決定）。
+
+---
+
+# 審查：PRD-020（第 4 輪，2026-12-28）
+
+結論：需修正
+
+> 受審範圍：2026-12-28 修訂（未 commit）：§4.6 第 3 點新增的「（未執行）」小點、BR-19 擴充、新增 AC-3.7、§9 畫面列、§9.2 新增 4 列（SD-ORDER CQ-58 / §9.1、SD-FRONTEND-SPEC §6.4、TS-020、PRD-016 / PRD-023 選擇性）、CQ-19~21（已決）、變更紀錄 2026-12-28 列、00-PRD-PLAN 第 88 行。其他 AC 不重審。
+> AC 數：8 / 8 / 7 = 23（子模組 3 由 6 增為 7，仍 ≤ 8）。阻擋 0、重要 1、建議 4；新增 CQ 0。
+> 對照：`.e2e-runs/20261228-0306/acceptance.md`「另外發現」第 4 點、AR-15 / AR-18 / AR-21；PRD-016 §4.3（第 74 行差額文案）、§4.6（第 96 行終態唯讀結果含金額）、§9 testid `modification-detail-diff`（第 243 行）；PRD-023 AC-1.3、AC-1.6；PRD-024 T1、BR-3；SD-ORDER E19 `netPaid` / `diff`「同意後為 `agreed_*`」（第 1703 行）、E23 寫 `agreed_net_paid` / `agreed_diff`（第 612 行）；`ModificationDetailPage.tsx` 第 425–430 行。
+
+## 本輪檢查結果
+
+- **出處**：「（未執行）」來自使用者 2026-12-28「差額加註『未執行』（建議）」。不加註「無差額」、不依匯出分流、只用在協商頁這三點，是 CQ-19~21 依建議定案。沒有自創需求。
+- **數字不變的依據**：E19 的 `netPaid` / `diff` 在同意後就是 `agreed_*`（SD-ORDER 第 1703 行），調解不改，所以 AC-3.7「`newTotalAmount`、`netPaid`、`diff`（−500）與調解前相同」成立。AC-3.6 依 AC-2.1 的步驟登記 `ADMIN_ADJUSTMENT` 500 後，訂單實際已收淨額變成 1000，但協商頁仍顯示 1500。這與 §4.6「數字保留供查核」一致，是刻意設計，不是矛盾。
+- **CQ-19 前提**：差額 0 時，飼主同意就直接 `SETTLED`（SD-ORDER 第 612 行），不會進 `AWAITING_*`。所以 `endedReason=ADMIN_MEDIATED` 的變更差額一定不為 0，「無差額不加註」實務上不會發生。
+- **AC-3.7 的 fixture 都造得出來**：
+  - M1 調解前：AC-3.6 的訂單進入 `DISPUTED` 後，M1 還是 `AWAITING_REFUND`。
+  - MS：PRD-024 T1 / BR-3（`AWAITING_SUPPLEMENT`、補款 `SUBMITTED` 超過 72h → O14），TS-020 AR-21 已在正式站造出（純新增、補款 500 `VOID`）。
+  - `SETTLED` 對照組：PRD-023 退款流程即可造。
+- **跨卡（同頁）**：見 `_prd-cross-check.md` 第 3 輪。M1 協商頁的「（未執行）」、`VOID` 退款卡、PRD-007 的退款提示三者不矛盾。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 重要 | AC-3.7 對照組 | 現有兩個對照組（調解前 `AWAITING_REFUND`、`SETTLED`）都不是 `REJECTED`。AC-3.6 的 M0 停在 `REQUESTED` 就被保母拒絕，沒有報價，E19 金額為空，協商頁沒有差額可比。所以如果實作寫成 `status === 'REJECTED'` 就加註（而不是看 `endedReason`），AC-3.7 會全部通過，但一般拒絕的報價會錯誤顯示「（未執行）」。BR-19「一般 `REJECTED` 的差額文字不變」目前沒有 AC 守住 | AC-3.7 對照組補一句：Given 保母發起、已報價、差額 −500 的變更，飼主拒絕（PRD-016 AC-1.3 → PRD-023 AC-1.6，`REJECTED`，沒有 `endedReason`），When 飼主開啟協商頁，Then `modification-detail-diff` 顯示「應退款 $ 500」，不含「（未執行）」。依據：PRD-016 §4.6 第 96 行，終態唯讀結果含金額。這個 fixture 請用另一張訂單，避免動到 AC-3.6 的 E18 筆數（AR-12 斷言恰 2 筆）。子模組 3 仍是 7 條 |
+| 2 | 建議 | AC-3.7 MS 句 | 只驗飼主，沒驗保母；M1 句則兩方都驗。§4.6 規則是兩方都要顯示 | 改成「飼主與保母分別開啟 MS 協商頁」（TS 可放在同一步） |
+| 3 | 建議 | AC-3.7「新總額『$ 1,000』、已收淨額『$ 1,500』」 | 只有差額有 testid（`modification-detail-diff`），新總額與已收淨額沒有 testid，也沒寫在不在同一張卡內，TS 只能比對整張卡的文字 | 寫明「金額卡內」；或在 §9.2 SD-ORDER 那列請 SD 補 `modification-detail-new-total` / `modification-detail-net-paid`（若已存在就引用） |
+| 4 | 建議 | AC-3.7 `SETTLED` 對照組 | 沒指定是哪張訂單。如果 TS 圖方便，在 AC-3.6 訂單上加一筆 `SETTLED` 變更，AR-12「E18 恰 2 筆 [M1, M0]」會壞 | 補「（另一張訂單，不加入 AC-3.6 訂單）」，比照第 3 輪 #4 的處理 |
+| 5 | 建議 | §9.2 TS-020 列 | AR-15 / AR-18 的 M1 協商頁同時會出現 `VOID` 退款卡，這是 PRD-007 AC-1.2「`VOID` 不顯示退款帳號提示」在真實後端唯一走得到的地方（見 PRD-007 第 2 輪 #3） | TS-020 列補：AR-15 / AR-18 斷言退款卡 `payment-block-{退款 id}` 內兩句退款帳號提示的數量都是 0（出處 PRD-007 AC-1.2） |
+
+## 待使用者回答
+
+無（CQ-19~21 已決）。
+
+---
+
+# 審查：PRD-020（第 5 輪，2026-12-28）
+
+結論：可核准
+
+> 受審範圍：依第 4 輪 #1–#5 的修正（未 commit）：AC-3.7、§9.2 SD-ORDER 列（第 256 行）與 TS-020 列（第 258 行）、變更紀錄 2026-12-28 第二列。其他 AC 不重審。
+> AC 數：8 / 8 / 7 = 23（不變）。阻擋 0、重要 0、建議 1；新增 CQ 0。
+> 對照：PRD-016 AC-1.3（保母發起即 `QUOTED`，差額 −500）、AC-2.6；PRD-023 AC-1.3、AC-1.6、AC-3.1；SD-ORDER 第 1703 行（E19 `netPaid` / `diff`：`QUOTED` 前為報價時值，同意後為 `agreed_*`）；`ModificationDetailPage.tsx` 第 282–293 行（`modification-detail-diff` 是整張「金額」卡，內含新總額、已收淨額、差額）；PRD-007 第 3 輪、§9.1。
+
+## 第 4 輪問題處理狀態
+
+| 第 4 輪 # | 嚴重度 | 狀態 | 依據 |
+|----------|--------|------|------|
+| 1 | 重要 | 已解決 | AC-3.7 對照組 (1)：保母報價（PRD-016 AC-1.3）→ 飼主拒絕（PRD-023 AC-1.6），差額「應退款 $ 500」不含「（未執行）」。這筆沒有同意，E19 `diff` 取報價時值 −500（SD-ORDER 第 1703 行），金額卡會出現（`newTotalAmount` 有值），fixture 造得出來；可以擋掉「`status === 'REJECTED'` 就加註」的錯誤實作 |
+| 2 | 建議 | 已解決 | MS 改為飼主與保母分別開啟 |
+| 3 | 建議 | 已解決 | 寫明「同一張金額卡（`modification-detail-diff`）內」。實作上這個 testid 就是整張卡（`SectionCard testId`），斷言範圍正確；§9.2 列出個別 testid 為選擇性 |
+| 4 | 建議 | 已解決 | 兩個對照組都註明用另一張訂單 |
+| 5 | 建議 | 已解決 | §9.2 TS-020 列補 `VOID` 退款卡兩句提示數量 0（PRD-007 AC-1.2） |
+
+## 本輪檢查結果
+
+- **新矛盾**：沒有。對照組 (1) 的前提「`REJECTED`、無 `endedReason`」與 §4.6 第 3 點最後一小點、BR-19「一般 `REJECTED` 差額文字不變」一致；PRD-016 AC-2.6、PRD-023 AC-1.6 本身只斷言狀態，不受影響。
+- **AC 大小**：AC-3.7 現有 5 個 Given（調解前、M1、MS、對照組 2 個），仍是 1 條 AC，子模組 3 仍 7 條。TS 依慣例逐 Given 拆步驟即可。
+
+## 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議修正 |
+|---|--------|------|------|---------|
+| 1 | 建議 | §9.2 TS-020 列（第 258 行） | 本卡寫「`payment-block-{退款 paymentId}` 內兩句退款帳號提示的數量皆為 0」（文字斷言），PRD-007 §9.1 TS-020 列寫「`payment-refund-account-hint` 數量為 0」（testid 斷言，該 testid 待 SD 新增）。兩者結果相同，但 TS-020 作者會看到兩種寫法 | 改為「`payment-refund-account-hint` 數量 0（SD-ORDER 新增後；新增前以容器內兩句文字數量 0 斷言）」，與 PRD-007 §9.1 一致 |
+
+## 待使用者回答
+
+無。

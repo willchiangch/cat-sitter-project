@@ -3,9 +3,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/ui/Button';
 import StatusChip from '../../components/ui/StatusChip';
-import { subStatusTone } from '../../components/ui/statusTone';
 import {
-  modificationStatusLabel,
+  isMediatedModification,
+  MODIFICATION_MEDIATED_NOTE,
+  modificationChipDataAttrs,
+  modificationDisplayLabel,
   modificationTypeLabel,
   partyLabel
 } from '../../components/ui/statusLabels';
@@ -15,7 +17,7 @@ import AdjustmentFields from '../../components/orders/AdjustmentFields';
 import ModificationPreviewAmounts from '../../components/orders/ModificationPreviewAmounts';
 import {
   adjustmentBody,
-  diffText,
+  modificationDetailDiffText,
   isDraftValid,
   removedVisitLabels,
   type AdjustmentDraft,
@@ -55,7 +57,7 @@ import type {
 import { formatMoney } from '../../utils/money';
 import { formatDateTime, isPast } from '../../utils/datetime';
 import { codePointLength, isValidRequiredText, isWithinLimit, stripText } from '../../utils/text';
-import { INFO_BANNER_STYLE } from '../../components/ui/statusTone';
+import { INFO_BANNER_STYLE, modificationTone } from '../../components/ui/statusTone';
 
 const ContentView: React.FC<{
   title: string;
@@ -239,12 +241,18 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
       <div className="btn-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0, color: 'var(--color-on-surface)' }}>訂單變更</h2>
         <StatusChip
-          label={modificationStatusLabel(mod.status)}
-          tone={subStatusTone(mod.status)}
+          label={modificationDisplayLabel(mod.status, mod.endedReason)}
+          tone={modificationTone(mod.status, mod.endedReason)}
           status={mod.status}
           testId="modification-detail-status"
+          dataAttrs={modificationChipDataAttrs(mod.status, mod.endedReason)}
         />
       </div>
+      {isMediatedModification(mod.status, mod.endedReason) && (
+        <p role="status" className="muted" data-testid="modification-detail-mediated-note">
+          {MODIFICATION_MEDIATED_NOTE}
+        </p>
+      )}
 
       <SectionCard>
         <KV label="類型">{modificationTypeLabel(mod.type)}</KV>
@@ -281,7 +289,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
           {mod.adjustmentReason && <KV label="調整原因">{mod.adjustmentReason}</KV>}
           <KV label="新總額">{formatMoney(mod.newTotalAmount)}</KV>
           {mod.netPaid !== undefined && <KV label="已收淨額">{formatMoney(mod.netPaid)}</KV>}
-          <KV label="差額">{diffText(mod.diff)}</KV>
+          <KV label="差額">{modificationDetailDiffText(mod.diff, mod.status, mod.endedReason)}</KV>
         </SectionCard>
       )}
 
@@ -418,6 +426,7 @@ const ModificationDetailPage: React.FC<{ orderId: string; modificationId: string
         <PaymentSection
           orderId={orderId}
           serverTime={detail.serverTime}
+          viewerRole={detail.role}
           title={mod.payment.direction === 'REFUND' ? '退款' : '補款'}
           filter={(p) => p.paymentId === mod.payment!.paymentId}
           refundDisputeHref={

@@ -4,13 +4,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import StatusChip from '../../components/ui/StatusChip';
-import { subStatusTone } from '../../components/ui/statusTone';
+import { modificationTone, subStatusTone } from '../../components/ui/statusTone';
 import {
   adminTaskResolutionLabel,
   adminTaskStatusLabel,
   adminTaskTypeLabel,
   cancelReasonLabel,
-  modificationStatusLabel,
+  isMediatedModification,
+  MODIFICATION_MEDIATED_NOTE,
+  modificationChipDataAttrs,
+  modificationDisplayLabel,
   modificationTypeLabel,
   partyLabel,
   visitStatusLabel
@@ -42,6 +45,7 @@ import { adminMediate } from '../../api/orderApi';
 import type { OrderDetail } from '../../api/orderApi';
 import { getApiError } from '../../api/apiError';
 import { formatDateTime } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 import { formatMoney } from '../../utils/money';
 import { isValidRequiredText } from '../../utils/text';
 
@@ -266,7 +270,12 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
   if (error || !detail)
     return (
       <PageContainer>
-        <QueryErrorBlock error={error} context="adminOrder" onRetry={() => refetch()} />
+        <QueryErrorBlock
+          error={error}
+          context="adminOrder"
+          onRetry={() => refetch()}
+          testId="admin-order-error"
+        />
       </PageContainer>
     );
 
@@ -304,8 +313,8 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       </div>
       <SectionCard>
         <KV label="訂單編號">{detail.orderId.slice(0, 8).toUpperCase()}</KV>
-        <KV label="服務期間">
-          {detail.firstServiceDate ?? '—'} ~ {detail.lastServiceDate ?? '—'}
+        <KV label="服務期間" testId="admin-order-service-period">
+          {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.cancellation && (
           <KV label="取消">{cancelReasonLabel(detail.cancellation.reasonCode)}</KV>
@@ -323,13 +332,14 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       <PaymentSection
         orderId={orderId}
         serverTime={detail.serverTime}
+        viewerRole="ADMIN"
         adminCanVoid={actions.includes('VOID_INITIAL_PAYMENT')}
       />
 
       {actions.includes('MEDIATE') && !mediated && (
         <MediationBlock detail={detail} action={mediation} onSettled={onMediationSettled} />
       )}
-      <ErrorText error={mediation.error} context="adminMediation" />
+      <ErrorText error={mediation.error} context="adminMediation" testId="admin-mediation-error" />
 
       {modifications.length > 0 && (
         <SectionCard title="變更紀錄">
@@ -348,11 +358,21 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
                   {modificationTypeLabel(m.type)}（{partyLabel(m.initiatedBy)}提出）
                 </span>
                 <StatusChip
-                  label={modificationStatusLabel(m.status)}
-                  tone={subStatusTone(m.status)}
+                  label={modificationDisplayLabel(m.status, m.endedReason)}
+                  tone={modificationTone(m.status, m.endedReason)}
                   status={m.status}
+                  testId={`modification-history-status-${m.modificationId}`}
+                  dataAttrs={modificationChipDataAttrs(m.status, m.endedReason)}
                 />
               </div>
+              {isMediatedModification(m.status, m.endedReason) && (
+                <span
+                  className="muted"
+                  data-testid={`modification-history-mediated-note-${m.modificationId}`}
+                >
+                  {MODIFICATION_MEDIATED_NOTE}
+                </span>
+              )}
               <span className="muted">{formatDateTime(m.createdAt)}</span>
               {m.reason && (
                 <span className="muted" style={{ overflowWrap: 'anywhere' }}>

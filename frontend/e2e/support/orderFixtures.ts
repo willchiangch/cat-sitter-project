@@ -1,4 +1,5 @@
 import type {
+  AccountSnapshot,
   BookingContext,
   BookingPlan,
   CreateOrderResponse,
@@ -211,8 +212,29 @@ export function buildEvaluation(overrides: Partial<Evaluation> = {}): Evaluation
 
 // ---------------- E10 / E12 ----------------
 
+/** mock 預設的收款帳號快照 X（與 journeys/helpers `DEFAULT_PAYOUT_ACCOUNT` 同值） */
+export const MOCK_ACCOUNT_SNAPSHOT: Readonly<Required<AccountSnapshot>> = Object.freeze({
+  bankCode: '812',
+  branch: '台北分行',
+  accountNumber: '12345678901',
+  accountName: '王小明'
+});
+
+/**
+ * 依 SD-ORDER §6.3 E10「快照可見規則」（M41）判斷當事人（付款方 / 收款方）視角是否回 `accountSnapshot`：
+ * 只有 CHARGE 且 `UNPAID` / `SUBMITTED`。ADMIN 不論狀態都回（CHARGE），不適用本函式。
+ */
+export const partySnapshotVisible = (p: Pick<PaymentView, 'direction' | 'status'>): boolean =>
+  p.direction === 'CHARGE' && (p.status === 'UNPAID' || p.status === 'SUBMITTED');
+
+/**
+ * E10 / E27 payment。`accountSnapshot` 預設依「當事人視角」快照可見規則（{@link partySnapshotVisible}）：
+ * CHARGE 且 `UNPAID` / `SUBMITTED` 帶 {@link MOCK_ACCOUNT_SNAPSHOT}，`VERIFIED` / `VOID` 或 REFUND 一律省略
+ * （§6.1 null 不輸出 → 欄位不存在）。ADMIN 頁的 mock（CHARGE 不論狀態皆四欄）請明確傳
+ * `accountSnapshot: MOCK_ACCOUNT_SNAPSHOT`（或 {@link asAdminPayment}）；overrides 明確給的 `accountSnapshot` 一律保留。
+ */
 export function buildPayment(overrides: Partial<PaymentView> = {}): PaymentView {
-  return {
+  const base: PaymentView = {
     paymentId: 'payment-1',
     direction: 'CHARGE',
     purpose: 'INITIAL',
@@ -220,16 +242,30 @@ export function buildPayment(overrides: Partial<PaymentView> = {}): PaymentView 
     amount: 600,
     status: 'UNPAID',
     dueAt: addMinutesIso(MOCK_SERVER_TIME, 24 * 60),
-    accountSnapshot: {
-      bankCode: '812',
-      branch: '台北分行',
-      accountNumber: '12345678901',
-      accountName: '王小明'
-    },
     createdAt: MOCK_SERVER_TIME,
     allowedActions: [],
     ...overrides
   };
+  if (!('accountSnapshot' in overrides) && partySnapshotVisible(base))
+    base.accountSnapshot = { ...MOCK_ACCOUNT_SNAPSHOT };
+  return base;
+}
+
+/** ADMIN 視角（E27 / ADMIN 呼叫 E10）：CHARGE 不論狀態皆帶快照；REFUND 不帶（SD-ORDER E10 快照可見規則 ADMIN 列） */
+export const asAdminPayment = (
+  p: PaymentView,
+  account: AccountSnapshot = MOCK_ACCOUNT_SNAPSHOT
+): PaymentView => (p.direction === 'CHARGE' ? { ...p, accountSnapshot: { ...account } } : p);
+
+/**
+ * 當事人視角（飼主 / 保母）：依快照可見規則移除 `accountSnapshot`（例：測試中途把 mock 狀態改成 VERIFIED / VOID 時用）。
+ * 回傳新物件，不改動輸入。
+ */
+export function asPartyPayment(p: PaymentView): PaymentView {
+  if (partySnapshotVisible(p)) return p;
+  const copy = { ...p };
+  delete copy.accountSnapshot;
+  return copy;
 }
 
 export function buildSubmission(overrides: Partial<SubmissionItem> = {}): SubmissionItem {

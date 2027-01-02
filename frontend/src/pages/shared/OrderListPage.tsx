@@ -5,6 +5,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import { paymentStatusLabel } from '../../components/ui/statusLabels';
 import { formatMoney } from '../../utils/money';
 import { formatDateTime, monthsBack } from '../../utils/datetime';
+import { formatServicePeriod } from '../../utils/servicePeriod';
 import { useOrderListQuery } from '../../hooks/useOrders';
 import type { OrderCardDto, OrderTab } from '../../api/orderApi';
 import { LoadingBlock, PageContainer, QueryErrorBlock } from '../../components/orders/common';
@@ -39,10 +40,7 @@ const OrderCard: React.FC<{ order: OrderCardDto; role: 'owner' | 'sitter'; histo
         <StatusBadge status={order.status} />
       </div>
       <span className="muted">
-        {order.firstServiceDate}
-        {order.lastServiceDate && order.lastServiceDate !== order.firstServiceDate
-          ? ` ~ ${order.lastServiceDate}`
-          : ''}
+        {formatServicePeriod(order.firstServiceDate, order.lastServiceDate)}
       </span>
       <div className="kv-row">
         <span>{history ? '已收淨額' : order.totalAmount !== undefined ? '總額' : '試算'}</span>

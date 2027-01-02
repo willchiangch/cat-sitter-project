@@ -1,10 +1,12 @@
 import type {
   ModificationAddItem,
   ModificationContent,
+  ModificationEndedReason,
   OrderDetail,
   QuoteModificationRequest
 } from '../../api/orderApi';
 import { formatMoney } from '../../utils/money';
+import { isMediatedModification, MODIFICATION_NOT_EXECUTED_SUFFIX } from '../ui/statusLabels';
 import { stripText } from '../../utils/text';
 
 export interface ModificationDraft {
@@ -58,6 +60,22 @@ export const diffText = (diff: number | undefined): string => {
   if (diff > 0) return `應補款 ${formatMoney(diff)}`;
   if (diff < 0) return `應退款 ${formatMoney(-diff)}`;
   return '無差額';
+};
+
+/**
+ * 協商頁「金額」卡差額文字（PRD-020 AC-3.7、SD-ORDER §9.2「協商頁差額加註」）：
+ * 調解結束（`isMediatedModification`）且 `diff` 已定義且 ≠ 0 時接「（未執行）」；其餘同 `diffText`。
+ * 只給協商頁用；試算（`ModificationPreviewAmounts`）仍用 `diffText`（PRD-020 CQ-21）。
+ */
+export const modificationDetailDiffText = (
+  diff: number | undefined,
+  status: string | null | undefined,
+  endedReason?: ModificationEndedReason | null
+): string => {
+  const text = diffText(diff);
+  return diff !== undefined && diff !== 0 && isMediatedModification(status, endedReason)
+    ? `${text}${MODIFICATION_NOT_EXECUTED_SUFFIX}`
+    : text;
 };
 
 export const isDraftValid = (draft: ModificationDraft) =>

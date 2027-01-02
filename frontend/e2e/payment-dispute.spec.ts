@@ -18,6 +18,7 @@ import {
   buildModificationDetail,
   buildOrderDetail,
   buildOrderVisitItem,
+  asAdminPayment,
   buildPayment,
   buildSubmission,
   buildVisitList,
@@ -54,13 +55,15 @@ const VISITS = [1, 2, 3].map((i) =>
   buildOrderVisitItem({ visitId: `visit-${i}`, serviceDate: D(i) })
 );
 
+/** INITIAL VERIFIED（當事人視角）：回應不含 accountSnapshot（SD-ORDER §6.3 E10 快照可見規則，M41） */
 const initial = buildPayment({
   paymentId: INIT_ID,
   amount: 1500,
   status: 'VERIFIED',
-  verifiedAt: MOCK_SERVER_TIME,
-  accountSnapshot: ACCOUNT
+  verifiedAt: MOCK_SERVER_TIME
 });
+/** 同一筆的 ADMIN 視角：CHARGE 不論狀態皆回快照 */
+const adminInitial = asAdminPayment(initial, ACCOUNT);
 
 const refund = (overrides: Partial<PaymentView> = {}): PaymentView => {
   const p = buildPayment({
@@ -94,7 +97,7 @@ const detailOf = (role: 'OWNER' | 'SITTER' | 'ADMIN', overrides: Partial<OrderDe
       totalAmount: 1500
     },
     visits: VISITS,
-    payments: [initial],
+    payments: [role === 'ADMIN' ? adminInitial : initial],
     allowedActions: [],
     ...overrides
   });
@@ -542,7 +545,7 @@ test.describe('TS-024 §2.2 爭議凍結、調解結果與協商期間限制畫�
     await mockOrderApis(page, {
       detail: detailOf('ADMIN', {
         status: 'COMPLETED',
-        payments: [initial, voided, adj],
+        payments: [adminInitial, voided, adj],
         adminTasks: [
           {
             taskId: 'task-24',
@@ -555,7 +558,7 @@ test.describe('TS-024 §2.2 爭議凍結、調解結果與協商期間限制畫�
         allowedActions: []
       }),
       modification: refundMod({ allowedActions: [] }),
-      payments: [initial, voided, adj],
+      payments: [adminInitial, voided, adj],
       submissions: { [REFUND_ID]: [buildSubmission({ submissionId: 'sub-r', voided: true })] }
     });
     await step(
@@ -600,7 +603,7 @@ test.describe('TS-024 §2.2 爭議凍結、調解結果與協商期間限制畫�
         allowedActions: []
       }),
       modification: refundMod({ allowedActions: [] }),
-      payments: [initial],
+      payments: [adminInitial],
       submissions: {}
     });
     await step(

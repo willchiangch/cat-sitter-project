@@ -9,7 +9,7 @@
 - **Database**: PostgreSQL 16（本地開發用 Docker；正式環境為 Supabase Postgres, ap-southeast-2）
 - **Migration**: Flyway 11.x
 - **ORM**: Hibernate 7.x (Jakarta Persistence 3.2)
-- **Auth**: Spring Security 7 + JJWT 0.12.6 (Stateless JWT)
+- **Auth**: Spring Security 7 + Nimbus JOSE+JWT 10.11.1 (Stateless JWT, HS256 only)
 - **Monitoring**: Spring Boot Actuator (健康檢查曝露限制 /actuator/health)
 - **OpenAPI**: Springdoc OpenAPI / Swagger UI (`/swagger-ui.html`、`/v3/api-docs` 僅非 prod profile 匿名開放，正式環境需驗證)
 
@@ -49,16 +49,16 @@
 | **SD-004 事前問卷設定** | ✅ | 前後端 ✅ | ✅ TS-004 | 保母自訂單選/多選/文字題目（上限 20 題），飼主預約時動態渲染填答，答案以 questionText 快照寫入訂單，題目異動不影響歷史訂單 |
 | **SD-005 預約申請** | ✅ | 前後端 ✅ | 🟡 TS-005 (4/5) | 多項目複合式排程矩陣（系統不做容量控管，同一張單接單 / 報價以訂單列鎖防重複轉出）、Zero-Trust 價格校驗、動態問卷必填驗證 |
 | **SD-006 報價快照** | ✅ | Backend ✅ | ✅ TS-006 | 支援 SaaS Gating 與零信任校驗 |
-| **SD-007 線下付款憑證** | ✅ | 前後端 ✅ | ✅ TS-007 | 支援 AES-256-GCM 銀行帳戶加密儲存、BOLA 橫向越權防護、限額與檔案格式校驗、退回重填與非同步事件通知，E2E 綠燈通過 |
+| **SD-007 線下付款憑證** | ✅ | 前後端 ✅ | ✅ TS-007 | 支援 AES-256-GCM 銀行帳戶加密儲存、BOLA 橫向越權防護、限額與檔案格式校驗、退回重填與非同步事件通知，E2E 綠燈通過；2027-01-01 SD-ORDER M41 收緊收款帳號快照（付款方 / 收款方只在 `UNPAID` / `SUBMITTED` 可讀，ADMIN 不限狀態）已實作並部署（run 53138413566），TS-007 / TS-020 正式站驗收 ACCEPT（2027-01-02） |
 | **SD-008 服務執行與 Check-in** | ✅ | 前後端 ✅ | ✅ TS-008 | 支援選填 `Idempotency-Key`、異步事件防幽靈通知、訂單 `CONFIRMED -> IN_PROGRESS` 狀態機流轉、大按鈕單手防呆控制、E2E 綠燈通過 |
-| **SD-009 訂單結案** | ✅ | 前後端 ✅ | ✅ TS-009 | 支援 72hr 殭屍清理與 48hr 自動結案，前端結案與爭議提報已與後端對接、管理員爭議調解二次密碼驗證 (403)、保母帳務總覽（月份篩選+總營收） |
+| **SD-009 訂單結案** | ✅ | 前後端 ✅ | ✅ TS-009 | 支援 72hr 殭屍清理與 48hr 自動結案，前端結案與爭議提報已與後端對接、管理員爭議調解二次密碼驗證 (403)、保母帳務總覽（月份篩選+總營收）；2027-01-01 SD-ORDER M41 服務期間統一取有效行程首末日（無有效行程退回原預約日期，`ServicePeriodResolver`），三頁加服務期間 testid，已實作並部署（run 53138413566），TS-009 / TS-007 / TS-020 正式站驗收 ACCEPT（2027-01-02） |
 | **SD-010 信任圈與轉介** | ✅ | 前後端 ✅ | ✅ TS-010 | 保母間雙向同意制信任圈、婉拒訂單時轉介信任圈成員（黑名單前置過濾）、跨角色通知；2026-12-25 SD-TRUST P10-0 暫時收緊：轉介必帶 `orderId`、推薦語 ≤ 200 字、同訂單只轉介一次、候選需有已婉拒訂單（舊 SD-010 已 Superseded，細部設計歸 SD-TRUST 下一輪） |
 | **SD-016 訂單變更** | ✅ | 前後端 ✅ | ✅ TS-016 | 支援加減價差額試算（系統不做容量控管），前端雙向變更與線下退款確認已與後端對接、保母報價/拒絕機制、`ModificationRequest` 狀態機、Zero-Trust 確認金額校驗 |
 | **SD-021 照護記事與媒體庫** | ✅ | 前後端 ✅ | ✅ TS-021 | 支援 Recreate-on-Save、Append-Only 模板套用、409 冪等防重送、GCS 失敗補償機制與 IDOR 雙重角色放行，前端照護管理與照片牆已與後端對接 |
 | **SD-022 行程照護日誌** | ✅ | 前後端 ✅ | ✅ TS-022 | PRD-022 已 Approved，Pure Lazy 逾期判定、SaaS 四級媒體配額、合約保護快照。已完成前後端聯調，防呆、版本衝突樂觀鎖及檔案檢核實裝。 |
 | **SD-017 保母實名認證 (KYC)** | ✅ | 前後端 ✅ | ✅ TS-017 | KYC 狀態機 (UNVERIFIED→PENDING_REVIEW→VERIFIED/REJECTED/SUSPENDED)、GCS Signed URL 10min TTL、Partial Unique Index 防並發重送、BookingService 雙重卡控 (isOpen + VERIFIED)、@Version 樂觀鎖、AFTER_COMMIT 非同步事件通知；前端：保母 5 狀態分支上傳表單 + Admin 待審清單/審查詳情/停權工具；未實名保母公開頁與預約比照停權一律模糊化/攔截 |
 | **SD-019 我的最愛保母** | ✅ | 前後端 ✅ | ✅ TS-019 | 飼主收藏保母（上限 50 位）、公開預約頁愛心 toggle、保母休息中/隱藏中狀態連動顯示、單向隱私（不通知保母） |
-| **SD-020 內部信用指標管理** | Superseded | 前後端 ✅ | ⚠️ TS-020 待依新 PRD-020 重寫 | 舊版：管理後台增減保母信用點數（Idempotency-Key + 稽核日誌）。2026-12-24 起 PRD-020 改為 ADMIN 後台（待辦、訂單唯讀、作廢、調解）歸 SD-ORDER，2026-12-25 M35 實作（`/admin/*` 共用導覽、待辦已處理分頁、調解確認框與調解結果）；信用指標改由 SD-TRUST P29（PRD-029） |
+| **SD-020 內部信用指標管理** | Superseded | 前後端 ✅ | ✅ TS-020 已依新 PRD-020 重寫（Approved，81 步），E2E 已於正式站驗收通過（2026-12-27，run 52074955438）；2026-12-27 M39（PRD-020 AC-3.6 調解結束變更「平台調解結束」）已實作，TS-020 補 AR-09 ~ AR-21（共 94 步），2026-12-28 正式站驗收通過（run 52135533181）；2026-12-29 M40（PRD-020 AC-3.7 調解結束差額加註「（未執行）」、PRD-007 AC-1.2 退款帳號提示依角色）已實作並部署（run 52561173640），TS-007 / TS-020 / TS-023 / TS-JOURNEY-04 回寫步驟 2027-01-01 正式站驗收 ACCEPT_WITH_GAPS（TS-023 SA-06 API 欄未覆蓋） | 舊版：管理後台增減保母信用點數（Idempotency-Key + 稽核日誌）。2026-12-24 起 PRD-020 改為 ADMIN 後台（待辦、訂單唯讀、作廢、調解）歸 SD-ORDER，2026-12-25 M35 實作（`/admin/*` 共用導覽、待辦已處理分頁、調解確認框與調解結果）；信用指標改由 SD-TRUST P29（PRD-029） |
 | **SD-014 訊息中心與通知偏好** | ✅ | 前後端 ✅ | ✅ TS-014 | 支援未讀 Badge、下拉選單、分頁通知中心、iOS風格通知偏好（ACCOUNT_AUTH卡控）及保母端置頂 KYC Banner，E2E 綠燈通過；**已由 SD-NOTIFY 取代**（SD-014 已 Superseded 2026-12-12） |
 | **SD-NOTIFY 通知中心、Email 投遞與通知偏好** | Approved 2026-12-12 | 前後端 ✅，已部署（2026-12-17，main `308194d`）；contract `V20261212_20` 已於第二次發布上線（2026-12-19） | ✅ TS-014（正式站 E2E 455 passed，驗收 ACCEPT_WITH_GAPS） | outbox Email 投遞重寫（搶單 / 退避 / 節流）、`notification_templates` 範本表、依對象兩層彙整通知中心、底部導覽未讀徽章、BR-25 角色前綴路由守衛、偏好只留 Email；expand `V20261212_10` 隨第一次發布，contract `V20261212_20` 於 2026-12-19 第二次發布上線；2026-12-25 `V20261224_10`（`ORDER_MEDIATED` 帶結果、`TRUST_CIRCLE_INVITED` 改正式）與 `REFERRAL` 偏好開放（與 SD-ORDER M35 同批） |
 | **SD-018 保母公開檔案管理** | ✅ | 前後端 ✅ | ✅ TS-018 | 5 級 Gating 隱私卡控、Optional JWT 匿名讀取、GCS 事務外上傳 Cache-Busting、@Version 樂觀鎖、敏感詞過濾 TOCTOU 防禦，E2E 綠燈通過 |

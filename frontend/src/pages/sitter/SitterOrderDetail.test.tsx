@@ -164,3 +164,44 @@ describe('SitterOrderDetail 調解結果（SD-ORDER §9.2、PRD-020 AC-3.3 / 3.4
     expect(q('sitter-order-detail-mediation-result')).toBeNull();
   });
 });
+
+describe('SitterOrderDetail 服務期間（PRD-009 BR-27、CQ-18、SD-ORDER M41）', () => {
+  const period = () => q('sitter-order-detail-service-period');
+
+  it('不同日 →「first ~ last」，值元素不含標籤、每頁唯一', () => {
+    state.detail = {
+      ...detail,
+      status: 'COMPLETED',
+      firstServiceDate: '2026-11-21',
+      lastServiceDate: '2026-11-23'
+    };
+    render();
+    expect(
+      container.querySelectorAll('[data-testid="sitter-order-detail-service-period"]')
+    ).toHaveLength(1);
+    expect(period()?.textContent).toBe('2026-11-21 ~ 2026-11-23');
+  });
+
+  it('同日 → 單一日期', () => {
+    state.detail = {
+      ...detail,
+      status: 'COMPLETED',
+      firstServiceDate: '2026-11-21',
+      lastServiceDate: '2026-11-21'
+    };
+    render();
+    expect(period()?.textContent).toBe('2026-11-21');
+  });
+
+  it('CANCELLED 仍渲染', () => {
+    state.detail = {
+      ...detail,
+      status: 'CANCELLED',
+      cancellation: { cancelledBy: 'OWNER', reasonCode: 'OWNER_WITHDRAWN' },
+      firstServiceDate: '2026-11-21',
+      lastServiceDate: '2026-11-23'
+    };
+    render();
+    expect(period()?.textContent).toBe('2026-11-21 ~ 2026-11-23');
+  });
+});
