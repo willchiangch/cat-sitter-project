@@ -72,13 +72,16 @@
 
 ## 🌐 正式環境部署 (Production Deployment)
 
-前後端分離部署，`main` 分支 push 後由 GitHub Actions (`.github/workflows/deploy.yml`) 自動執行：
+前後端分離部署，由 GitHub Actions (`.github/workflows/deploy.yml`) 執行；2026-11-21 起改為手動觸發（`gh workflow run deploy.yml --ref main`），push main 不再自動部署：
 
 1. **後端測試閘門**：`mvn test` 全部通過才會繼續 build（擋在 Docker build 之前）。
 2. **後端**：Docker image 建置後推送至 GCP Artifact Registry，部署至 **Cloud Run**（`asia-east1`，純 API，`--allow-unauthenticated`，機敏設定透過 GCP Secret Manager `--set-secrets` 注入）。
 3. **前端**：靜態資源建置後部署至 **Firebase Hosting**（`wd-pet-sitter.web.app`），`/api/**` 透過 `run` rewrite 同源代理至 Cloud Run，避免 CORS。
 4. **資料庫**：正式環境使用 **Supabase Postgres**（`ap-southeast-2`），透過 Transaction Pooler（應用查詢）與 Session Pooler（Flyway migration）連線。
 5. **E2E 驗證**：對正式部署網址執行 Playwright 全量 E2E，跑完後（`if: always()`）呼叫內部端點軟刪除種子帳號測試訂單，避免持久化資料庫累積測試髒資料。
+
+### PR 檢查 (CI)
+PR 與 push main 由 `.github/workflows/ci.yml` 執行建置與測試閘門（後端 `mvn test`；前端 lint、build、Vitest、E2E 型別 / 證據檢查、mock E2E；Actions SHA 釘選檢查），依賴漏洞掃描另由 `.github/workflows/security-scan.yml`。不部署、不需 secret。
 
 ### 排程任務 (Cloud Scheduler)
 `min-instances: 0` 的 Cloud Run 無法使用 Spring `@Scheduled`，內部 Cron 端點（`/api/internal/cron/**`，`X-Internal-Secret` 保護）改由 **GCP Cloud Scheduler**（`asia-east1`）主動觸發：
