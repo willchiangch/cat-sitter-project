@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.3</version>
+        <version>4.2.1</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.petsitter</groupId>
@@ -142,7 +142,7 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <!-- 3.2.0 以 Boot 4.1.2 建置；3.2.1 已改以 Boot 4.2.0 建置，不用 -->
-            <version>3.2.0</version>
+            <version>3.3.1</version>
         </dependency>
     </dependencies>
 
