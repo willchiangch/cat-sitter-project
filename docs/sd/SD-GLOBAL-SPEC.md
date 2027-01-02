@@ -243,7 +243,12 @@ SD-SUPPLY 保母清單 50 位上限不加鎖（同一使用者自我併發不處
 - **Frontend (Next.js)**：強制 `ESLint` + `Prettier`。
 
 ### 5.3 CI/CD 部署管線 (GitHub Actions)
-- **CI**: 發起 PR 時執行 Lint 檢查與 Build Test，失敗則阻擋合併。
+- **CI**: `.github/workflows/ci.yml`（2027-01-02 起），PR 與 push main 觸發，不需雲端憑證與 secret：
+  - `backend-test`：`mvn -B test`（Testcontainers）。
+  - `frontend-test`：`npm run lint`、`npm run build`、`npm run test:unit`、E2E 型別檢查、`npm run e2e:lint`、mock E2E（`e2e/*.spec.ts`，不含 `e2e/journeys/`；journeys 打正式站，只在 CD 跑）；失敗才上傳報告，不含 `trace.zip`。
+  - `actions-pinned`：workflow 的 `uses:` 不是 40 碼 commit SHA 即失敗（NFR-003 SEC-SCA-4 [2]）。
+  - 依賴漏洞掃描另由 `security-scan.yml`（NFR-003 SEC-SCA-1）。
+  - 「失敗則阻擋合併」需在 GitHub 對 `main` 設 branch protection 的 required status checks（repo 設定，非程式碼）；未設定前僅為提示。
 - **CD**: 2026-11-21 起改為手動觸發（`gh workflow run deploy.yml --ref main`），push main 不再自動部署；流程仍為「測試 -> Docker Build -> Artifact Registry -> Cloud Run Deploy -> Firebase -> E2E」。
 
 ## 6. 單人開發效率與自動化規範 (Solo Developer Efficiency)
@@ -282,3 +287,4 @@ SD-SUPPLY 保母清單 50 位上限不加鎖（同一使用者自我併發不處
 | 2026-12-24 | 審查回寫：§2.3 新增 advisory lock 命名空間登記表（`AdvisoryLockKeys` 改由本文件擁有登記，跨 SD Z5）；§3.4 轉介違規註記改為已由 SD-TRUST P10-0 暫時收緊（SD-TRUST CQ-14） | 使用者決定 2026-12-24；`_sd-cross-check.md` Z5、Z7 |
 | 2026-12-24 | §3.4「已套用的端點」刪除 `referral-candidates?ownerId=` 與 `CreateReferralRequest.ownerId` 兩項例外，改註明為待 SD-TRUST 改寫的違規。屬依已核准 PRD-010 BR-10 / BR-20 收緊規則（本文件無狀態欄）。使用者 2026-12-24 接受此規則變更 | PRD-019 / 010 / 020 / 029 核准（2026-12-24）回寫（`docs/reviews/_prd-cross-check.md` 第 2 輪 §4.2） |
 | 2026-12-25 | §3.4 轉介違規註記改為「已收緊，P10-4 改為 `orderId` 後刪除」（SD-TRUST §2.6.1 P10-0 後端實作完成） | SD-TRUST §2.6.1 P10-0 /dev |
+| 2027-01-02 | §5.3 CI 落地：新增 `ci.yml`（後端測試、前端 lint / build / Vitest / E2E 型別與證據檢查 / mock E2E、Actions SHA 釘選檢查）；寫明阻擋合併需 branch protection | 使用者 2027-01-02 同意補 CI（PR 原本只有 `security-scan.yml`，無建置與測試） |

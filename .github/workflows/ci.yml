@@ -1,0 +1,97 @@
+name: CI
+
+# 2027-01-02：PR 與 push main 的建置 / 測試閘門（SD-GLOBAL-SPEC §5.3 CI）。不部署、不需雲端憑證與 secret。
+# 後端：mvn test（Testcontainers，GitHub hosted runner 內建 Docker）。
+# 前端：lint、build（tsc -b + vite build）、Vitest、E2E 型別檢查與證據規範檢查、mock E2E（不含 journeys/，journeys 打正式站，只在 deploy.yml 跑）。
+# 另含 NFR-003 SEC-SCA-4 [2]：workflow 的 uses: 一律以 40 碼 commit SHA 釘選。
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+          cache-dependency-path: backend/pom.xml
+      - name: mvn test
+        working-directory: backend
+        run: mvn -B test
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+      - name: Unit tests (Vitest)
+        working-directory: frontend
+        run: npm run test:unit
+      - name: E2E type check
+        working-directory: frontend
+        run: >-
+          npx tsc --ignoreConfig --noEmit --strict --skipLibCheck --target es2022 --module esnext
+          --moduleResolution bundler --jsx react-jsx --types node e2e/**/*.ts e2e/*.ts
+      - name: E2E evidence / redact lint
+        working-directory: frontend
+        run: npm run e2e:lint
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      # 只跑 e2e/ 根目錄的 mock spec（page.route 攔 API，起 vite dev server）；pwa-smoke 在無 BASE_URL 時由 config 排除
+      - name: Mock E2E
+        working-directory: frontend
+        run: npx playwright test --workers=4 e2e/*.spec.ts
+      # 只在失敗時上傳；不含 trace.zip（與 deploy.yml 一致）
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-playwright-report
+          retention-days: 3
+          path: |
+            frontend/report/
+            frontend/test-results/
+            !frontend/test-results/**/trace.zip
+
+  actions-pinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: uses 必須釘 40 碼 SHA（NFR-003 SEC-SCA-4 [2]）
+        run: |
+          bad=$(grep -rnE '^\s*(-\s*)?uses:' .github/workflows | grep -vE 'uses:\s*[^@[:space:]]+@[0-9a-f]{40}(\s|$)' | grep -vE 'uses:\s*\./' || true)
+          if [ -n "$bad" ]; then
+            echo "未以 commit SHA 釘選的 action："
+            echo "$bad"
+            exit 1
+          fi
