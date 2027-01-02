@@ -284,7 +284,7 @@ const OwnerOrderDetail: React.FC<{ orderId: string }> = ({ orderId }) => {
       </div>
       <SectionCard>
         <KV label="保母">{detail.counterpart?.displayName ?? '—'}</KV>
-        <KV label="服務期間">
+        <KV label="服務期間" testId="owner-order-detail-service-period">
           {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.status === 'PENDING' && detail.reviewExpiresAt && (

@@ -343,3 +343,63 @@ SD-ORDER 維持 In Review；修正 R6-1、R6-2 後可送使用者核准。
 ### 狀態
 
 SD-ORDER 維持 In Review；第 6 輪重要項已解決，可送使用者核准（R7-1、R7-2 建議核准前一併修）。
+
+---
+
+## 第 8 輪（2027-01-01，M41 服務期間口徑、當事人收款帳號快照限 `UNPAID` / `SUBMITTED`、`verifiedAt` 補註）
+
+> 範圍：`git diff HEAD -- docs/sd`（分支 `feature/sd-order-m41-service-period-snapshot-visibility`，未 commit）：SD-ORDER 表頭、§1.3 PRD-007 AC-1.1 / 2.3 / 2.6 / 2.7、§1.9 標題與 PRD-009 AC-1.7 / 1.8 / 3.1 / 3.6 / 3.7、§2.4.2 `effectiveServiceDateRanges` 與 `ServicePeriodResolver`、§4.5 `verifiedAt` 補註、§5.1.2 `first_service_date` 用途、§6.3「服務期間口徑」、E2 / E3 / E10 / E27 / E30、§8.4.2 M41、§9.1 三路由、§9.2「收款帳號快照」、§9.3 三個 testid、§10.3、§11.4、§13；SD-FULFILL §1.4 五列、§2.3.1、變更紀錄；SD-FRONTEND-SPEC §6.4.2、變更紀錄；SD-ERD §2.2 兩處註解、變更紀錄；00-SD-PLAN 第 9、10 行。
+> 上游（Approved 2027-01-01）：PRD-009 BR-27 / AC-1.7 / 1.8 / 3.1 / 3.6 / 3.7 / CQ-18 / CQ-19 / §9.1；PRD-007 BR-2 / §4.1 / §4.3 / AC-1.1 / 2.3 / 2.6 / 2.7 / CQ-19 / CQ-20 / §9.1；DOMAIN-BASELINE §1.2、CQ-86。
+> 使用者已決，不列為問題：服務期間無有效行程退回原預約首末日；當事人快照只在 `UNPAID` / `SUBMITTED`；ADMIN 不論狀態可讀（2026-11-22）；E29 `verifiedAt` 早於 `createdAt` 維持現況；三個服務期間 testid；列表 / 歷史卡 / 收款列沿用容器。
+> 唯讀查證（後端）：`OrderItem.java`（全部欄位 `updatable = false`，含 `service_dates`；類別註解「建立後不改」）；`order_items` 寫入只有 `BookingOrchestrator.java:253`（`source=BOOKING`）與 `ModificationApplier.java:78`（`MODIFICATION`），`main` 內唯一刪除為 `E2eJourneyDataCleanupService.java:94`（整張訂單一起刪），無其他 `delete` / 原生 UPDATE；`BookingOrchestrator.java:235`（`first` = 全部群組日期最小值）、`:243`；`setFirstServiceDate` 全 repo 無呼叫；`createVisits` 只在 O1（`BookingOrchestrator.java:285`）與變更結清（`ModificationApplier.java:95`），故 `PENDING` 訂單也有行程。`OrderDetailService.java:119–165`（`build`：`items`、`visits`、`effective` 已讀出；`:141`、`:159` 與 M41 引用相符）、`:452–490`（`cards`：`:463` `findByOrderIdIn` 只給 `lastServiceDate` 用、`:474–476`、`:483–488`）；`SitterLedgerService.java:40–71`（`:53`、`:64–65`）；`AdminOrderService.java:128–143`（E27 `build(order, ADMIN, now, true)`，再以 `base.firstServiceDate()` 重組，隨 E2 修正）；`VisitQueryServiceImpl.java:38–47`（一次查詢）；`effectiveServiceDateRanges` 呼叫端只有 `OrderDetailService:465`、`SitterLedgerService:53`。快照：`accountSnapshot` / `PayoutSnapshotCipher.decrypt` 全 `main` 只在 `PaymentViews.java:52–55`；`PaymentViews.list` 呼叫端只有 `PaymentQueryService.java:49`（E10，`readerRole`：ADMIN 先 `requireReadable`，否則 `OrderAccess.partyRole`，皆取自 token）與 `OrderDetailService.java:136`（E2 `adminView=false` 後 `withoutSnapshot`；E27 `true` + `ADMIN`）；`QuoteService` / `ModificationService` 只 `encrypt`；E6 / E14 / E15 / E19 / E23 回應與冪等回放 body 皆不含 `PaymentView`；`order_logs` payload、通知範本（`V20261212_10`）無快照欄位（`PAYOUT_ACCOUNT_*` 為保母本人通知，屬 SD-SUPPLY）；`SitterProfileController` 只回保母本人帳號。E29：`AdminOrderService.java:254–328`（交易 B 的 `now` 寫入 `cancelPendingVisits`、`ended_at`、`voidPayment`、`verifiedAt`），`Payment extends VersionedEntity`、`JpaAuditingConfig` 以 `Clock` 提供 `@CreatedDate`。
+> 唯讀查證（前端 / 測試）：`KV`（`components/orders/common.tsx:197–206`，`testId` 落在值 `span`）；`OwnerOrderDetail.tsx:287`、`SitterOrderDetail.tsx:418`、`AdminOrderPage.tsx:316`、`OrderListPage.tsx:43`、`SitterLedger.tsx:108` 皆經 `formatServicePeriod`，`firstServiceDate` 無任何業務邏輯使用；`PaymentSection.tsx:340`；`PaymentSection.test.tsx:59–72`；`payment-dispute.spec.ts:57–63`；`OrderHistoryIntegrationTest.java:110–134`（`lastServiceDateBatched`，`c` 為 `fx.order` 無群組）；`DisputeAndAdminIntegrationTest.java:470–486`（E30 服務期間）；`PaymentIntegrationTest.java:58–117`（`@Nested @DisplayName("PaymentQueryIntegrationTest")`，SD §10.3 類別名即 `@Nested` 名稱，`PaymentReviewIntegrationTest` / `AdminOrderQueryIntegrationTest` / `SitterLedgerIntegrationTest` / `OrderDetailCompletionHintIntegrationTest` 同樣存在）；既有 E2E 真實後端斷言 `admin-dashboard.spec.ts:3617–3621`（AR-23 E27 首末 = V1，M41 後不變）；`openapi.json` 的 `OrderDetailResponse` / `OrderCard` / `LedgerOrder` 兩欄無 `required`、`PaymentView.accountSnapshot` 為 `$ref`，不需改結構。
+
+### 結論
+
+**可送使用者核准（無阻擋）**：0 項阻擋、0 項重要、8 項建議（測試設計與文字精確度）。AC：本 SD 179 / 179 不變（PRD-007 24 / 24，M41 改 AC-1.1 / 2.3 / 2.6 / 2.7 四列）；PRD-009 §1.9 後端對應 24 / 24（改 AC-1.7 / 1.8 / 3.1 / 3.6 / 3.7 五列）；PRD-009 §9.1 SD 類 8 列、PRD-007 §9.1（2027-01-01）SD-ORDER / 後端 / 前端 mock 5 列全部有落點。
+
+### 重點查證
+
+| 項目 | 結果 |
+|------|------|
+| BOOKING `service_dates` 不可變、無刪除路徑（§5.1.2 宣稱） | 成立。`OrderItem` 全欄 `updatable = false`、無 setter；寫入只有 O1（BOOKING）與變更結清（MODIFICATION，新建列）；變更減少只取消 `visits`；唯一刪除是 E2E 清理整張訂單。BOOKING 最早日 = `first_service_date`（`BookingOrchestrator:235`）成立 |
+| 反例（新增 12-13 後 O10 仍 12-10 ~ 12-12） | 口徑正確：fallback 只取 `source='BOOKING'`，§6.3 明文禁止「含 `CANCELLED` 全部行程 MIN / MAX」與納入 MODIFICATION；§10.3 (c) 案例五端點各一 |
+| 永不 null | 三層：有效行程 → BOOKING → `first_service_date`（`NOT NULL`）。第三層只在測試以 `fx.order` 直接造單時出現，與 `lastServiceDateBatched` 的 `c` 斷言相容 |
+| `ServicePeriodResolver` 覆蓋與 N+1 | E2 / E27 單筆用 `build` 已讀的 `items`、`effective`，零新增查詢；E27 經 `AdminOrderService.detail → build`，不需另改；E3 / E4 `cards` 與 E30 批次：ranges 1 次 + 缺者 BOOKING 1 次（缺者空不查），並刪除 `cards` 的全量 `findByOrderIdIn`，整頁 SQL 數仍為常數。五端點全覆蓋，無其他回傳服務期間的端點（E28 無日期；`BOOKING_WITHDRAWN` 通知的 `firstServiceDate` 只在 O3，此時不可能有變更，與口徑等值） |
+| 快照單點判斷 | 成立。解密唯一位置 `PaymentViews`，E10 / E27 同一方法，條件加入 `viewer == ADMIN ‖ status ∈ {UNPAID, SUBMITTED}` 即涵蓋全部出口；無冪等回放、E19、通知、log 漏網 |
+| ADMIN 不論狀態；DISPUTED；駁回回 UNPAID | 與 PRD-007 BR-2、AC-2.3、AC-2.6、AC-2.7、baseline CQ-86 一致；判斷不看訂單主狀態；身分取自 token（GLOBAL §3.4） |
+| `verifiedAt` 早於 `createdAt` 補註 | 足夠：寫明原因、影響範圍（`adjustments[]` 排序依 `created_at`、`mediatedAt` 取終態時間）與「TS / E2E 不得斷言 `verifiedAt ≥ createdAt`」。現有 TS-007 / TS-020 與 journey spec 無此類斷言（唯一 `expectBetween(supp.verifiedAt, t0, t1)` 為補款，非 `ADMIN_ADJUSTMENT`） |
+| 部署相容 | 無遷移；後端先上即生效，舊前端已是「非 null 才渲染」與 `formatServicePeriod`；新 TS 步驟須 M41 前後端部署後才跑，已寫 |
+| SD-FULFILL 維持 Approved | 合理：只改 §1.4 對應欄（testid 定義與測試都在 SD-ORDER）與 §2.3.1 註記，`effectiveServiceDateRanges` 簽名與語意未變，屬「同步實作細節」（doc-conventions §狀態）。見 R8-6 |
+| SD-ERD | 純註解、無欄位，且本文件無狀態欄、隨 SD-ORDER 核准，不需狀態變動 |
+| SD-FRONTEND-SPEC §4 例外表 | 不需要：三個新 testid 都帶角色 / 頁面前綴（`owner-` / `sitter-` / `admin-`），符合 §4 命名規範 |
+
+### 問題清單
+
+| # | 嚴重度 | 位置 | 問題 | 建議 |
+|---|-------|------|------|------|
+| R8-1 | 建議 | §10.3 `ServicePeriodIntegrationTest`「E3 / E30 批次版 SQL 數不隨頁大小 / 筆數成長…含『部分訂單無有效行程』的頁」 | 新設計的 BOOKING 補查是條件式（缺者為空不查）。沿用 `lastServiceDateBatched` 的 `size=1` 與 `size=2` 相等斷言時，兩頁只要一頁含無有效行程訂單、另一頁不含，就會差 1 條而誤判失敗；現有資料剛好因 `c`（最新建立、排第一）兩頁都含缺者才不會出事，屬碰巧 | 寫明兩種頁面組成都要測：(i) 全頁都有有效行程 → 與現況相同條數；(ii) 頁內含缺者 → 恰多 1 條且不隨頁大小成長（比較的兩頁都須含缺者）；或改斷言「≤ 基準 + 1」 |
+| R8-2 | 建議 | §10.3 `PaymentQueryIntegrationTest`「快照為 null 的案例以 `@MockitoSpyBean PayoutSnapshotCipher` 斷言未呼叫 `decrypt`」 | 同一次 E10 常同時有 `VERIFIED` INITIAL 與 `UNPAID` / `SUBMITTED` 補款，後者合法解密；若寫成 `verify(cipher, never()).decrypt(any(), anyShort(), any())` 會誤紅，寫成整體呼叫次數又會隨案例組合漂移 | 註明依 `paymentId` 參數比對：`never()).decrypt(any(), anyShort(), eq(nullSnapshotPaymentId))` |
+| R8-3 | 建議 | §6.3 E10「其餘一律 null（JSON 不輸出）」；§9.2 E2E 斷言前提 | PRD-007 AC-1.1 與 TS 寫「E10 `accountSnapshot = null`」，但實際回應是欄位不存在。E2E 若照字面寫 `expect(p.accountSnapshot).toBeNull()` 會因 `undefined` 失敗（既有 journey 用 `not.toHaveProperty('accountSnapshot')`）；後端 `JsonNode.get` 也回 Java null 而非 `NullNode` | §9.2 或 §10.4 補一句：API 斷言以「欄位不存在」判定（E2E `not.toHaveProperty('accountSnapshot')`；後端 `has("accountSnapshot")` 為 false），供 `/ts`、`/e2e-write` 引用 |
+| R8-4 | 建議 | §10.3 前端元件測試最後一句「mock E2E `frontend/e2e/payment-dispute.spec.ts:57–63` … 同理改 null」 | 只列 PRD-007 §9.1 指名的一處。同類「當事人視角 CHARGE `VERIFIED` 仍帶快照」的 mock 還有 `offline-payment.spec.ts` 的 `initial({ status: 'VERIFIED' … })`（:202、:231、:500、:502、:641、:680、:821、:828、:899、:906，`initial()` 預設帶 `ACCOUNT_X`，:123）與 `support/orderFixtures.ts:223`（`buildPayment` 預設帶快照，被覆寫為 `VERIFIED` / `VOID` 時沿用）。不會讓測試變紅（前端只看非 null），但 mock 與新契約不符，日後若有人依 mock 寫「VERIFIED 仍見快照」斷言會誤判 | 改為「當事人視角、CHARGE `VERIFIED` / `VOID` 的 mock 一律不帶 `accountSnapshot`（全 repo `frontend/e2e` 盤點，含 `offline-payment.spec.ts`、`payment-dispute.spec.ts`、`orderFixtures.buildPayment` 覆寫處），ADMIN 視角保留」，交 `/e2e-write` |
+| R8-5 | 建議 | §2.4.2 `effectiveServiceDateRanges` 列「**只供本 SD `ServicePeriodResolver` 呼叫**」 | 現有兩個呼叫端（`OrderDetailService.cards`、`SitterLedgerService.ledger`）改完後確實只剩 resolver，但這句沒有強制機制；M39 已有 `OrderAggregateArchTest`，同類規則沒列就只是口頭約定，之後新端點直接呼叫會再出現第四種 fallback | 二擇一：在 §10.3 `OrderAggregateArchTest` 補一條「`VisitQueryService.effectiveServiceDateRanges` 只能被 `ServicePeriodResolver` 呼叫」；或把「只供」改為「E3 / E4 / E30 經 `ServicePeriodResolver` 呼叫」不宣稱排他 |
+| R8-6 | 建議 | SD-FULFILL 變更紀錄 2027-01-01 列 | SD-FRONTEND-SPEC 同日列寫了「生效以使用者核准 SD-ORDER 為準」，SD-FULFILL 沒寫；SD-FULFILL 為 Approved，§1.4 已引用尚未核准的 SD-ORDER §9.3 testid 與 `ServicePeriodIntegrationTest`，若 SD-ORDER M41 被退回，Approved 文件會指向不存在的規格 | SD-FULFILL 該列補「生效以使用者核准 SD-ORDER M41 為準」 |
+| R8-7 | 建議 | §4.5 `verifiedAt` 補註「`created_at` 由 `AuditedEntity` 的 `@CreatedDate` 在 INSERT（flush）時另取 `Clock`」 | Spring Data 的 `AuditingEntityListener` 在 `@PrePersist`（`save()` / `persist` 呼叫當下）填 `@CreatedDate`，不是 flush 時；結論不變（仍晚於交易開頭的 `now`），但時點描述不準，排查時會找錯位置 | 改「在 `save()`（`@PrePersist`）時另取 `Clock`」 |
+| R8-8 | 建議 | §6.3 E2「`visits[]` 只列有效行程，與服務期間同一份資料」；§2.4.2 resolver 批次「輸入一頁 / 一個月的 `Order` 集合」 | (a) 無有效行程時 `visits[]` 為空而服務期間來自 BOOKING，「同一份資料」只在有有效行程時成立；(b) E30 會被排除的「淨額 0 的 `CANCELLED`」也會被送進 resolver 補查 BOOKING（多讀但不影響正確性與 SQL 條數） | (a) 改「有有效行程時與服務期間同一份資料」；(b) 選做：E30 先過濾再呼叫 resolver |
+
+### 其他檢查（無問題）
+
+- **追溯**：PRD-009 §9.1 八列 SD 類（SD-ORDER §6.3、§2.4.2、§5 / SD-ERD、§9.3、AC 表 / §10；SD-FULFILL §2.3.1、§1.4；SD-FRONTEND-SPEC §6.4.2）與 PRD-007 §9.1（2027-01-01）SD-ORDER E10、§9、AC / §10、後端 `PaymentViews`、mock spec 全部落點；無 PRD 未寫的自創規格（資料異常第三層退回值已列 §11.4 並附理由）。`@DisplayName` 前綴規則有寫。
+- **安全**：不新增端點、不放寬權限；條件不成立時不解密（減少明文出現在記憶體與 log 的機會）；REFUND 一律 null 不變。
+- **資料模型 / 併發 / 非同步**：無遷移、無新鎖、無事件變更；讀取皆在 `support.readOnly`。
+- **API 契約**：欄位與型別不變，`openapi.json` 不需重匯；`lastServiceDate` 由可 null 變恆非 null 對前端為相容變更。
+- **營運**：每頁 SQL 常數、無常駐執行緒、Hikari 無額外連線需求。
+- **跨 SD**：`effectiveServiceDateRanges` 無 SD-ORDER 以外的呼叫端；SD-NOTIFY `BOOKING_WITHDRAWN` 範本的 `firstServiceDate` 只在 O3 使用，不受口徑影響；TS-020 AR-23 真實後端期望不變（M-END V1 仍為唯一有效行程）；PRD-020 §4.3、PRD-023 §3、PRD-024 §3 的字面差異已由上游 PRD-009 §9.1 / PRD-007 CQ-20 決定下次修訂時處理，本 SD 不需動。
+
+### 待使用者回答
+
+無。R8-1 ~ R8-8 皆為 SD 作者可直接修的測試設計與文字精確度；建議核准前至少修 R8-1、R8-2、R8-3（直接影響 `/dev` 與 `/e2e-write` 寫出的測試是否正確）。
+
+### 狀態
+
+SD-ORDER 維持 In Review；無阻擋，可送使用者核准（建議先修 R8-1 ~ R8-3）。SD-FULFILL 維持 Approved（補 R8-6 一句即可）；SD-ERD、SD-FRONTEND-SPEC 無狀態欄，隨 SD-ORDER 核准生效。

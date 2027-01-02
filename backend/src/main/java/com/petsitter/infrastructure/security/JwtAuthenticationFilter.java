@@ -1,6 +1,6 @@
 package com.petsitter.infrastructure.security;
 
-import io.jsonwebtoken.Claims;
+import com.nimbusds.jwt.JWTClaimsSet;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -32,15 +34,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         
         boolean setByFilter = false;
         try {
-            if (jwt != null && jwtUtils.validateToken(jwt)) {
-                Claims claims = jwtUtils.getClaims(jwt);
-                String email = claims.getSubject();
-                String role = claims.get("role", String.class);
-                String userId = claims.get("userId", String.class);
+            Optional<JWTClaimsSet> verified = jwt != null ? jwtUtils.parseVerified(jwt) : Optional.empty();
+            TokenIdentity identity = verified.flatMap(JwtAuthenticationFilter::toIdentity).orElse(null);
+            if (identity != null) {
+                String email = identity.email();
+                String role = identity.role();
 
                 if (email != null) {
-                    if (userId != null) {
-                        TokenContext.setUserId(java.util.UUID.fromString(userId));
+                    if (identity.userId() != null) {
+                        TokenContext.setUserId(identity.userId());
                         setByFilter = true;
                     }
                     List<SimpleGrantedAuthority> authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
@@ -57,6 +59,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (setByFilter) {
                 TokenContext.clear();
             }
+        }
+    }
+
+    private record TokenIdentity(String email, String role, UUID userId) {
+    }
+
+    /** claim 型別不符（role / userId 非字串、userId 非 UUID）視同無效 token，走未認證路徑（401），不拋到 filter 外。 */
+    private static Optional<TokenIdentity> toIdentity(JWTClaimsSet claims) {
+        try {
+            String userId = claims.getStringClaim("userId");
+            return Optional.of(new TokenIdentity(
+                    claims.getSubject(),
+                    claims.getStringClaim("role"),
+                    userId != null ? UUID.fromString(userId) : null));
+        } catch (java.text.ParseException | IllegalArgumentException e) {
+            return Optional.empty();
         }
     }
 

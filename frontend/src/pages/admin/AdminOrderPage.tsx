@@ -313,7 +313,7 @@ const AdminOrderPage: React.FC<{ orderId: string }> = ({ orderId }) => {
       </div>
       <SectionCard>
         <KV label="訂單編號">{detail.orderId.slice(0, 8).toUpperCase()}</KV>
-        <KV label="服務期間">
+        <KV label="服務期間" testId="admin-order-service-period">
           {formatServicePeriod(detail.firstServiceDate, detail.lastServiceDate)}
         </KV>
         {detail.cancellation && (

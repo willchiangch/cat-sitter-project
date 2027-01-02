@@ -131,6 +131,53 @@ class DisputeAndAdminIntegrationTest extends AdminMediationTestBase {
     @DisplayName("AdminOrderQueryIntegrationTest")
     class AdminQuery {
 
+        private JsonNode e27Payment(UUID orderId, UUID paymentId) throws Exception {
+            for (JsonNode p : adminDetail(orderId).get("payments")) {
+                if (p.get("paymentId").asString().equals(paymentId.toString())) {
+                    return p;
+                }
+            }
+            throw new AssertionError("payment " + paymentId + " 不在 E27");
+        }
+
+        private void assertFourFields(JsonNode p, String as) {
+            assertThat(p.has("accountSnapshot")).as(as).isTrue();
+            assertThat(p.get("accountSnapshot").get("bankCode").asString()).as(as).isEqualTo("812");
+            assertThat(p.get("accountSnapshot").get("branch").asString()).as(as).isEqualTo("台北分行");
+            assertThat(p.get("accountSnapshot").get("accountNumber").asString()).as(as).isEqualTo("1234567890123");
+            assertThat(p.get("accountSnapshot").get("accountName").asString()).as(as).isEqualTo("王小明");
+        }
+
+        @Test
+        @DisplayName("PRD-007 AC-2.7 E27 快照（M41）：待辦 RESOLVED 且 INITIAL VERIFIED、O16 後 INITIAL VOID 的訂單，E27 payments[].accountSnapshot 仍為四欄位；同筆當事人 E10 欄位不存在")
+        void snapshotRegardlessOfPaymentStatus() throws Exception {
+            // 待辦 RESOLVED + INITIAL VERIFIED
+            UUID x = book(d1());
+            UUID px = quote(x);
+            UUID sx = submitProof(x, px, ownerToken());
+            jdbc.update("INSERT INTO admin_tasks (id, type, order_id, payment_id, status, opened_by_role) VALUES (?, 'INITIAL_PAYMENT_UNVERIFIED', ?, ?, 'OPEN', 'SYSTEM')",
+                    UUID.randomUUID(), x, px);
+            verify(x, px, sx, sitterToken()).andExpect(status().isOk());
+            assertThat(count("SELECT count(*) FROM admin_tasks WHERE order_id = ? AND status = 'RESOLVED'", x)).isEqualTo(1);
+            JsonNode vx = e27Payment(x, px);
+            assertThat(vx.get("status").asString()).isEqualTo("VERIFIED");
+            assertFourFields(vx, "RESOLVED + VERIFIED");
+            assertThat(body(mvc.perform(getAs("/api/orders/{o}/payments", ownerToken(), x))).get(0).has("accountSnapshot")).isFalse();
+
+            // O16 作廢 → INITIAL VOID、訂單 CANCELLED
+            UUID y = book(d1().plusDays(1));
+            UUID py = quote(y);
+            submitProof(y, py, ownerToken());
+            jdbc.update("INSERT INTO admin_tasks (id, type, order_id, payment_id, status, opened_by_role) VALUES (?, 'INITIAL_PAYMENT_UNVERIFIED', ?, ?, 'OPEN', 'SYSTEM')",
+                    UUID.randomUUID(), y, py);
+            mvc.perform(postJson("/api/admin/orders/{o}/payments/{p}/void", adminToken(), key(), Map.of("reason", "x"), y, py))
+                    .andExpect(status().isOk());
+            JsonNode vy = e27Payment(y, py);
+            assertThat(vy.get("status").asString()).isEqualTo("VOID");
+            assertFourFields(vy, "O16 VOID");
+            assertThat(body(mvc.perform(getAs("/api/orders/{o}/payments", sitterToken(), y))).get(0).has("accountSnapshot")).isFalse();
+        }
+
         @Test
         @DisplayName("PRD-024 AC-2.5 ADMIN 唯讀範圍：從未有待辦 403；DISPUTED 200（含快照、log、待辦、變更）；只有 RESOLVED 待辦仍可讀；寫入 E16 不因此放寬")
         void readableScope() throws Exception {

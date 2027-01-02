@@ -23,8 +23,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * E10 / E2 / E27 的 payment 檢視（SD-ORDER §6.3 E10）：{@code accountSnapshot} 只在 CHARGE 且呼叫者為付款方、收款方或
- * 可讀範圍 ADMIN 時解密回傳；REFUND 一律 null。{@code allowedActions} 只是畫面提示。
+ * E10 / E2 / E27 的 payment 檢視（SD-ORDER §6.3 E10「快照可見規則」，PRD-007 BR-2，M41）：{@code accountSnapshot} 只在
+ * CHARGE 且（檢視者為可讀範圍 ADMIN，或 payment 為 UNPAID / SUBMITTED）時解密回傳——當事人（付款方 / 收款方）在 VERIFIED / VOID
+ * 後不再取得；不看訂單主狀態。REFUND 一律 null。條件不成立時不解密、欄位不輸出。{@code allowedActions} 只是畫面提示。
  */
 @Component
 @RequiredArgsConstructor
@@ -50,7 +51,7 @@ public class PaymentViews {
         List<PaymentView> out = new ArrayList<>();
         for (Payment p : payments) {
             PaymentView.AccountSnapshot snap = null;
-            if (includeSnapshot && p.getDirection() == PaymentDirection.CHARGE && p.getPayeeAccountSnapshot() != null) {
+            if (snapshotVisible(p, viewer, includeSnapshot)) {
                 PayoutAccountSnapshot s = cipher.decrypt(p.getPayeeAccountSnapshot(), p.getPayeeAccountKeyVersion(), p.getId());
                 snap = new PaymentView.AccountSnapshot(s.bankCode(), s.branch(), s.accountNumber(), s.accountName());
             }
@@ -59,6 +60,12 @@ public class PaymentViews {
                     p.getCreatedAt(), p.getVerifiedAt(), p.getVoidedAt(), allowed(order, p, viewer, now)));
         }
         return out;
+    }
+
+    /** SD-ORDER §6.3 E10「快照可見規則」（M41）。 */
+    static boolean snapshotVisible(Payment p, ActorRole viewer, boolean includeSnapshot) {
+        return includeSnapshot && p.getDirection() == PaymentDirection.CHARGE && p.getPayeeAccountSnapshot() != null
+                && (viewer == ActorRole.ADMIN || p.getStatus() == PaymentStatus.UNPAID || p.getStatus() == PaymentStatus.SUBMITTED);
     }
 
     static List<String> allowed(Order order, Payment p, ActorRole viewer, OffsetDateTime now) {
